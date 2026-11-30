@@ -1,0 +1,28 @@
+Hello {{ business_name }},
+
+You have received a new client inquiry on Event Manager!
+
+CLIENT DETAILS:
+- Name: {{ sender_name }}
+- Email: {{ sender_email }}
+- Phone: {{ sender_phone }}
+{% if event_date %}
+- Event Date: {{ event_date }}
+{% endif %}
+{% if estimated_guests %}
+- Estimated Guests: {{ estimated_guests }}
+{% endif %}
+{% if estimated_budget %}
+- Budget Range: {{ estimated_budget }}
+{% endif %}
+{% if project_name %}
+- Event Project: {{ project_name }}
+{% endif %}
+
+CLIENT MESSAGE:
+{{ message }}
+
+View and manage your inquiries in your dashboard:
+{{ dashboard_link }}
+
+© 2026 Event Manager. All rights reserved.

@@ -1,0 +1,137 @@
+{% extends "accounts/emails/base_email.html" %}
+
+{% block title %}
+New Inquiry Received &mdash; Event Manager
+{% endblock %}
+
+{% block content %}
+<div style="font-size: 11px; font-weight: 700; color: #762d46; letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 8px;">
+  NEW INQUIRY &bull; LEAD ALERT
+</div>
+
+<h1 style="margin: 0 0 12px 0; font-size: 22px; font-weight: 800; color: #30232a; letter-spacing: -0.02em; line-height: 1.25;">
+  You have a new client inquiry!
+</h1>
+
+<p style="margin: 0 0 12px 0; font-size: 14px; color: #30232a; line-height: 1.6;">
+  Hello <strong>{{ business_name }}</strong>,
+</p>
+
+<p style="margin: 0 0 22px 0; font-size: 14px; color: #75666d; line-height: 1.65;">
+  A client is interested in booking your services through <strong style="color: #30232a;">Event Manager</strong>. Here are the event details and contact information submitted by the client:
+</p>
+
+<!-- Event & Client Details Card -->
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color: #fcf9fa; border: 1px solid #e9dde1; border-radius: 14px; margin-bottom: 24px; overflow: hidden;">
+  <tr>
+    <td style="padding: 16px 20px;">
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+        <tr>
+          <td style="padding: 6px 0; font-size: 13px; color: #75666d; width: 38%; vertical-align: top;">
+            Client Name:
+          </td>
+          <td style="padding: 6px 0; font-size: 13px; font-weight: 700; color: #30232a; vertical-align: top;">
+            {{ sender_name }}
+          </td>
+        </tr>
+        <tr>
+          <td style="padding: 6px 0; font-size: 13px; color: #75666d; vertical-align: top;">
+            Email Address:
+          </td>
+          <td style="padding: 6px 0; font-size: 13px; font-weight: 700; color: #762d46; vertical-align: top;">
+            <a href="mailto:{{ sender_email }}" style="color: #762d46; text-decoration: none;">{{ sender_email }}</a>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding: 6px 0; font-size: 13px; color: #75666d; vertical-align: top;">
+            Phone Number:
+          </td>
+          <td style="padding: 6px 0; font-size: 13px; font-weight: 700; color: #30232a; vertical-align: top;">
+            <a href="tel:{{ sender_phone }}" style="color: #30232a; text-decoration: none;">{{ sender_phone }}</a>
+          </td>
+        </tr>
+        {% if event_date %}
+          <tr>
+            <td style="padding: 6px 0; font-size: 13px; color: #75666d; vertical-align: top;">
+              Event Date:
+            </td>
+            <td style="padding: 6px 0; font-size: 13px; font-weight: 700; color: #30232a; vertical-align: top;">
+              {{ event_date }}
+            </td>
+          </tr>
+        {% endif %}
+        {% if estimated_guests %}
+          <tr>
+            <td style="padding: 6px 0; font-size: 13px; color: #75666d; vertical-align: top;">
+              Estimated Guests:
+            </td>
+            <td style="padding: 6px 0; font-size: 13px; font-weight: 700; color: #30232a; vertical-align: top;">
+              {{ estimated_guests }}
+            </td>
+          </tr>
+        {% endif %}
+        {% if estimated_budget %}
+          <tr>
+            <td style="padding: 6px 0; font-size: 13px; color: #75666d; vertical-align: top;">
+              Budget Range:
+            </td>
+            <td style="padding: 6px 0; font-size: 13px; font-weight: 700; color: #30232a; vertical-align: top;">
+              {{ estimated_budget }}
+            </td>
+          </tr>
+        {% endif %}
+        {% if project_name %}
+          <tr>
+            <td style="padding: 6px 0; font-size: 13px; color: #75666d; vertical-align: top;">
+              Event Project:
+            </td>
+            <td style="padding: 6px 0; font-size: 13px; font-weight: 700; color: #30232a; vertical-align: top;">
+              {{ project_name }}
+            </td>
+          </tr>
+        {% endif %}
+      </table>
+    </td>
+  </tr>
+</table>
+
+<!-- Client Message Section -->
+<div style="font-size: 12px; font-weight: 700; color: #30232a; margin-bottom: 8px;">
+  Client Message:
+</div>
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color: #f8eff2; border-left: 4px solid #762d46; border-radius: 4px 10px 10px 4px; margin-bottom: 26px;">
+  <tr>
+    <td style="padding: 14px 16px;">
+      <p style="margin: 0; font-size: 13px; color: #542037; line-height: 1.6; font-style: italic;">
+        &ldquo;{{ message }}&rdquo;
+      </p>
+    </td>
+  </tr>
+</table>
+
+<!-- Primary CTA Button -->
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin: 26px 0;">
+  <tr>
+    <td align="center">
+      <a href="{{ dashboard_link }}" target="_blank" style="display: inline-block; background-color: #762d46; color: #ffffff; text-decoration: none; font-size: 14px; font-weight: 700; padding: 13px 30px; border-radius: 12px; box-shadow: 0 6px 18px rgba(118, 45, 70, 0.25);">
+        View Inquiry &amp; Respond &rarr;
+      </a>
+    </td>
+  </tr>
+</table>
+
+<!-- Pro-Tip Box -->
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color: #fbf7f8; border: 1px solid #e9dde1; border-radius: 12px; margin-bottom: 12px;">
+  <tr>
+    <td style="padding: 12px 16px;">
+      <p style="margin: 0; font-size: 12px; color: #75666d; line-height: 1.55;">
+        <strong style="color: #30232a;">Pro Tip:</strong> Organizers are 3x more likely to book vendors who respond within 24 hours. Contact the client directly via phone or email to confirm your availability!
+      </p>
+    </td>
+  </tr>
+</table>
+{% endblock %}
+
+{% block footer_note %}
+You received this lead notification because your vendor profile is active on Event Manager.
+{% endblock %}

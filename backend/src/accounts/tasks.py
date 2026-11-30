@@ -238,31 +238,31 @@ def send_vendor_inquiry_notification(self: Any, inquiry_id: str) -> bool:
         return False
 
     try:
-        from_email = getattr(settings, "DEFAULT_FROM_EMAIL", "noreply@eventplatform.com")
         subject = f"New Inquiry Received: {inquiry.sender_name} for {inquiry.vendor.business_name}"
-        project_title = inquiry.project.project_name if inquiry.project else "Direct Inquiry"
+        project_title = inquiry.project.project_name if inquiry.project else None
+        frontend_url = getattr(settings, "FRONTEND_URL", "http://localhost:3000").rstrip("/")
+        dashboard_link = f"{frontend_url}/services"
 
-        body = (
-            f"Hello {inquiry.vendor.business_name},\n\n"
-            f"You have received a new event service inquiry!\n\n"
-            f"Client Name: {inquiry.sender_name}\n"
-            f"Email: {inquiry.sender_email}\n"
-            f"Phone: {inquiry.sender_phone}\n"
-            f"Event Date: {inquiry.event_date or 'Not specified'}\n"
-            f"Estimated Guests: {inquiry.estimated_guests or 'Not specified'}\n"
-            f"Budget Range: {inquiry.estimated_budget or 'Not specified'}\n"
-            f"Event Project: {project_title}\n\n"
-            f"Message from Client:\n{inquiry.message}\n\n"
-            f"Log in to your vendor dashboard to review and respond.\n"
-        )
+        context = {
+            "business_name": inquiry.vendor.business_name,
+            "sender_name": inquiry.sender_name,
+            "sender_email": inquiry.sender_email,
+            "sender_phone": inquiry.sender_phone,
+            "event_date": inquiry.event_date.strftime("%B %d, %Y") if inquiry.event_date else None,
+            "estimated_guests": inquiry.estimated_guests,
+            "estimated_budget": inquiry.estimated_budget,
+            "project_name": project_title,
+            "message": inquiry.message,
+            "dashboard_link": dashboard_link,
+        }
 
-        msg = EmailMultiAlternatives(
+        _send_templated_email(
             subject=subject,
-            body=body,
-            from_email=from_email,
-            to=[vendor_user.email],
+            recipient_email=vendor_user.email,
+            text_template="accounts/emails/vendor_inquiry.txt",
+            html_template="accounts/emails/vendor_inquiry.html",
+            context=context,
         )
-        msg.send()
         logger.info("Successfully sent inquiry notification for inquiry %s to %s", inquiry_id, vendor_user.email)
         return True
     except Exception as exc:
