@@ -34,6 +34,7 @@ urlpatterns = [
     path('', include('accounts.urls')),
     path('', include('projects.urls')),
     path('', include('survey.urls')),
+    path('', include('chatbot.urls')),
 ]
 
 

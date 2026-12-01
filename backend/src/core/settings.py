@@ -54,6 +54,7 @@ INSTALLED_APPS = [
     'projects',
     'survey',
     'vendor',
+    'chatbot',
 ]
 
 MIDDLEWARE = [
