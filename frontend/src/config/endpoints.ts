@@ -96,6 +96,12 @@ export const DJANGO_ENDPOINTS = {
       `/api/vendors/inquiries/${queryString ? `?${queryString}` : ''}`,
     INQUIRY_DETAIL: (inquiryId: string) =>
       `/api/vendors/inquiries/${encodeURIComponent(inquiryId.trim())}/`,
+    INQUIRY_REPLY: (inquiryId: string) =>
+      `/api/vendors/inquiries/${encodeURIComponent(inquiryId.trim())}/reply/`,
+    ASSIGNMENTS: (queryString?: string) =>
+      `/api/vendors/assignments/${queryString ? `?${queryString}` : ''}`,
+    ASSIGNMENT_DETAIL: (assignmentId: string) =>
+      `/api/vendors/assignments/${encodeURIComponent(assignmentId.trim())}/`,
   },
 } as const;
 
@@ -181,6 +187,12 @@ export const BFF_ENDPOINTS = {
       `/api/vendors/inquiries${queryString ? `?${queryString}` : ''}`,
     INQUIRY_DETAIL: (inquiryId: string) =>
       `/api/vendors/inquiries/${encodeURIComponent(inquiryId.trim())}`,
+    INQUIRY_REPLY: (inquiryId: string) =>
+      `/api/vendors/inquiries/${encodeURIComponent(inquiryId.trim())}/reply`,
+    ASSIGNMENTS: (queryString?: string) =>
+      `/api/vendors/assignments${queryString ? `?${queryString}` : ''}`,
+    ASSIGNMENT_DETAIL: (assignmentId: string) =>
+      `/api/vendors/assignments/${encodeURIComponent(assignmentId.trim())}`,
   },
 } as const;
 
@@ -214,6 +226,9 @@ export const APP_ROUTES = {
   VENDORS: '/vendors',
   VENDOR_DETAIL: (id: string) => `/vendors/${encodeURIComponent(id.trim())}`,
   INQUIRIES: '/inquiries',
+  VENDOR_PROJECTS: '/vendor-projects',
+  VENDOR_PROJECT_DETAIL: (assignmentId: string) =>
+    `/vendor-projects/${encodeURIComponent(assignmentId.trim())}`,
 } as const;
 
 // =================================================================

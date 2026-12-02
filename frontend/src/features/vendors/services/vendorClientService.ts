@@ -10,6 +10,9 @@ import {
   VendorDirectoryFilters,
   VendorDirectoryItem,
   VendorInquiry,
+  VendorInquiryReply,
+  VendorProjectAssignment,
+  VendorProjectDetail,
 } from '@/features/vendors/types/vendor.types';
 
 export const vendorClientService = {
@@ -47,10 +50,11 @@ export const vendorClientService = {
   },
 
   async getInquiries(
-    statusFilter?: string
+    options?: { status?: string; unread?: boolean }
   ): Promise<BffResponse<PaginatedResponse<VendorInquiry> | VendorInquiry[]>> {
     const params = new URLSearchParams();
-    if (statusFilter && statusFilter !== 'ALL') params.set('status', statusFilter);
+    if (options?.status && options.status !== 'ALL') params.set('status', options.status);
+    if (options?.unread) params.set('unread', 'true');
     return bffFetch<PaginatedResponse<VendorInquiry> | VendorInquiry[]>(
       BFF_ENDPOINTS.VENDORS.INQUIRIES(params.toString()),
       { method: 'GET' }
@@ -59,11 +63,26 @@ export const vendorClientService = {
 
   async updateInquiry(
     inquiryId: string,
-    payload: { status?: InquiryStatus; vendor_notes?: string }
+    payload: {
+      status?: InquiryStatus;
+      vendor_notes?: string;
+      unread_for_vendor?: boolean;
+      unread_for_sender?: boolean;
+    }
   ): Promise<BffResponse<VendorInquiry>> {
     return bffFetch<VendorInquiry>(BFF_ENDPOINTS.VENDORS.INQUIRY_DETAIL(inquiryId), {
       method: 'PATCH',
       body: JSON.stringify(payload),
+    });
+  },
+
+  async replyToInquiry(
+    inquiryId: string,
+    body: string
+  ): Promise<BffResponse<VendorInquiryReply>> {
+    return bffFetch<VendorInquiryReply>(BFF_ENDPOINTS.VENDORS.INQUIRY_REPLY(inquiryId), {
+      method: 'POST',
+      body: JSON.stringify({ body }),
     });
   },
 
@@ -123,6 +142,39 @@ export const vendorClientService = {
     return bffFetch<EventVendorBudgetSummary>(
       BFF_ENDPOINTS.PROJECTS.VENDOR_BUDGET_SUMMARY(projectId),
       { method: 'GET' }
+    );
+  },
+
+  async getVendorAssignments(
+    statusFilter?: string
+  ): Promise<BffResponse<PaginatedResponse<VendorProjectAssignment> | VendorProjectAssignment[]>> {
+    const params = new URLSearchParams();
+    if (statusFilter && statusFilter !== 'ALL') params.set('status', statusFilter);
+    return bffFetch<PaginatedResponse<VendorProjectAssignment> | VendorProjectAssignment[]>(
+      BFF_ENDPOINTS.VENDORS.ASSIGNMENTS(params.toString()),
+      { method: 'GET' }
+    );
+  },
+
+  async getVendorAssignmentDetail(
+    assignmentId: string
+  ): Promise<BffResponse<VendorProjectDetail>> {
+    return bffFetch<VendorProjectDetail>(
+      BFF_ENDPOINTS.VENDORS.ASSIGNMENT_DETAIL(assignmentId),
+      { method: 'GET' }
+    );
+  },
+
+  async respondToAssignment(
+    assignmentId: string,
+    status: 'CONFIRMED' | 'DECLINED'
+  ): Promise<BffResponse<VendorProjectAssignment>> {
+    return bffFetch<VendorProjectAssignment>(
+      BFF_ENDPOINTS.VENDORS.ASSIGNMENT_DETAIL(assignmentId),
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      }
     );
   },
 };

@@ -28,23 +28,49 @@ export interface DashboardSidebarProps {
 export function DashboardSidebar({ isOpen = false, onClose }: DashboardSidebarProps = {}) {
   const pathname = usePathname();
   const { user } = useAuth();
-  const isVendor = user?.user_type === 'VENDOR';
+  const [mounted, setMounted] = useState(false);
+  const isVendor = mounted && user?.user_type === 'VENDOR';
 
   const [servicesExpanded, setServicesExpanded] = useState(true);
   const [researchExpanded, setResearchExpanded] = useState(true);
   const [modalFeature, setModalFeature] = useState<string | null>(null);
   const [currentYear, setCurrentYear] = useState<string>('');
 
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
   const { data: newInquiryCount = 0 } = useQuery({
-    queryKey: ['vendor-inquiries-new-count'],
+    queryKey: ['vendor-inquiries-new-count', user?.id],
     queryFn: async () => {
-      const res = await vendorClientService.getInquiries('NEW');
+      const res = await vendorClientService.getInquiries({ unread: true });
       if (!res.ok || !res.data) return 0;
       const list = Array.isArray(res.data) ? res.data : res.data.results ?? [];
       return list.length;
     },
-    enabled: Boolean(isVendor),
-    staleTime: 60 * 1000,
+    enabled: mounted && Boolean(user?.id),
+    refetchOnMount: 'always',
+    refetchInterval: 30 * 1000,
+    staleTime: 30 * 1000,
+  });
+
+  const { data: pendingProjectRequestCount = 0 } = useQuery({
+    queryKey: ['vendor-assignments-pending-count', user?.id],
+    queryFn: async () => {
+      const res = await vendorClientService.getVendorAssignments();
+      if (!res.ok || !res.data) return 0;
+      const list = Array.isArray(res.data) ? res.data : res.data.results ?? [];
+      return list.filter(
+        (a) =>
+          a.status === 'INQUIRY_SENT' ||
+          a.status === 'SHORTLISTED' ||
+          a.status === 'QUOTED'
+      ).length;
+    },
+    enabled: mounted && isVendor && Boolean(user?.id),
+    refetchOnMount: 'always',
+    refetchInterval: 30 * 1000,
+    staleTime: 30 * 1000,
   });
 
   useEffect(() => {
@@ -64,6 +90,7 @@ export function DashboardSidebar({ isOpen = false, onClose }: DashboardSidebarPr
   const isResearchActive = isSurveysActive || isAnalyticsActive || isReportsActive || pathname.startsWith('/services/research-surveys');
   const isServicesActive = pathname.startsWith('/services') || isResearchActive;
   const isProjectsActive = pathname.startsWith('/projects');
+  const isVendorProjectsActive = pathname.startsWith('/vendor-projects');
   const isVendorsActive = pathname.startsWith('/vendors');
   const isInquiriesActive = pathname.startsWith('/inquiries');
   const isProfileActive = pathname.startsWith('/profile');
@@ -82,7 +109,7 @@ export function DashboardSidebar({ isOpen = false, onClose }: DashboardSidebarPr
         <div className="space-y-1">
           <div className="flex items-center justify-between px-3">
             <p className="text-[11px] font-semibold tracking-wider uppercase text-stone-400">
-              Workspace
+              {isVendor ? 'Vendor Portal' : 'Workspace'}
             </p>
             {onClose && (
               <button
@@ -96,6 +123,48 @@ export function DashboardSidebar({ isOpen = false, onClose }: DashboardSidebarPr
             )}
           </div>
 
+          {isVendor ? (
+            <>
+              <Link
+                href="/inquiries"
+                className={`flex items-center justify-between px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
+                  isInquiriesActive
+                    ? 'bg-[#5C2337] text-white shadow-sm'
+                    : 'text-stone-300 hover:bg-[#5C2337]/50 hover:text-white'
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  <Mail className="w-4 h-4 text-[#A84A63]" />
+                  <span>Inquiries Inbox</span>
+                </div>
+                {newInquiryCount > 0 && (
+                  <span className="min-w-[20px] h-5 px-1.5 rounded-full inline-flex items-center justify-center bg-amber-400 text-[#421827] text-[11px] font-extrabold shadow-xs">
+                    {newInquiryCount}
+                  </span>
+                )}
+              </Link>
+
+              <Link
+                href="/vendor-projects"
+                className={`flex items-center justify-between gap-2.5 px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
+                  isVendorProjectsActive
+                    ? 'bg-[#5C2337] text-white shadow-sm'
+                    : 'text-stone-300 hover:bg-[#5C2337]/50 hover:text-white'
+                }`}
+              >
+                <span className="flex items-center gap-2.5">
+                  <FolderKanban className="w-4 h-4 text-[#A84A63]" />
+                  <span>My Projects</span>
+                </span>
+                {pendingProjectRequestCount > 0 && (
+                  <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-bold bg-amber-400 text-[#2E101B]">
+                    {pendingProjectRequestCount}
+                  </span>
+                )}
+              </Link>
+            </>
+          ) : (
+            <>
             {/* Services Parent Item */}
             <div>
               <button
@@ -218,25 +287,27 @@ export function DashboardSidebar({ isOpen = false, onClose }: DashboardSidebarPr
               <span>Vendor Marketplace</span>
             </Link>
 
-            {/* Inquiries Hub */}
-            <Link
-              href="/inquiries"
-              className={`flex items-center justify-between px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
-                isInquiriesActive
-                  ? 'bg-[#5C2337] text-white shadow-sm'
-                  : 'text-stone-300 hover:bg-[#5C2337]/50 hover:text-white'
-              }`}
-            >
-              <div className="flex items-center gap-2.5">
-                <Mail className="w-4 h-4 text-[#A84A63]" />
-                <span>{isVendor ? 'Inquiries Inbox' : 'Sent Inquiries'}</span>
-              </div>
-              {isVendor && newInquiryCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-400 text-[#421827]">
-                  {newInquiryCount}
-                </span>
-              )}
-            </Link>
+                {/* Inquiries Hub */}
+                <Link
+                  href="/inquiries"
+                  className={`flex items-center justify-between px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
+                    isInquiriesActive
+                      ? 'bg-[#5C2337] text-white shadow-sm'
+                      : 'text-stone-300 hover:bg-[#5C2337]/50 hover:text-white'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <Mail className="w-4 h-4 text-[#A84A63]" />
+                    <span>Sent Inquiries</span>
+                  </div>
+                  {newInquiryCount > 0 && (
+                    <span className="min-w-[20px] h-5 px-1.5 rounded-full inline-flex items-center justify-center bg-amber-400 text-[#421827] text-[11px] font-extrabold shadow-xs">
+                      {newInquiryCount}
+                    </span>
+                  )}
+                </Link>
+              </>
+            )}
           </div>
 
           {/* Insights & Config */}

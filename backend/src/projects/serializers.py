@@ -376,3 +376,93 @@ class EventVendorBudgetSummarySerializer(serializers.Serializer):
     estimated_budget_range = serializers.CharField()
     by_service_type = serializers.DictField()
 
+
+class VendorAssignmentSerializer(serializers.ModelSerializer):
+    """Serializer for a vendor viewing the event projects they are assigned to."""
+    project_name = serializers.CharField(source="project.project_name", read_only=True)
+    event_city = serializers.CharField(source="project.event_city", read_only=True)
+    event_country = serializers.CharField(source="project.event_country", read_only=True)
+    proposed_date = serializers.DateField(source="project.proposed_date", read_only=True)
+    event_format = serializers.CharField(source="project.event_format", read_only=True)
+    organiser_name = serializers.CharField(source="project.organiser_name", read_only=True)
+    official_email = serializers.EmailField(source="project.official_email", read_only=True)
+    status_display = serializers.CharField(source="get_status_display", read_only=True)
+
+    class Meta:
+        model = EventVendor
+        fields = [
+            "id",
+            "project_id",
+            "project_name",
+            "event_city",
+            "event_country",
+            "proposed_date",
+            "event_format",
+            "organiser_name",
+            "official_email",
+            "service_type",
+            "status",
+            "status_display",
+            "agreed_budget",
+            "notes",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = fields
+
+
+class VendorProjectDetailSerializer(serializers.ModelSerializer):
+    """Non-confidential project brief for an assigned vendor."""
+    project_name = serializers.CharField(source="project.project_name", read_only=True)
+    event_segment = serializers.CharField(source="project.event_segment", read_only=True)
+    event_category = serializers.CharField(source="project.event_category", read_only=True)
+    event_subcategory = serializers.CharField(source="project.event_subcategory", read_only=True)
+    project_description = serializers.CharField(source="project.project_description", read_only=True)
+    event_objective = serializers.CharField(source="project.event_objective", read_only=True)
+    organiser_name = serializers.CharField(source="project.organiser_name", read_only=True)
+    designation = serializers.CharField(source="project.designation", read_only=True)
+    event_country = serializers.CharField(source="project.event_country", read_only=True)
+    event_state = serializers.CharField(source="project.event_state", read_only=True)
+    event_city = serializers.CharField(source="project.event_city", read_only=True)
+    event_locality = serializers.CharField(source="project.event_locality", read_only=True)
+    proposed_date = serializers.DateField(source="project.proposed_date", read_only=True)
+    duration = serializers.CharField(source="project.duration", read_only=True)
+    expected_attendance = serializers.CharField(source="project.expected_attendance", read_only=True)
+    event_format = serializers.CharField(source="project.event_format", read_only=True)
+    target_audience = serializers.CharField(source="project.target_audience", read_only=True)
+    required_services = serializers.JSONField(source="project.required_services", read_only=True)
+    status_display = serializers.CharField(source="get_status_display", read_only=True)
+
+    class Meta:
+        model = EventVendor
+        fields = [
+            "id",
+            "project_id",
+            "project_name",
+            "event_segment",
+            "event_category",
+            "event_subcategory",
+            "project_description",
+            "event_objective",
+            "organiser_name",
+            "designation",
+            "event_country",
+            "event_state",
+            "event_city",
+            "event_locality",
+            "proposed_date",
+            "duration",
+            "expected_attendance",
+            "event_format",
+            "target_audience",
+            "required_services",
+            "service_type",
+            "status",
+            "status_display",
+            "agreed_budget",
+            "notes",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = fields
+

@@ -15,6 +15,7 @@ from accounts.views import (
     VendorDirectoryListView,
     VendorInquiryDetailView,
     VendorInquiryListView,
+    VendorInquiryReplyView,
     VendorInquiryCreateView,
     VendorProfileDetailView,
     VendorPublicDetailView,
@@ -42,6 +43,7 @@ urlpatterns = [
     path("api/vendors/<uuid:id>/inquire/", VendorInquiryCreateView.as_view(), name="vendor_inquire"),
     path("api/vendors/inquiries/", VendorInquiryListView.as_view(), name="vendor_inquiries_list"),
     path("api/vendors/inquiries/<uuid:id>/", VendorInquiryDetailView.as_view(), name="vendor_inquiry_detail"),
+    path("api/vendors/inquiries/<uuid:id>/reply/", VendorInquiryReplyView.as_view(), name="vendor_inquiry_reply"),
 
     # Audit & Compliance
     path("api/auth/audit-logs/", AuditLogListView.as_view(), name="auth_audit_logs"),

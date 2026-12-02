@@ -16,6 +16,7 @@ from accounts.models import (
     UserType,
     VendorCategory,
     VendorInquiry,
+    VendorInquiryReply,
     VendorProfile,
 )
 from accounts.services import AuthService
@@ -389,6 +390,7 @@ class AuditLogSerializer(serializers.ModelSerializer):
 class VendorDirectorySerializer(serializers.ModelSerializer):
     """Public serializer for listing and exploring vendors in the directory."""
     avatar = serializers.ImageField(source="user.avatar", read_only=True)
+    phone_number = serializers.CharField(source="user.phone_number", read_only=True, default="")
     category_display = serializers.CharField(source="get_business_category_display", read_only=True)
 
     class Meta:
@@ -403,6 +405,7 @@ class VendorDirectorySerializer(serializers.ModelSerializer):
             "state",
             "country",
             "website",
+            "phone_number",
             "is_verified_vendor",
             "years_in_business",
             "service_radius_km",
@@ -429,21 +432,85 @@ class VendorInquiryCreateSerializer(serializers.ModelSerializer):
             "message",
         ]
 
+    def validate_sender_name(self, value: str) -> str:
+        import re
+
+        cleaned = (value or "").strip()
+        if not cleaned:
+            raise serializers.ValidationError("Your name is required.")
+        if not re.match(r"^[A-Za-z][A-Za-z\s.'-]*$", cleaned):
+            raise serializers.ValidationError("Name must contain only letters and valid punctuation.")
+        return cleaned
+
     def validate_sender_email(self, value: str) -> str:
         return value.lower().strip()
 
     def validate_sender_phone(self, value: str) -> str:
+        import re
+
         cleaned = value.strip()
-        if len(cleaned) < 7 or len(cleaned) > 20:
-            raise serializers.ValidationError("Phone number must be between 7 and 20 characters.")
+        digits = re.sub(r"\D", "", cleaned)
+        if not re.match(r"^\+?[\d\s\-()]{7,20}$", cleaned) or len(digits) < 7 or len(digits) > 15:
+            raise serializers.ValidationError("Please enter a valid phone number (7 to 15 digits).")
+        return cleaned
+
+    def validate_event_date(self, value: Any) -> Any:
+        from django.utils import timezone
+
+        if value and value < timezone.localdate():
+            raise serializers.ValidationError("Event date cannot be in the past.")
+        return value
+
+    def validate_estimated_guests(self, value: Any) -> Any:
+        if value is not None and value <= 0:
+            raise serializers.ValidationError("Estimated guests must be greater than 0.")
+        return value
+
+    def validate_estimated_budget(self, value: str) -> str:
+        import re
+
+        cleaned = (value or "").strip()
+        if not cleaned:
+            return ""
+        digits = re.sub(r"[^0-9.]", "", cleaned)
+        try:
+            if not digits or float(digits) <= 0:
+                raise ValueError
+        except ValueError:
+            raise serializers.ValidationError("Estimated budget must contain a positive amount greater than 0.")
+        return cleaned
+
+    def validate_message(self, value: str) -> str:
+        cleaned = (value or "").strip()
+        if len(cleaned) < 10:
+            raise serializers.ValidationError("Message must be at least 10 characters.")
+        return cleaned
+
+
+class VendorInquiryReplySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = VendorInquiryReply
+        fields = ["id", "sender_name", "is_vendor_reply", "body", "created_at"]
+        read_only_fields = fields
+
+
+class VendorInquiryReplyCreateSerializer(serializers.Serializer):
+    body = serializers.CharField(required=True, max_length=3000)
+
+    def validate_body(self, value: str) -> str:
+        cleaned = (value or "").strip()
+        if not cleaned:
+            raise serializers.ValidationError("Reply message cannot be empty.")
         return cleaned
 
 
 class VendorInquirySerializer(serializers.ModelSerializer):
     vendor_business_name = serializers.CharField(source="vendor.business_name", read_only=True)
     vendor_category = serializers.CharField(source="vendor.business_category", read_only=True)
+    vendor_phone = serializers.CharField(source="vendor.user.phone_number", read_only=True, default="")
     project_name = serializers.CharField(source="project.project_name", read_only=True, default=None)
     status_display = serializers.CharField(source="get_status_display", read_only=True)
+    replies = VendorInquiryReplySerializer(many=True, read_only=True)
 
     class Meta:
         model = VendorInquiry
@@ -452,6 +519,7 @@ class VendorInquirySerializer(serializers.ModelSerializer):
             "vendor_id",
             "vendor_business_name",
             "vendor_category",
+            "vendor_phone",
             "project_id",
             "project_name",
             "sender_name",
@@ -464,6 +532,9 @@ class VendorInquirySerializer(serializers.ModelSerializer):
             "status",
             "status_display",
             "vendor_notes",
+            "unread_for_vendor",
+            "unread_for_sender",
+            "replies",
             "created_at",
             "updated_at",
         ]
@@ -472,8 +543,12 @@ class VendorInquirySerializer(serializers.ModelSerializer):
             "vendor_id",
             "vendor_business_name",
             "vendor_category",
+            "vendor_phone",
             "project_id",
             "project_name",
+            "unread_for_vendor",
+            "unread_for_sender",
+            "replies",
             "created_at",
             "updated_at",
         ]
@@ -482,5 +557,5 @@ class VendorInquirySerializer(serializers.ModelSerializer):
 class VendorInquiryUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = VendorInquiry
-        fields = ["status", "vendor_notes"]
+        fields = ["status", "vendor_notes", "unread_for_vendor", "unread_for_sender"]
 

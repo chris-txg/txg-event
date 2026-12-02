@@ -1,4 +1,7 @@
 export interface CitedResponseAnswer {
+  question?: string;
+  answer?: string;
+  type?: string;
   question_order?: number;
   question_text?: string;
   answer_text?: string;
@@ -33,15 +36,14 @@ export interface ChatSessionSummary {
 
 export interface ChatTurnItem {
   id: string;
-  message: string;
+  question: string;
   answer: string;
   outcome: 'pending' | 'local' | 'provider' | 'failed';
-  metadata?: {
-    facts?: string[];
-    cited_responses?: CitedResponse[];
-    follow_ups?: string[];
-    mode?: string;
-  };
+  intent?: string;
+  facts?: string[];
+  cited_responses?: CitedResponse[];
+  follow_ups?: string[];
+  elapsed_ms?: number;
   created_at: string;
 }
 

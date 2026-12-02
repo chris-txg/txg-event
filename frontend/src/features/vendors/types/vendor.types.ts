@@ -8,6 +8,7 @@ export interface VendorDirectoryItem {
   state: string;
   country: string;
   website?: string | null;
+  phone_number?: string | null;
   is_verified_vendor: boolean;
   years_in_business: number;
   service_radius_km: number;
@@ -26,11 +27,20 @@ export interface VendorDirectoryFilters {
 
 export type InquiryStatus = 'NEW' | 'VIEWED' | 'RESPONDED' | 'DECLINED' | 'CLOSED';
 
+export interface VendorInquiryReply {
+  id: string;
+  sender_name: string;
+  is_vendor_reply: boolean;
+  body: string;
+  created_at: string;
+}
+
 export interface VendorInquiry {
   id: string;
   vendor_id: string;
   vendor_business_name: string;
   vendor_category: string;
+  vendor_phone?: string;
   project_id?: string | null;
   project_name?: string | null;
   sender_name: string;
@@ -43,6 +53,9 @@ export interface VendorInquiry {
   status: InquiryStatus;
   status_display: string;
   vendor_notes: string;
+  unread_for_vendor: boolean;
+  unread_for_sender: boolean;
+  replies?: VendorInquiryReply[];
   created_at: string;
   updated_at: string;
 }
@@ -100,6 +113,40 @@ export interface EventVendorBudgetSummary {
       allocated_budget: number;
     }
   >;
+}
+
+export interface VendorProjectAssignment {
+  id: string;
+  project_id: string;
+  project_name: string;
+  event_city: string;
+  event_country: string;
+  proposed_date?: string | null;
+  event_format?: string;
+  organiser_name?: string;
+  official_email?: string;
+  service_type: string;
+  status: EventVendorStatus;
+  status_display: string;
+  agreed_budget?: string | number | null;
+  notes: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface VendorProjectDetail extends VendorProjectAssignment {
+  event_segment?: string;
+  event_category?: string;
+  event_subcategory?: string;
+  project_description?: string;
+  event_objective?: string;
+  designation?: string;
+  event_state?: string;
+  event_locality?: string;
+  duration?: string;
+  expected_attendance?: string | number | null;
+  target_audience?: string;
+  required_services?: string[];
 }
 
 export const VENDOR_CATEGORY_LABELS: Record<string, string> = {

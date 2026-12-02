@@ -44,6 +44,105 @@ const STARTER_PROMPTS = [
   'What preferences stand out?',
 ];
 
+function renderInlineMarkdown(text: string): React.ReactNode[] {
+  const tokens = text.split(/(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/g);
+  return tokens.map((token, idx) => {
+    if (token.startsWith('**') && token.endsWith('**') && token.length > 4) {
+      return (
+        <strong key={idx} className="font-bold text-[#421827]">
+          {token.slice(2, -2)}
+        </strong>
+      );
+    }
+    if (token.startsWith('*') && token.endsWith('*') && token.length > 2) {
+      return (
+        <em key={idx} className="italic">
+          {token.slice(1, -1)}
+        </em>
+      );
+    }
+    if (token.startsWith('`') && token.endsWith('`') && token.length > 2) {
+      return (
+        <code
+          key={idx}
+          className="px-1 py-0.5 rounded bg-[#FAF0F4] text-[#762D46] font-mono text-[11px]"
+        >
+          {token.slice(1, -1)}
+        </code>
+      );
+    }
+    return <React.Fragment key={idx}>{token}</React.Fragment>;
+  });
+}
+
+function FormattedAIMessage({ content }: { content: string }) {
+  const lines = content.split(/\r?\n/);
+  const blocks: React.ReactNode[] = [];
+  let listItems: { ordered: boolean; text: string }[] = [];
+
+  const flushList = (keyPrefix: number) => {
+    if (listItems.length === 0) return;
+    const isOrdered = listItems[0].ordered;
+    const Tag = isOrdered ? 'ol' : 'ul';
+    blocks.push(
+      <Tag
+        key={`list-${keyPrefix}`}
+        className={`${isOrdered ? 'list-decimal' : 'list-disc'} pl-4 space-y-1.5 my-1.5`}
+      >
+        {listItems.map((item, idx) => (
+          <li key={idx} className="leading-relaxed">
+            {renderInlineMarkdown(item.text)}
+          </li>
+        ))}
+      </Tag>
+    );
+    listItems = [];
+  };
+
+  lines.forEach((rawLine, idx) => {
+    const line = rawLine.trim();
+    if (!line) {
+      flushList(idx);
+      return;
+    }
+
+    const bulletMatch = line.match(/^[-*•]\s+(.*)$/);
+    if (bulletMatch) {
+      if (listItems.length > 0 && listItems[0].ordered) flushList(idx);
+      listItems.push({ ordered: false, text: bulletMatch[1] });
+      return;
+    }
+
+    const orderedMatch = line.match(/^\d+\.\s+(.*)$/);
+    if (orderedMatch) {
+      if (listItems.length > 0 && !listItems[0].ordered) flushList(idx);
+      listItems.push({ ordered: true, text: orderedMatch[1] });
+      return;
+    }
+
+    flushList(idx);
+
+    const headingMatch = line.match(/^#{1,3}\s+(.*)$/);
+    if (headingMatch) {
+      blocks.push(
+        <p key={`h-${idx}`} className="font-bold text-[#421827] text-xs pt-1">
+          {renderInlineMarkdown(headingMatch[1])}
+        </p>
+      );
+      return;
+    }
+
+    blocks.push(
+      <p key={`p-${idx}`} className="leading-relaxed">
+        {renderInlineMarkdown(line)}
+      </p>
+    );
+  });
+
+  flushList(lines.length);
+  return <div className="space-y-1.5">{blocks}</div>;
+}
+
 export function FloatingSurveyAIChat({
   surveyId,
   surveyTitle,
@@ -97,16 +196,16 @@ export function FloatingSurveyAIChat({
       loaded.push({
         id: `${turn.id}-u`,
         role: 'user',
-        content: turn.message,
+        content: turn.question,
       });
       if (turn.answer) {
         loaded.push({
           id: `${turn.id}-a`,
           role: 'assistant',
           content: turn.answer,
-          facts: turn.metadata?.facts,
-          cited_responses: turn.metadata?.cited_responses,
-          follow_ups: turn.metadata?.follow_ups,
+          facts: turn.facts,
+          cited_responses: turn.cited_responses,
+          follow_ups: turn.follow_ups,
           isError: turn.outcome === 'failed',
         });
       }
@@ -418,15 +517,19 @@ export function FloatingSurveyAIChat({
                   className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
                 >
                   <div
-                    className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap ${
+                    className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
                       msg.role === 'user'
-                        ? 'bg-[#762D46] text-white rounded-br-xs'
+                        ? 'bg-[#762D46] text-white rounded-br-xs whitespace-pre-wrap'
                         : msg.isError
-                        ? 'bg-rose-50 text-rose-800 border border-rose-200 rounded-bl-xs'
+                        ? 'bg-rose-50 text-rose-800 border border-rose-200 rounded-bl-xs whitespace-pre-wrap'
                         : 'bg-white text-[#30232A] border border-[#E9DDE1] rounded-bl-xs shadow-2xs'
                     }`}
                   >
-                    {msg.content}
+                    {msg.role === 'assistant' && !msg.isError ? (
+                      <FormattedAIMessage content={msg.content} />
+                    ) : (
+                      msg.content
+                    )}
 
                     {/* Cited Evidence */}
                     {msg.cited_responses && msg.cited_responses.length > 0 && (
@@ -456,7 +559,8 @@ export function FloatingSurveyAIChat({
                                   <div className="mt-1 p-2 rounded-lg bg-[#FBF7F8] border border-stone-200 text-[10px] space-y-1">
                                     {c.answers.map((ans, aIdx) => (
                                       <p key={aIdx}>
-                                        <strong>{ans.question_text}:</strong> {ans.answer_text}
+                                        <strong>{ans.question || ans.question_text}:</strong>{' '}
+                                        {ans.answer || ans.answer_text}
                                       </p>
                                     ))}
                                   </div>

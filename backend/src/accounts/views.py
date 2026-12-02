@@ -18,6 +18,7 @@ from accounts.models import (
     CustomerProfile,
     InquiryStatus,
     VendorInquiry,
+    VendorInquiryReply,
     VendorProfile,
 )
 from accounts.serializers import (
@@ -34,6 +35,8 @@ from accounts.serializers import (
     UserSummarySerializer,
     VendorDirectorySerializer,
     VendorInquiryCreateSerializer,
+    VendorInquiryReplyCreateSerializer,
+    VendorInquiryReplySerializer,
     VendorInquirySerializer,
     VendorInquiryUpdateSerializer,
     VendorProfileSerializer,
@@ -556,23 +559,27 @@ class VendorInquiryListView(generics.ListAPIView):
     )
     def get_queryset(self) -> Any:
         user = self.request.user
-        qs = VendorInquiry.objects.select_related("vendor__user", "project")
+        qs = VendorInquiry.objects.select_related("vendor__user", "project").prefetch_related("replies")
 
         if hasattr(user, "vendor_profile"):
             qs = qs.filter(vendor=user.vendor_profile)
+            if self.request.query_params.get("unread") == "true":
+                qs = qs.filter(unread_for_vendor=True)
         else:
-            qs = qs.filter(sender=user)
+            qs = qs.filter(Q(sender=user) | Q(sender__isnull=True, sender_email__iexact=user.email))
+            if self.request.query_params.get("unread") == "true":
+                qs = qs.filter(unread_for_sender=True)
 
         status_param = self.request.query_params.get("status")
         if status_param:
             qs = qs.filter(status=status_param.upper().strip())
 
-        return qs.order_by("-created_at")
+        return qs.order_by("-updated_at")
 
 
 class VendorInquiryDetailView(generics.RetrieveUpdateAPIView):
     """
-    View inquiry details or update status / notes (e.g. mark VIEWED, RESPONDED, etc.).
+    View inquiry details or mark read / update notes.
     """
     permission_classes = [IsAuthenticated]
     lookup_field = "id"
@@ -585,13 +592,66 @@ class VendorInquiryDetailView(generics.RetrieveUpdateAPIView):
 
     def get_queryset(self) -> Any:
         user = self.request.user
-        qs = VendorInquiry.objects.select_related("vendor__user", "project")
+        qs = VendorInquiry.objects.select_related("vendor__user", "project").prefetch_related("replies")
         if hasattr(user, "vendor_profile"):
             return qs.filter(vendor=user.vendor_profile)
-        return qs.filter(sender=user)
+        return qs.filter(Q(sender=user) | Q(sender__isnull=True, sender_email__iexact=user.email))
 
     def perform_update(self, serializer: Any) -> None:
         inquiry = serializer.save()
-        # If vendor updates notes or status, record update timestamp
-        inquiry.save(update_fields=["status", "vendor_notes", "updated_at"])
+        user = self.request.user
+        if hasattr(user, "vendor_profile") and inquiry.vendor_id == user.vendor_profile.id:
+            inquiry.unread_for_vendor = False
+        else:
+            inquiry.unread_for_sender = False
+        inquiry.save(update_fields=["status", "vendor_notes", "unread_for_vendor", "unread_for_sender", "updated_at"])
+
+
+class VendorInquiryReplyView(APIView):
+    """
+    Allows either the vendor or the inquiry sender to reply in an inquiry thread.
+    """
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request: Request, id: Any) -> Response:
+        user = request.user
+        is_vendor = hasattr(user, "vendor_profile")
+        if is_vendor:
+            inquiry = get_object_or_404(VendorInquiry, id=id, vendor=user.vendor_profile)
+        else:
+            inquiry = get_object_or_404(
+                VendorInquiry.objects.filter(
+                    Q(sender=user) | Q(sender__isnull=True, sender_email__iexact=user.email)
+                ),
+                id=id,
+            )
+
+        serializer = VendorInquiryReplyCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        body = serializer.validated_data["body"]
+
+        sender_display = (
+            user.vendor_profile.business_name
+            if is_vendor
+            else (user.get_full_name() or user.username or inquiry.sender_name)
+        )
+
+        with transaction.atomic():
+            reply = VendorInquiryReply.objects.create(
+                inquiry=inquiry,
+                sender=user,
+                sender_name=sender_display,
+                is_vendor_reply=is_vendor,
+                body=body,
+            )
+            if is_vendor:
+                inquiry.status = InquiryStatus.RESPONDED
+                inquiry.unread_for_sender = True
+                inquiry.unread_for_vendor = False
+            else:
+                inquiry.unread_for_vendor = True
+                inquiry.unread_for_sender = False
+            inquiry.save(update_fields=["status", "unread_for_sender", "unread_for_vendor", "updated_at"])
+
+        return Response(VendorInquiryReplySerializer(reply).data, status=status.HTTP_201_CREATED)
 

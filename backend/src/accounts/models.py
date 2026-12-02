@@ -313,13 +313,15 @@ class VendorInquiry(models.Model):
         db_index=True,
     )
     vendor_notes = models.TextField(blank=True, default="")
+    unread_for_vendor = models.BooleanField(default=True, db_index=True)
+    unread_for_sender = models.BooleanField(default=False, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         verbose_name = "Vendor Inquiry"
         verbose_name_plural = "Vendor Inquiries"
-        ordering = ["-created_at"]
+        ordering = ["-updated_at"]
         indexes = [
             models.Index(fields=["vendor", "status", "-created_at"]),
             models.Index(fields=["sender", "-created_at"]),
@@ -328,4 +330,33 @@ class VendorInquiry(models.Model):
 
     def __str__(self) -> str:
         return f"Inquiry from {self.sender_name} to {self.vendor.business_name} ({self.status})"
+
+
+class VendorInquiryReply(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    inquiry = models.ForeignKey(
+        VendorInquiry,
+        on_delete=models.CASCADE,
+        related_name="replies",
+        db_index=True,
+    )
+    sender = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="vendor_inquiry_replies",
+    )
+    sender_name = models.CharField(max_length=150)
+    is_vendor_reply = models.BooleanField(default=False)
+    body = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        verbose_name = "Vendor Inquiry Reply"
+        verbose_name_plural = "Vendor Inquiry Replies"
+        ordering = ["created_at"]
+
+    def __str__(self) -> str:
+        return f"Reply by {self.sender_name} on {self.inquiry_id}"
 

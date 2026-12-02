@@ -50,15 +50,19 @@ export function DashboardHeader({ onToggleMobileMenu }: DashboardHeaderProps) {
       </div>
 
       <div className="flex items-center gap-4">
-        <div className="flex items-center gap-3 bg-[#421827] border border-[#5C2337] rounded-full py-1 px-3 shadow-inner">
+        <Link
+          href="/profile"
+          title="Open Profile Settings"
+          className="flex items-center gap-3 bg-[#421827] hover:bg-[#4F1D2F] border border-[#5C2337] hover:border-[#762D46] rounded-full py-1 px-3 shadow-inner transition-colors"
+        >
           <div className="w-7 h-7 rounded-full bg-[#762D46] text-[#FBF7F8] flex items-center justify-center text-xs font-semibold">
             {getInitials()}
           </div>
           <div className="hidden sm:block text-left pr-1">
-            <p className="text-xs font-medium text-stone-200 leading-none">{displayName()}</p>
-            <p className="text-[10px] text-stone-400 capitalize leading-tight mt-0.5">{user?.user_type?.toLowerCase() || 'Member'}</p>
+            <p className="text-sm font-medium text-white leading-none">{displayName()}</p>
+            <p className="text-xs text-stone-200 capitalize leading-tight mt-0.5">{user?.user_type?.toLowerCase() || 'Member'}</p>
           </div>
-        </div>
+        </Link>
 
         <button
           onClick={() => logout()}

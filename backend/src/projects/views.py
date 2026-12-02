@@ -18,6 +18,8 @@ from projects.serializers import (
     EventVendorCreateSerializer,
     EventVendorListSerializer,
     EventVendorUpdateSerializer,
+    VendorAssignmentSerializer,
+    VendorProjectDetailSerializer,
 )
 from survey.models import Survey
 from survey.serializers import SurveyListSerializer
@@ -321,5 +323,69 @@ class EventVendorBudgetSummaryView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+
+
+class VendorAssignmentListView(generics.ListAPIView):
+    """
+    Lists all EventProject assignments where the authenticated user is the assigned vendor.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+    serializer_class = VendorAssignmentSerializer
+
+    @extend_schema(
+        tags=["Event Vendors"],
+        summary="List projects the authenticated vendor is assigned to",
+        parameters=[
+            OpenApiParameter("status", str, description="Filter by booking status (SHORTLISTED, INQUIRY_SENT, QUOTED, CONFIRMED, COMPLETED, DECLINED)"),
+        ],
+    )
+    def get_queryset(self) -> Any:
+        user = self.request.user
+        if not hasattr(user, "vendor_profile"):
+            return EventVendor.objects.none()
+
+        qs = EventVendor.objects.filter(vendor=user.vendor_profile).select_related("project")
+        status_param = self.request.query_params.get("status")
+        if status_param:
+            qs = qs.filter(status=status_param.upper().strip())
+        return qs.order_by("-created_at")
+
+
+class VendorAssignmentActionView(APIView):
+    """
+    Allows an assigned vendor to view non-confidential project details or accept/decline a project request.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request: Request, assignment_id: Any) -> Response:
+        if not hasattr(request.user, "vendor_profile"):
+            return Response({"detail": "Vendor profile required."}, status=status.HTTP_403_FORBIDDEN)
+
+        assignment = get_object_or_404(
+            EventVendor.objects.select_related("project"),
+            id=assignment_id,
+            vendor=request.user.vendor_profile,
+        )
+        return Response(VendorProjectDetailSerializer(assignment).data, status=status.HTTP_200_OK)
+
+    def patch(self, request: Request, assignment_id: Any) -> Response:
+        if not hasattr(request.user, "vendor_profile"):
+            return Response({"detail": "Vendor profile required."}, status=status.HTTP_403_FORBIDDEN)
+
+        assignment = get_object_or_404(
+            EventVendor.objects.select_related("project"),
+            id=assignment_id,
+            vendor=request.user.vendor_profile,
+        )
+        new_status = str(request.data.get("status") or "").upper().strip()
+        if new_status not in (EventVendor.BookingStatus.CONFIRMED, EventVendor.BookingStatus.DECLINED):
+            return Response(
+                {"detail": "Status must be CONFIRMED or DECLINED."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        assignment.status = new_status
+        assignment.save(update_fields=["status", "updated_at"])
+        return Response(VendorAssignmentSerializer(assignment).data, status=status.HTTP_200_OK)
 
 

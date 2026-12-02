@@ -15,20 +15,11 @@ import { vendorClientService } from '@/features/vendors/services/vendorClientSer
 import {
   EventVendorAssignment,
   EventVendorBudgetSummary,
-  EventVendorStatus,
 } from '@/features/vendors/types/vendor.types';
 import { APP_ROUTES } from '@/config/endpoints';
 import { Spinner } from '@/components/ui/Spinner';
 import { Button } from '@/components/ui/Button';
-
-const STATUS_OPTIONS: EventVendorStatus[] = [
-  'SHORTLISTED',
-  'INQUIRY_SENT',
-  'QUOTED',
-  'CONFIRMED',
-  'COMPLETED',
-  'DECLINED',
-];
+import { useToast } from '@/components/ui/Toast';
 
 export interface ProjectVendorsTabProps {
   projectId: string;
@@ -37,7 +28,7 @@ export interface ProjectVendorsTabProps {
 
 export function ProjectVendorsTab({ projectId, eventCity }: ProjectVendorsTabProps) {
   const queryClient = useQueryClient();
-  const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  const toast = useToast();
   const [draftBudgets, setDraftBudgets] = useState<Record<string, string>>({});
   const [draftNotes, setDraftNotes] = useState<Record<string, string>>({});
 
@@ -63,12 +54,10 @@ export function ProjectVendorsTab({ projectId, eventCity }: ProjectVendorsTabPro
   const updateMutation = useMutation({
     mutationFn: async (vars: {
       assignmentId: string;
-      status?: EventVendorStatus;
       agreed_budget?: number | null;
       notes?: string;
     }) => {
       const res = await vendorClientService.updateProjectVendor(projectId, vars.assignmentId, {
-        status: vars.status,
         agreed_budget: vars.agreed_budget,
         notes: vars.notes,
       });
@@ -78,6 +67,10 @@ export function ProjectVendorsTab({ projectId, eventCity }: ProjectVendorsTabPro
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['project-vendors', projectId] });
       queryClient.invalidateQueries({ queryKey: ['project-vendor-budget', projectId] });
+      toast.success('Vendor budget & notes saved.');
+    },
+    onError: (err: Error) => {
+      toast.error(err.message || 'Could not save vendor changes.');
     },
   });
 
@@ -89,13 +82,12 @@ export function ProjectVendorsTab({ projectId, eventCity }: ProjectVendorsTabPro
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['project-vendors', projectId] });
       queryClient.invalidateQueries({ queryKey: ['project-vendor-budget', projectId] });
+      toast.success('Vendor removed from project.');
+    },
+    onError: (err: Error) => {
+      toast.error(err.message || 'Could not remove vendor.');
     },
   });
-
-  const filtered =
-    statusFilter === 'ALL'
-      ? assignments
-      : assignments.filter((a) => a.status === statusFilter);
 
   const findVendorsHref = eventCity
     ? `${APP_ROUTES.VENDORS}?city=${encodeURIComponent(eventCity)}`
@@ -108,9 +100,30 @@ export function ProjectVendorsTab({ projectId, eventCity }: ProjectVendorsTabPro
   const progressPct =
     estimatedBudgetNum > 0 ? Math.min(100, Math.round((allocated / estimatedBudgetNum) * 100)) : 0;
 
+  const renderRequestBadge = (status: string) => {
+    if (status === 'CONFIRMED' || status === 'COMPLETED') {
+      return (
+        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+          Accepted
+        </span>
+      );
+    }
+    if (status === 'DECLINED') {
+      return (
+        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+          Declined
+        </span>
+      );
+    }
+    return (
+      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+        Request Sent
+      </span>
+    );
+  };
+
   return (
     <div className="space-y-6 text-left">
-      {/* Budget Summary Bar */}
       {summary && (
         <div className="bg-white rounded-2xl border border-[#E9DDE1] p-5 shadow-xs space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -120,7 +133,7 @@ export function ProjectVendorsTab({ projectId, eventCity }: ProjectVendorsTabPro
                 <span>Vendor Budget Allocation</span>
               </h3>
               <p className="text-xs text-[#75666D]">
-                {summary.confirmed_vendors_count} confirmed of {summary.total_vendors_count} assigned vendors
+                {summary.confirmed_vendors_count} accepted of {summary.total_vendors_count} requested vendors
               </p>
             </div>
             <div className="text-right">
@@ -148,25 +161,10 @@ export function ProjectVendorsTab({ projectId, eventCity }: ProjectVendorsTabPro
         </div>
       )}
 
-      {/* Pipeline Filter & Add Vendor CTA */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {['ALL', ...STATUS_OPTIONS].map((st) => (
-            <button
-              key={st}
-              type="button"
-              onClick={() => setStatusFilter(st)}
-              className={`px-3 py-1.5 rounded-full text-[11px] font-semibold border transition-colors cursor-pointer ${
-                statusFilter === st
-                  ? 'bg-[#762D46] text-white border-[#762D46]'
-                  : 'bg-white text-stone-600 border-[#E9DDE1] hover:bg-[#FAF0F4]'
-              }`}
-            >
-              {st.replace('_', ' ')}
-            </button>
-          ))}
-        </div>
-
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="text-sm font-bold text-[#30232A]">
+          Project Vendors ({assignments.length})
+        </h3>
         <Link href={findVendorsHref}>
           <Button variant="primary" size="sm">
             <Search className="w-3.5 h-3.5 mr-1.5" />
@@ -175,17 +173,16 @@ export function ProjectVendorsTab({ projectId, eventCity }: ProjectVendorsTabPro
         </Link>
       </div>
 
-      {/* Vendors List */}
       {isLoading ? (
         <div className="py-12 flex justify-center">
           <Spinner size="md" />
         </div>
-      ) : filtered.length === 0 ? (
+      ) : assignments.length === 0 ? (
         <div className="bg-white rounded-2xl border border-[#E9DDE1] p-10 text-center space-y-3">
           <Store className="w-8 h-8 text-stone-400 mx-auto" />
-          <h3 className="text-sm font-bold text-[#30232A]">No vendors in this stage</h3>
+          <h3 className="text-sm font-bold text-[#30232A]">No vendors requested yet</h3>
           <p className="text-xs text-[#75666D]">
-            Browse the Vendor Marketplace to shortlist and hire vendors for this project.
+            Browse the Vendor Marketplace, inquire with vendors, and send a project request to the ones you want to work with.
           </p>
           <Link href={findVendorsHref}>
             <Button variant="outline" size="sm">
@@ -195,7 +192,7 @@ export function ProjectVendorsTab({ projectId, eventCity }: ProjectVendorsTabPro
         </div>
       ) : (
         <div className="space-y-3">
-          {filtered.map((item) => (
+          {assignments.map((item) => (
             <div
               key={item.id}
               className="bg-white rounded-2xl border border-[#E9DDE1] p-4 sm:p-5 shadow-xs space-y-3"
@@ -223,23 +220,7 @@ export function ProjectVendorsTab({ projectId, eventCity }: ProjectVendorsTabPro
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <select
-                    value={item.status}
-                    onChange={(e) =>
-                      updateMutation.mutate({
-                        assignmentId: item.id,
-                        status: e.target.value as EventVendorStatus,
-                      })
-                    }
-                    className="px-2.5 py-1.5 text-xs font-semibold rounded-xl border border-[#E9DDE1] bg-[#FBF7F8]"
-                  >
-                    {STATUS_OPTIONS.map((st) => (
-                      <option key={st} value={st}>
-                        {st.replace('_', ' ')}
-                      </option>
-                    ))}
-                  </select>
-
+                  {renderRequestBadge(item.status)}
                   <button
                     type="button"
                     onClick={() => deleteMutation.mutate(item.id)}
@@ -268,7 +249,7 @@ export function ProjectVendorsTab({ projectId, eventCity }: ProjectVendorsTabPro
                 />
                 <input
                   type="text"
-                  placeholder="Booking notes..."
+                  placeholder="Notes..."
                   value={draftNotes[item.id] ?? item.notes ?? ''}
                   onChange={(e) =>
                     setDraftNotes((prev) => ({ ...prev, [item.id]: e.target.value }))

@@ -1,7 +1,8 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   ClipboardList,
   Sparkles,
@@ -20,7 +21,18 @@ import { useAuth } from '@/features/authentication/context/AuthContext';
 
 export default function ServicesPage() {
   const { user } = useAuth();
+  const router = useRouter();
   const isVendor = user?.user_type === 'VENDOR';
+
+  useEffect(() => {
+    if (isVendor) {
+      router.replace('/inquiries');
+    }
+  }, [isVendor, router]);
+
+  if (isVendor) {
+    return null;
+  }
 
   const services = isVendor
     ? [

@@ -5,90 +5,118 @@ import Link from 'next/link';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Mail,
+  MailOpen,
   Calendar,
   Users,
   IndianRupee,
   FolderKanban,
   Phone,
-  Save,
+  Copy,
+  Check,
+  ArrowLeft,
+  Send,
 } from 'lucide-react';
 import { vendorClientService } from '@/features/vendors/services/vendorClientService';
-import { InquiryStatus, VendorInquiry } from '@/features/vendors/types/vendor.types';
+import { VendorInquiry } from '@/features/vendors/types/vendor.types';
 import { useAuth } from '@/features/authentication/context/AuthContext';
 import { APP_ROUTES } from '@/config/endpoints';
 import { Spinner } from '@/components/ui/Spinner';
 import { Button } from '@/components/ui/Button';
-
-const INQUIRY_STATUSES: InquiryStatus[] = ['NEW', 'VIEWED', 'RESPONDED', 'DECLINED', 'CLOSED'];
+import { useToast } from '@/components/ui/Toast';
 
 export default function InquiriesPage() {
-  const { user } = useAuth();
+  const { user, isLoading: isAuthLoading } = useAuth();
   const queryClient = useQueryClient();
+  const toast = useToast();
   const isVendor = user?.user_type === 'VENDOR';
 
-  const [statusFilter, setStatusFilter] = useState<string>('ALL');
-  const [editingNotes, setEditingNotes] = useState<Record<string, string>>({});
+  const [selectedInquiryId, setSelectedInquiryId] = useState<string | null>(null);
+  const [copiedPhone, setCopiedPhone] = useState(false);
+  const [replyText, setReplyText] = useState('');
 
   const { data: inquiries = [], isLoading } = useQuery<VendorInquiry[]>({
-    queryKey: ['vendor-inquiries', statusFilter],
+    queryKey: ['vendor-inquiries', user?.id],
     queryFn: async () => {
-      const res = await vendorClientService.getInquiries(statusFilter);
+      const res = await vendorClientService.getInquiries();
       if (!res.ok || !res.data) return [];
       return Array.isArray(res.data) ? res.data : res.data.results ?? [];
     },
+    enabled: Boolean(user?.id),
+    refetchOnMount: 'always',
+    refetchInterval: 30 * 1000,
   });
 
-  const updateMutation = useMutation({
-    mutationFn: async (vars: { id: string; status?: InquiryStatus; vendor_notes?: string }) => {
-      const res = await vendorClientService.updateInquiry(vars.id, {
-        status: vars.status,
-        vendor_notes: vars.vendor_notes,
-      });
-      if (!res.ok) throw new Error('Failed to update inquiry');
-      return res.data;
+  const markReadMutation = useMutation({
+    mutationFn: async (inquiryId: string) => {
+      await vendorClientService.updateInquiry(
+        inquiryId,
+        isVendor ? { unread_for_vendor: false } : { unread_for_sender: false }
+      );
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['vendor-inquiries'] });
+      queryClient.invalidateQueries({ queryKey: ['vendor-inquiries-new-count'] });
     },
   });
 
+  const replyMutation = useMutation({
+    mutationFn: async (vars: { inquiryId: string; body: string }) => {
+      const res = await vendorClientService.replyToInquiry(vars.inquiryId, vars.body);
+      if (!res.ok) throw new Error('Failed to send reply');
+      return res.data;
+    },
+    onSuccess: () => {
+      setReplyText('');
+      queryClient.invalidateQueries({ queryKey: ['vendor-inquiries'] });
+      queryClient.invalidateQueries({ queryKey: ['vendor-inquiries-new-count'] });
+      toast.success('Reply sent.');
+    },
+    onError: (err: Error) => {
+      toast.error(err.message || 'Could not send reply.');
+    },
+  });
+
+  const selectedInquiry = inquiries.find((inq) => inq.id === selectedInquiryId) || null;
+
+  const isRowUnread = (inq: VendorInquiry) =>
+    isVendor ? inq.unread_for_vendor : inq.unread_for_sender;
+
+  const handleOpenInquiry = (inq: VendorInquiry) => {
+    setSelectedInquiryId(inq.id);
+    setCopiedPhone(false);
+    if (isRowUnread(inq)) {
+      markReadMutation.mutate(inq.id);
+    }
+  };
+
+  const contactPhone = selectedInquiry
+    ? isVendor
+      ? selectedInquiry.sender_phone
+      : selectedInquiry.vendor_phone
+    : '';
+
   return (
     <div className="space-y-6 animate-fadeIn text-left">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#E9DDE1]">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#30232A] flex items-center gap-2.5">
-            <Mail className="w-6 h-6 text-[#762D46]" />
-            <span>{isVendor ? 'Vendor Inquiries Inbox' : 'My Sent Vendor Inquiries'}</span>
-          </h1>
-          <p className="text-xs sm:text-sm text-[#75666D] mt-1">
-            {isVendor
-              ? 'Review incoming event leads, update lead status, and track internal notes.'
-              : 'Track responses and status updates from vendors you have contacted.'}
-          </p>
-        </div>
-
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="px-3 py-2 text-xs font-semibold rounded-xl border border-[#E9DDE1] bg-white"
-        >
-          <option value="ALL">All Statuses</option>
-          {INQUIRY_STATUSES.map((st) => (
-            <option key={st} value={st}>
-              {st}
-            </option>
-          ))}
-        </select>
+      <div className="pb-4 border-b border-[#E9DDE1]">
+        <h1 className="text-2xl font-bold tracking-tight text-[#30232A] flex items-center gap-2.5">
+          <Mail className="w-6 h-6 text-[#762D46]" />
+          <span>{isVendor ? 'Inquiries Inbox' : 'Sent Inquiries'}</span>
+        </h1>
+        <p className="text-xs sm:text-sm text-[#75666D] mt-1">
+          {isVendor
+            ? 'Click an inquiry to read the full request, copy contact details, or reply.'
+            : 'Track your vendor inquiries and reply directly in the thread.'}
+        </p>
       </div>
 
-      {isLoading ? (
+      {isAuthLoading || isLoading ? (
         <div className="py-16 flex justify-center">
           <Spinner size="lg" />
         </div>
       ) : inquiries.length === 0 ? (
         <div className="bg-white rounded-2xl border border-[#E9DDE1] p-12 text-center space-y-3">
           <Mail className="w-8 h-8 text-stone-400 mx-auto" />
-          <h3 className="text-sm font-bold text-[#30232A]">No inquiries found</h3>
+          <h3 className="text-sm font-bold text-[#30232A]">No inquiries yet</h3>
           {!isVendor && (
             <Link href={APP_ROUTES.VENDORS}>
               <Button variant="primary" size="sm">
@@ -98,115 +126,237 @@ export default function InquiriesPage() {
           )}
         </div>
       ) : (
-        <div className="space-y-4">
-          {inquiries.map((inq) => (
-            <div
-              key={inq.id}
-              className="bg-white rounded-2xl border border-[#E9DDE1] p-5 shadow-xs space-y-3"
-            >
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className="text-sm font-bold text-[#30232A]">
-                      {isVendor ? inq.sender_name : inq.vendor_business_name}
-                    </h3>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-[#FAF0F4] text-[#762D46] border border-[#E9DDE1]">
-                      {inq.status_display || inq.status}
-                    </span>
-                  </div>
-                  <p className="text-xs text-[#75666D] mt-0.5">
-                    {isVendor ? (
-                      <>
-                        {inq.sender_email} • <Phone className="w-3 h-3 inline" /> {inq.sender_phone}
-                      </>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          {/* Email-Style List */}
+          <div
+            className={`lg:col-span-5 bg-white rounded-2xl border border-[#E9DDE1] overflow-hidden shadow-xs divide-y divide-[#F0E6EA] ${
+              selectedInquiry ? 'hidden lg:block' : 'block'
+            }`}
+          >
+            {inquiries.map((inq) => {
+              const isUnread = isRowUnread(inq);
+              const isSelected = selectedInquiryId === inq.id;
+              const lastReply =
+                inq.replies && inq.replies.length > 0
+                  ? inq.replies[inq.replies.length - 1]
+                  : null;
+              const previewText = lastReply ? `${lastReply.sender_name}: ${lastReply.body}` : inq.message;
+
+              return (
+                <button
+                  key={inq.id}
+                  type="button"
+                  onClick={() => handleOpenInquiry(inq)}
+                  className={`w-full text-left p-4 transition-colors cursor-pointer flex items-start gap-3 ${
+                    isSelected
+                      ? 'bg-[#F4E5EA]/70'
+                      : isUnread
+                      ? 'bg-[#FAF3F5] hover:bg-[#F4E5EA]/50'
+                      : 'bg-white hover:bg-stone-50'
+                  }`}
+                >
+                  <div className="pt-1 shrink-0">
+                    {isUnread ? (
+                      <span
+                        className="block w-2.5 h-2.5 rounded-full bg-[#762D46]"
+                        title="Unread"
+                      />
                     ) : (
-                      inq.vendor_category
+                      <MailOpen className="w-3.5 h-3.5 text-stone-400" />
                     )}
-                  </p>
+                  </div>
+
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={`text-xs truncate ${
+                          isUnread ? 'font-extrabold text-[#30232A]' : 'font-medium text-stone-700'
+                        }`}
+                      >
+                        {isVendor ? inq.sender_name : inq.vendor_business_name}
+                      </span>
+                      <span className="text-[10px] text-stone-400 shrink-0">
+                        {new Date(inq.updated_at || inq.created_at).toLocaleDateString()}
+                      </span>
+                    </div>
+
+                    {inq.project_name && (
+                      <p
+                        className={`text-[11px] truncate ${
+                          isUnread ? 'font-bold text-[#762D46]' : 'text-[#75666D]'
+                        }`}
+                      >
+                        {inq.project_name}
+                      </p>
+                    )}
+
+                    <p
+                      className={`text-xs line-clamp-1 ${
+                        isUnread ? 'font-semibold text-[#30232A]' : 'text-[#75666D]'
+                      }`}
+                    >
+                      {previewText}
+                    </p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Selected Email Thread Reader + Reply Composer */}
+          <div className={`lg:col-span-7 ${selectedInquiry ? 'block' : 'hidden lg:block'}`}>
+            {selectedInquiry ? (
+              <div className="bg-white rounded-2xl border border-[#E9DDE1] p-6 shadow-xs space-y-5">
+                <button
+                  type="button"
+                  onClick={() => setSelectedInquiryId(null)}
+                  className="lg:hidden inline-flex items-center gap-1 text-xs font-semibold text-[#762D46]"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Back to Inbox</span>
+                </button>
+
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-4 border-b border-[#F8EFF2]">
+                  <div>
+                    <h2 className="text-lg font-bold text-[#30232A]">
+                      {isVendor
+                        ? selectedInquiry.sender_name
+                        : selectedInquiry.vendor_business_name}
+                    </h2>
+                    <p className="text-xs text-[#75666D] mt-0.5">
+                      {isVendor
+                        ? selectedInquiry.sender_email
+                        : selectedInquiry.vendor_category}
+                    </p>
+                  </div>
+
+                  {contactPhone && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(contactPhone);
+                        setCopiedPhone(true);
+                        toast.success('Phone number copied.');
+                        setTimeout(() => setCopiedPhone(false), 2000);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 text-xs font-bold shrink-0 cursor-pointer"
+                      title="Copy phone number"
+                    >
+                      <Phone className="w-3.5 h-3.5" />
+                      <span>{contactPhone}</span>
+                      {copiedPhone ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-700" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5 text-emerald-700" />
+                      )}
+                    </button>
+                  )}
                 </div>
 
-                {isVendor && (
-                  <select
-                    value={inq.status}
-                    onChange={(e) =>
-                      updateMutation.mutate({
-                        id: inq.id,
-                        status: e.target.value as InquiryStatus,
-                      })
-                    }
-                    className="px-3 py-1.5 text-xs font-semibold rounded-xl border border-[#E9DDE1] bg-[#FBF7F8]"
-                  >
-                    {INQUIRY_STATUSES.map((st) => (
-                      <option key={st} value={st}>
-                        {st}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </div>
+                <div className="flex flex-wrap gap-4 text-xs text-stone-600">
+                  {selectedInquiry.project_name && (
+                    <span className="inline-flex items-center gap-1 font-semibold text-[#762D46]">
+                      <FolderKanban className="w-3.5 h-3.5" />
+                      {selectedInquiry.project_name}
+                    </span>
+                  )}
+                  {selectedInquiry.event_date && (
+                    <span className="inline-flex items-center gap-1">
+                      <Calendar className="w-3.5 h-3.5 text-[#A84A63]" />
+                      {selectedInquiry.event_date}
+                    </span>
+                  )}
+                  {selectedInquiry.estimated_guests && (
+                    <span className="inline-flex items-center gap-1">
+                      <Users className="w-3.5 h-3.5 text-[#A84A63]" />
+                      {selectedInquiry.estimated_guests} guests
+                    </span>
+                  )}
+                  {selectedInquiry.estimated_budget && (
+                    <span className="inline-flex items-center gap-1">
+                      <IndianRupee className="w-3.5 h-3.5 text-[#A84A63]" />
+                      {selectedInquiry.estimated_budget}
+                    </span>
+                  )}
+                </div>
 
-              <p className="text-xs text-[#30232A] bg-[#FBF7F8] p-3 rounded-xl border border-[#E9DDE1]/70">
-                {inq.message}
-              </p>
+                {/* Conversation Thread */}
+                <div className="space-y-3 max-h-[380px] overflow-y-auto pr-1">
+                  {/* Original Inquiry Message */}
+                  <div className="p-4 rounded-xl bg-[#FBF7F8] border border-[#E9DDE1] space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] text-[#75666D]">
+                      <span className="font-bold text-[#30232A]">
+                        {selectedInquiry.sender_name}
+                      </span>
+                      <span>
+                        {new Date(selectedInquiry.created_at).toLocaleString()}
+                      </span>
+                    </div>
+                    <p className="text-sm text-[#30232A] leading-relaxed whitespace-pre-line">
+                      {selectedInquiry.message}
+                    </p>
+                  </div>
 
-              <div className="flex flex-wrap gap-4 text-xs text-stone-600">
-                {inq.project_name && inq.project_id && (
-                  <Link
-                    href={APP_ROUTES.PROJECT_DETAIL(inq.project_id)}
-                    className="inline-flex items-center gap-1 text-[#762D46] font-semibold hover:underline"
-                  >
-                    <FolderKanban className="w-3.5 h-3.5" />
-                    {inq.project_name}
-                  </Link>
-                )}
-                {inq.event_date && (
-                  <span className="inline-flex items-center gap-1">
-                    <Calendar className="w-3.5 h-3.5 text-[#A84A63]" />
-                    {inq.event_date}
-                  </span>
-                )}
-                {inq.estimated_guests && (
-                  <span className="inline-flex items-center gap-1">
-                    <Users className="w-3.5 h-3.5 text-[#A84A63]" />
-                    {inq.estimated_guests} guests
-                  </span>
-                )}
-                {inq.estimated_budget && (
-                  <span className="inline-flex items-center gap-1">
-                    <IndianRupee className="w-3.5 h-3.5 text-[#A84A63]" />
-                    {inq.estimated_budget}
-                  </span>
-                )}
-              </div>
+                  {/* Replies */}
+                  {selectedInquiry.replies?.map((rep) => (
+                    <div
+                      key={rep.id}
+                      className={`p-4 rounded-xl border space-y-1.5 ${
+                        rep.is_vendor_reply
+                          ? 'bg-[#FAF0F4] border-[#E9DDE1]'
+                          : 'bg-white border-stone-200'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between text-[11px] text-[#75666D]">
+                        <span className="font-bold text-[#421827]">{rep.sender_name}</span>
+                        <span>{new Date(rep.created_at).toLocaleString()}</span>
+                      </div>
+                      <p className="text-sm text-[#30232A] leading-relaxed whitespace-pre-line">
+                        {rep.body}
+                      </p>
+                    </div>
+                  ))}
+                </div>
 
-              {isVendor && (
-                <div className="pt-2 border-t border-[#F8EFF2] flex items-center gap-2">
-                  <input
-                    type="text"
-                    value={editingNotes[inq.id] ?? inq.vendor_notes ?? ''}
-                    onChange={(e) =>
-                      setEditingNotes((prev) => ({ ...prev, [inq.id]: e.target.value }))
-                    }
-                    placeholder="Private vendor notes..."
-                    className="flex-1 px-3 py-1.5 text-xs rounded-xl border border-[#E9DDE1] bg-[#FBF7F8]"
+                {/* Reply Composer */}
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!replyText.trim()) return;
+                    replyMutation.mutate({
+                      inquiryId: selectedInquiry.id,
+                      body: replyText.trim(),
+                    });
+                  }}
+                  className="pt-3 border-t border-[#F8EFF2] space-y-2.5"
+                >
+                  <textarea
+                    rows={3}
+                    value={replyText}
+                    onChange={(e) => setReplyText(e.target.value)}
+                    placeholder="Write your reply..."
+                    className="w-full px-3.5 py-2.5 text-xs sm:text-sm rounded-xl border border-[#E9DDE1] bg-[#FBF7F8] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#762D46]/20"
                   />
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() =>
-                      updateMutation.mutate({
-                        id: inq.id,
-                        vendor_notes: editingNotes[inq.id] ?? inq.vendor_notes ?? '',
-                      })
-                    }
-                  >
-                    <Save className="w-3.5 h-3.5 mr-1" />
-                    <span>Save Note</span>
-                  </Button>
-                </div>
-              )}
-            </div>
-          ))}
+                  <div className="flex justify-end">
+                    <Button
+                      type="submit"
+                      variant="primary"
+                      size="sm"
+                      disabled={!replyText.trim() || replyMutation.isPending}
+                      isLoading={replyMutation.isPending}
+                    >
+                      <Send className="w-3.5 h-3.5 mr-1.5" />
+                      <span>Send Reply</span>
+                    </Button>
+                  </div>
+                </form>
+              </div>
+            ) : (
+              <div className="bg-white rounded-2xl border border-[#E9DDE1] p-12 text-center text-xs text-[#75666D]">
+                Select an inquiry from the list to read its details and replies.
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>

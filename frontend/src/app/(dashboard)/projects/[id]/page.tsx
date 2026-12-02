@@ -61,10 +61,6 @@ function ProjectWorkspaceContent() {
     { id: 'project-details', label: 'Project Details' },
     { id: 'surveys', label: 'Surveys' },
     { id: 'vendors', label: 'Vendors & Budget' },
-    { id: 'audience-segments', label: 'Audience Segments' },
-    { id: 'research-activities', label: 'Research Activities' },
-    { id: 'analytics', label: 'Analytics' },
-    { id: 'feasibility-report', label: 'Feasibility Report' },
   ];
 
   if (isLoading) {
@@ -517,23 +513,6 @@ function ProjectWorkspaceContent() {
       {/* Dedicated Vendors & Budget Tab */}
       {activeTab === 'vendors' && (
         <ProjectVendorsTab projectId={id} eventCity={project?.event_city} />
-      )}
-
-      {/* Placeholder Tabs */}
-      {['audience-segments', 'research-activities', 'analytics', 'feasibility-report'].includes(
-        activeTab
-      ) && (
-        <div className="bg-white rounded-2xl border border-[#E9DDE1] p-12 text-center max-w-md mx-auto shadow-xs my-8">
-          <div className="w-12 h-12 rounded-xl bg-[#F4E5EA] text-[#762D46] mx-auto flex items-center justify-center mb-3">
-            <Layers className="w-6 h-6 text-[#A84A63]" />
-          </div>
-          <h3 className="text-base font-bold text-[#30232A] mb-1 capitalize">
-            {activeTab.replace('-', ' ')}
-          </h3>
-          <p className="text-xs text-[#75666D] leading-relaxed">
-            This workspace section is reserved for future integration. Use the <strong>Project Details</strong> tab to view and manage specifications.
-          </p>
-        </div>
       )}
     </div>
   );

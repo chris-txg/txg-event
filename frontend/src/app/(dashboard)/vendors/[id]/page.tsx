@@ -1,9 +1,9 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, Suspense } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
   BadgeCheck,
@@ -13,6 +13,9 @@ import {
   Globe,
   Mail,
   MapPin,
+  Phone,
+  Copy,
+  Check,
   Send,
   X,
 } from 'lucide-react';
@@ -21,17 +24,21 @@ import { projectClientService } from '@/features/projects/services/projectClient
 import { useAuth } from '@/features/authentication/context/AuthContext';
 import { APP_ROUTES } from '@/config/endpoints';
 import { VENDOR_CATEGORY_LABELS } from '@/features/vendors/types/vendor.types';
+import { vendorInquirySchema } from '@/features/vendors/schemas/inquiry.schema';
+import { getTodayDateString } from '@/lib/utils/formValidation';
 import { Spinner } from '@/components/ui/Spinner';
 import { Button } from '@/components/ui/Button';
 import { Alert } from '@/components/ui/Alert';
 
-export default function VendorDetailPage() {
+function VendorDetailContent() {
   const params = useParams();
   const vendorId = params?.id as string;
   const { user } = useAuth();
+  const queryClient = useQueryClient();
 
   const [isInquiryOpen, setIsInquiryOpen] = useState(false);
   const [isShortlistOpen, setIsShortlistOpen] = useState(false);
+  const [copiedPhone, setCopiedPhone] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
   );
@@ -47,6 +54,7 @@ export default function VendorDetailPage() {
   const [estimatedGuests, setEstimatedGuests] = useState('');
   const [estimatedBudget, setEstimatedBudget] = useState('');
   const [message, setMessage] = useState('');
+  const [inquiryErrors, setInquiryErrors] = useState<Record<string, string>>({});
   const [isSubmittingInquiry, setIsSubmittingInquiry] = useState(false);
 
   // Shortlist form state
@@ -78,31 +86,67 @@ export default function VendorDetailPage() {
   const handleSendInquiry = async (e: React.FormEvent) => {
     e.preventDefault();
     setFeedback(null);
+    setInquiryErrors({});
+
+    const parsed = vendorInquirySchema.safeParse({
+      project_id: projectId || null,
+      sender_name: senderName,
+      sender_email: senderEmail,
+      sender_phone: senderPhone,
+      event_date: eventDate,
+      estimated_guests: estimatedGuests,
+      estimated_budget: estimatedBudget,
+      message,
+    });
+
+    if (!parsed.success) {
+      const fieldErrs: Record<string, string> = {};
+      for (const issue of parsed.error.issues) {
+        const key = String(issue.path[0] || '');
+        if (key && !fieldErrs[key]) {
+          fieldErrs[key] = issue.message;
+        }
+      }
+      setInquiryErrors(fieldErrs);
+      return;
+    }
+
     setIsSubmittingInquiry(true);
     try {
       const res = await vendorClientService.sendInquiry(vendorId, {
         project_id: projectId || null,
-        sender_name: senderName,
-        sender_email: senderEmail,
-        sender_phone: senderPhone,
-        event_date: eventDate || null,
-        estimated_guests: estimatedGuests ? Number(estimatedGuests) : null,
-        estimated_budget: estimatedBudget || undefined,
-        message,
+        sender_name: parsed.data.sender_name,
+        sender_email: parsed.data.sender_email,
+        sender_phone: parsed.data.sender_phone,
+        event_date: parsed.data.event_date || null,
+        estimated_guests: parsed.data.estimated_guests ? Number(parsed.data.estimated_guests) : null,
+        estimated_budget: parsed.data.estimated_budget || undefined,
+        message: parsed.data.message,
       });
       if (!res.ok) {
-        setFeedback({
-          type: 'error',
-          text:
-            typeof res.error === 'object' && res.error && 'detail' in res.error
-              ? String((res.error as { detail: unknown }).detail)
-              : 'Failed to send inquiry. Please verify your inputs.',
-        });
+        if (typeof res.error === 'object' && res.error && !('detail' in res.error)) {
+          const backendErrs: Record<string, string> = {};
+          for (const [k, v] of Object.entries(res.error as Record<string, unknown>)) {
+            backendErrs[k] = Array.isArray(v) ? String(v[0]) : String(v);
+          }
+          setInquiryErrors(backendErrs);
+        } else {
+          setFeedback({
+            type: 'error',
+            text:
+              typeof res.error === 'object' && res.error && 'detail' in res.error
+                ? String((res.error as { detail: unknown }).detail)
+                : 'Failed to send inquiry. Please verify your inputs.',
+          });
+        }
         return;
       }
       setFeedback({ type: 'success', text: 'Inquiry sent! The vendor has been notified.' });
       setIsInquiryOpen(false);
       setMessage('');
+      setInquiryErrors({});
+      queryClient.invalidateQueries({ queryKey: ['vendor-inquiries'] });
+      queryClient.invalidateQueries({ queryKey: ['vendor-inquiries-new-count'] });
     } finally {
       setIsSubmittingInquiry(false);
     }
@@ -117,7 +161,7 @@ export default function VendorDetailPage() {
       const res = await vendorClientService.assignVendorToProject(shortlistProjectId, {
         vendor_id: vendorId,
         service_type: shortlistServiceType || vendor?.business_category,
-        status: 'SHORTLISTED',
+        status: 'INQUIRY_SENT',
         notes: shortlistNotes,
       });
       if (!res.ok) {
@@ -126,13 +170,13 @@ export default function VendorDetailPage() {
           text:
             typeof res.error === 'object' && res.error && 'vendor_id' in res.error
               ? String((res.error as { vendor_id: unknown }).vendor_id)
-              : 'Could not shortlist vendor for this project.',
+              : 'Could not send project request to this vendor.',
         });
         return;
       }
       setFeedback({
         type: 'success',
-        text: 'Vendor shortlisted to your project! Manage budget & status in the Project Vendors tab.',
+        text: 'Project request sent! Once the vendor accepts, they will appear in your Project Vendors list.',
       });
       setIsShortlistOpen(false);
     } finally {
@@ -204,9 +248,29 @@ export default function VendorDetailPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            {vendor.phone_number && (
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(vendor.phone_number || '');
+                  setCopiedPhone(true);
+                  setTimeout(() => setCopiedPhone(false), 2000);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 text-xs font-bold transition-colors cursor-pointer"
+                title="Copy phone number"
+              >
+                <Phone className="w-3.5 h-3.5" />
+                <span>{vendor.phone_number}</span>
+                {copiedPhone ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-700" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5 text-emerald-700" />
+                )}
+              </button>
+            )}
             <Button variant="outline" size="sm" onClick={() => setIsShortlistOpen(true)}>
               <FolderPlus className="w-4 h-4 mr-1.5" />
-              <span>Shortlist to Project</span>
+              <span>Send Project Request</span>
             </Button>
             <Button variant="primary" size="sm" onClick={() => setIsInquiryOpen(true)}>
               <Mail className="w-4 h-4 mr-1.5" />
@@ -286,7 +350,7 @@ export default function VendorDetailPage() {
               </button>
             </div>
 
-            <form onSubmit={handleSendInquiry} className="space-y-3 text-xs">
+            <form onSubmit={handleSendInquiry} noValidate className="space-y-3 text-xs">
               <div>
                 <label className="block font-semibold text-[#30232A] mb-1">
                   Link Event Project (Optional)
@@ -310,21 +374,29 @@ export default function VendorDetailPage() {
                   <label className="block font-semibold text-[#30232A] mb-1">Your Name *</label>
                   <input
                     type="text"
-                    required
                     value={senderName}
                     onChange={(e) => setSenderName(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-[#E9DDE1]"
+                    className={`w-full px-3 py-2 rounded-xl border ${
+                      inquiryErrors.sender_name ? 'border-rose-400 bg-rose-50/30' : 'border-[#E9DDE1]'
+                    }`}
                   />
+                  {inquiryErrors.sender_name && (
+                    <p className="text-[11px] text-rose-600 mt-1">{inquiryErrors.sender_name}</p>
+                  )}
                 </div>
                 <div>
                   <label className="block font-semibold text-[#30232A] mb-1">Email *</label>
                   <input
                     type="email"
-                    required
                     value={senderEmail}
                     onChange={(e) => setSenderEmail(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-[#E9DDE1]"
+                    className={`w-full px-3 py-2 rounded-xl border ${
+                      inquiryErrors.sender_email ? 'border-rose-400 bg-rose-50/30' : 'border-[#E9DDE1]'
+                    }`}
                   />
+                  {inquiryErrors.sender_email && (
+                    <p className="text-[11px] text-rose-600 mt-1">{inquiryErrors.sender_email}</p>
+                  )}
                 </div>
               </div>
 
@@ -333,21 +405,31 @@ export default function VendorDetailPage() {
                   <label className="block font-semibold text-[#30232A] mb-1">Phone *</label>
                   <input
                     type="text"
-                    required
                     value={senderPhone}
                     onChange={(e) => setSenderPhone(e.target.value)}
-                    placeholder="+91..."
-                    className="w-full px-3 py-2 rounded-xl border border-[#E9DDE1]"
+                    placeholder="+91 9876543210"
+                    className={`w-full px-3 py-2 rounded-xl border ${
+                      inquiryErrors.sender_phone ? 'border-rose-400 bg-rose-50/30' : 'border-[#E9DDE1]'
+                    }`}
                   />
+                  {inquiryErrors.sender_phone && (
+                    <p className="text-[11px] text-rose-600 mt-1">{inquiryErrors.sender_phone}</p>
+                  )}
                 </div>
                 <div>
                   <label className="block font-semibold text-[#30232A] mb-1">Event Date</label>
                   <input
                     type="date"
+                    min={getTodayDateString()}
                     value={eventDate}
                     onChange={(e) => setEventDate(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-[#E9DDE1]"
+                    className={`w-full px-3 py-2 rounded-xl border ${
+                      inquiryErrors.event_date ? 'border-rose-400 bg-rose-50/30' : 'border-[#E9DDE1]'
+                    }`}
                   />
+                  {inquiryErrors.event_date && (
+                    <p className="text-[11px] text-rose-600 mt-1">{inquiryErrors.event_date}</p>
+                  )}
                 </div>
               </div>
 
@@ -361,8 +443,13 @@ export default function VendorDetailPage() {
                     min={1}
                     value={estimatedGuests}
                     onChange={(e) => setEstimatedGuests(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-[#E9DDE1]"
+                    className={`w-full px-3 py-2 rounded-xl border ${
+                      inquiryErrors.estimated_guests ? 'border-rose-400 bg-rose-50/30' : 'border-[#E9DDE1]'
+                    }`}
                   />
+                  {inquiryErrors.estimated_guests && (
+                    <p className="text-[11px] text-rose-600 mt-1">{inquiryErrors.estimated_guests}</p>
+                  )}
                 </div>
                 <div>
                   <label className="block font-semibold text-[#30232A] mb-1">
@@ -373,21 +460,30 @@ export default function VendorDetailPage() {
                     value={estimatedBudget}
                     onChange={(e) => setEstimatedBudget(e.target.value)}
                     placeholder="e.g. INR 1,50,000"
-                    className="w-full px-3 py-2 rounded-xl border border-[#E9DDE1]"
+                    className={`w-full px-3 py-2 rounded-xl border ${
+                      inquiryErrors.estimated_budget ? 'border-rose-400 bg-rose-50/30' : 'border-[#E9DDE1]'
+                    }`}
                   />
+                  {inquiryErrors.estimated_budget && (
+                    <p className="text-[11px] text-rose-600 mt-1">{inquiryErrors.estimated_budget}</p>
+                  )}
                 </div>
               </div>
 
               <div>
                 <label className="block font-semibold text-[#30232A] mb-1">Message *</label>
                 <textarea
-                  required
                   rows={3}
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
-                  placeholder="Describe your event requirements..."
-                  className="w-full px-3 py-2 rounded-xl border border-[#E9DDE1]"
+                  placeholder="Describe your event requirements (min 10 characters)..."
+                  className={`w-full px-3 py-2 rounded-xl border ${
+                    inquiryErrors.message ? 'border-rose-400 bg-rose-50/30' : 'border-[#E9DDE1]'
+                  }`}
                 />
+                {inquiryErrors.message && (
+                  <p className="text-[11px] text-rose-600 mt-1">{inquiryErrors.message}</p>
+                )}
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
@@ -409,7 +505,7 @@ export default function VendorDetailPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-[#E9DDE1] space-y-4">
             <div className="flex items-center justify-between border-b border-[#F0E6EA] pb-3">
-              <h3 className="text-base font-bold text-[#30232A]">Shortlist to Event Project</h3>
+              <h3 className="text-base font-bold text-[#30232A]">Send Project Join Request</h3>
               <button
                 type="button"
                 onClick={() => setIsShortlistOpen(false)}
@@ -466,7 +562,7 @@ export default function VendorDetailPage() {
                   Cancel
                 </Button>
                 <Button type="submit" variant="primary" size="sm" isLoading={isShortlisting}>
-                  Add to Project
+                  Send Request
                 </Button>
               </div>
             </form>
@@ -474,5 +570,20 @@ export default function VendorDetailPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function VendorDetailPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="py-24 flex flex-col items-center justify-center">
+          <Spinner size="lg" />
+          <p className="text-xs text-[#75666D] mt-3">Loading vendor profile...</p>
+        </div>
+      }
+    >
+      <VendorDetailContent />
+    </Suspense>
   );
 }

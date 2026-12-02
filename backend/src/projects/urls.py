@@ -8,6 +8,8 @@ from projects.views import (
     EventVendorBudgetSummaryView,
     EventVendorDetailView,
     EventVendorListCreateView,
+    VendorAssignmentActionView,
+    VendorAssignmentListView,
 )
 
 urlpatterns = [
@@ -30,6 +32,16 @@ urlpatterns = [
         "api/projects/<uuid:id>/vendors/budget-summary/",
         EventVendorBudgetSummaryView.as_view(),
         name="project_vendors_budget_summary",
+    ),
+    path(
+        "api/vendors/assignments/",
+        VendorAssignmentListView.as_view(),
+        name="vendor_assignments_list",
+    ),
+    path(
+        "api/vendors/assignments/<uuid:assignment_id>/",
+        VendorAssignmentActionView.as_view(),
+        name="vendor_assignment_action",
     ),
 ]
 
