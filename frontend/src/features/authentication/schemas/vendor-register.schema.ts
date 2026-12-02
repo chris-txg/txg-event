@@ -43,12 +43,14 @@ export const vendorRegisterSchema = z
       .string()
       .trim()
       .min(1, 'First name is required')
-      .max(150),
+      .max(150)
+      .regex(/^[A-Za-z]+$/, 'First name must contain only alphabets'),
     last_name: z
       .string()
       .trim()
       .min(1, 'Last name is required')
-      .max(150),
+      .max(150)
+      .regex(/^[A-Za-z]+$/, 'Last name must contain only alphabets'),
     phone: z
       .string()
       .trim()

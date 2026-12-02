@@ -19,9 +19,14 @@ import {
   Info,
   Layers,
   Edit3,
+  CheckCircle2,
+  Store,
+  Search,
 } from 'lucide-react';
 import { Spinner } from '@/components/ui/Spinner';
 import { ProjectSurveysTab } from '@/features/surveys/components/ProjectSurveysTab';
+import { ProjectVendorsTab } from '@/features/vendors/components/ProjectVendorsTab';
+import { APP_ROUTES } from '@/config/endpoints';
 
 function ProjectWorkspaceContent() {
   const params = useParams();
@@ -54,9 +59,10 @@ function ProjectWorkspaceContent() {
   const tabs = [
     { id: 'overview', label: 'Overview' },
     { id: 'project-details', label: 'Project Details' },
+    { id: 'surveys', label: 'Surveys' },
+    { id: 'vendors', label: 'Vendors & Budget' },
     { id: 'audience-segments', label: 'Audience Segments' },
     { id: 'research-activities', label: 'Research Activities' },
-    { id: 'surveys', label: 'Surveys' },
     { id: 'analytics', label: 'Analytics' },
     { id: 'feasibility-report', label: 'Feasibility Report' },
   ];
@@ -164,16 +170,100 @@ function ProjectWorkspaceContent() {
         })}
       </div>
 
-      {/* Tab 1: Overview (Empty per requirements) */}
+      {/* Tab 1: Overview Hub */}
       {activeTab === 'overview' && (
-        <div className="bg-white rounded-2xl border border-[#E9DDE1] p-12 text-center max-w-md mx-auto shadow-xs my-8">
-          <div className="w-12 h-12 rounded-xl bg-stone-100 text-stone-400 mx-auto flex items-center justify-center mb-3">
-            <Info className="w-6 h-6 text-stone-400" />
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="bg-white rounded-2xl border border-[#E9DDE1] p-5 shadow-xs space-y-1">
+              <p className="text-xs text-[#75666D] font-medium">Project Status</p>
+              <p className="text-lg font-bold text-[#30232A] capitalize">{project.status}</p>
+            </div>
+            <div className="bg-white rounded-2xl border border-[#E9DDE1] p-5 shadow-xs space-y-1">
+              <p className="text-xs text-[#75666D] font-medium">Target Attendance</p>
+              <p className="text-lg font-bold text-[#30232A]">
+                {project.expected_attendance ? project.expected_attendance.toLocaleString() : 'Not set'}
+              </p>
+            </div>
+            <div className="bg-white rounded-2xl border border-[#E9DDE1] p-5 shadow-xs space-y-1">
+              <p className="text-xs text-[#75666D] font-medium">Estimated Budget</p>
+              <p className="text-lg font-bold text-[#762D46]">
+                {project.estimated_budget_range
+                  ? `${project.currency || 'INR'} ${project.estimated_budget_range}`
+                  : 'Not set'}
+              </p>
+            </div>
           </div>
-          <h3 className="text-sm font-bold text-[#30232A] mb-1">Overview Workspace</h3>
-          <p className="text-xs text-[#75666D]">
-            This overview container is currently empty. Switch to the <strong>Project Details</strong> tab to inspect saved specifications and documents.
-          </p>
+
+          <div className="bg-white rounded-2xl border border-[#E9DDE1] p-6 shadow-xs space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#F8EFF2]">
+              <div>
+                <h3 className="text-sm font-bold text-[#30232A]">Event Lifecycle Checklist</h3>
+                <p className="text-xs text-[#75666D]">
+                  Track your progress from project setup through audience research and vendor hiring.
+                </p>
+              </div>
+              <Link
+                href={
+                  project.event_city
+                    ? `${APP_ROUTES.VENDORS}?city=${encodeURIComponent(project.event_city)}`
+                    : APP_ROUTES.VENDORS
+                }
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#762D46] hover:bg-[#542037] text-white text-xs font-semibold shadow-xs transition-colors"
+              >
+                <Search className="w-3.5 h-3.5" />
+                <span>Find Matching Vendors</span>
+              </Link>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <button
+                type="button"
+                onClick={() => setActiveTab('project-details')}
+                className="p-3.5 rounded-xl bg-[#FBF7F8] border border-[#E9DDE1] text-left hover:border-[#762D46]/40 cursor-pointer space-y-1"
+              >
+                <span className="inline-flex items-center gap-1 font-bold text-emerald-700">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  1. Project Created
+                </span>
+                <p className="text-[#75666D]">View specs &amp; {project.documents?.length || 0} docs</p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('surveys')}
+                className="p-3.5 rounded-xl bg-[#FBF7F8] border border-[#E9DDE1] text-left hover:border-[#762D46]/40 cursor-pointer space-y-1"
+              >
+                <span className="inline-flex items-center gap-1 font-bold text-[#421827]">
+                  <Layers className="w-3.5 h-3.5 text-[#762D46]" />
+                  2. Audience Surveys
+                </span>
+                <p className="text-[#75666D]">Author, publish &amp; run AI insights</p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('vendors')}
+                className="p-3.5 rounded-xl bg-[#FBF7F8] border border-[#E9DDE1] text-left hover:border-[#762D46]/40 cursor-pointer space-y-1"
+              >
+                <span className="inline-flex items-center gap-1 font-bold text-[#421827]">
+                  <Store className="w-3.5 h-3.5 text-[#762D46]" />
+                  3. Vendors &amp; Budget
+                </span>
+                <p className="text-[#75666D]">Shortlist, quote &amp; confirm vendors</p>
+              </button>
+
+              <Link
+                href={APP_ROUTES.INQUIRIES}
+                className="p-3.5 rounded-xl bg-[#FBF7F8] border border-[#E9DDE1] text-left hover:border-[#762D46]/40 space-y-1"
+              >
+                <span className="inline-flex items-center gap-1 font-bold text-[#421827]">
+                  <Info className="w-3.5 h-3.5 text-[#762D46]" />
+                  4. Vendor Inquiries
+                </span>
+                <p className="text-[#75666D]">Track vendor replies &amp; quotes</p>
+              </Link>
+            </div>
+          </div>
         </div>
       )}
 
@@ -422,6 +512,11 @@ function ProjectWorkspaceContent() {
       {/* Dedicated Surveys Tab */}
       {activeTab === 'surveys' && (
         <ProjectSurveysTab projectId={id} projectName={project?.project_name} />
+      )}
+
+      {/* Dedicated Vendors & Budget Tab */}
+      {activeTab === 'vendors' && (
+        <ProjectVendorsTab projectId={id} eventCity={project?.event_city} />
       )}
 
       {/* Placeholder Tabs */}

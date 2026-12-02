@@ -225,7 +225,7 @@ export function ProjectForm({
     if (data.research_start_date) fd.append('research_start_date', data.research_start_date);
     if (data.research_end_date) fd.append('research_end_date', data.research_end_date);
 
-    files.forEach((f) => fd.append('uploaded_documents', f));
+    files.forEach((f) => fd.append('supporting_documents', f));
 
     return fd;
   };

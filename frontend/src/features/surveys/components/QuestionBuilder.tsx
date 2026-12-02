@@ -88,7 +88,7 @@ export function QuestionBuilder({ survey }: QuestionBuilderProps) {
   };
 
   return (
-    <div className="bg-white rounded-2xl border border-[#E9DDE1] p-6 sm:p-8 shadow-xs space-y-6 text-left">
+    <div className="bg-white rounded-2xl border border-[#E9DDE1] p-4 sm:p-8 shadow-xs space-y-6 text-left">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#F8EFF2]">
         <div className="flex items-center gap-3">
@@ -103,10 +103,10 @@ export function QuestionBuilder({ survey }: QuestionBuilderProps) {
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           {hasResponses ? (
             <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">
-              <Lock className="w-3.5 h-3.5 text-amber-600" />
+              <Lock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
               <span>Questions Locked (Responses Recorded)</span>
             </span>
           ) : (
@@ -114,18 +114,19 @@ export function QuestionBuilder({ survey }: QuestionBuilderProps) {
               <button
                 type="button"
                 onClick={() => setIsBulkUploadModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-[#542037] bg-white hover:bg-[#FAF6F7] border border-[#E9DDE1] rounded-xl shadow-2xs transition-all cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-[#542037] bg-white hover:bg-[#FAF6F7] border border-[#E9DDE1] rounded-xl shadow-2xs transition-all cursor-pointer whitespace-nowrap"
               >
-                <FileSpreadsheet className="w-3.5 h-3.5 text-[#762D46]" />
+                <FileSpreadsheet className="w-3.5 h-3.5 text-[#762D46] shrink-0" />
                 <span>Import from Excel</span>
               </button>
               <Button
                 type="button"
                 variant="primary"
                 size="sm"
+                className="whitespace-nowrap"
                 onClick={() => setIsCreateModalOpen(true)}
               >
-                <Plus className="w-4 h-4" />
+                <Plus className="w-4 h-4 shrink-0" />
                 <span>Add Question</span>
               </Button>
             </>

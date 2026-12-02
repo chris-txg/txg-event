@@ -138,11 +138,27 @@ export function SurveyForm({
     handleSubmit,
     setValue,
     watch,
+    reset,
     formState: { errors, isDirty },
   } = useForm<SurveyFormInput>({
     resolver: zodResolver(createSurveySchema),
     defaultValues,
   });
+
+  useEffect(() => {
+    if (mode === 'create') {
+      reset({
+        project: effectiveProjectId,
+        title: '',
+        description: '',
+        visibility: 'public',
+        allow_anonymous: false,
+        duplicate_rule: 'one_per_user',
+        start_date: '',
+        end_date: '',
+      });
+    }
+  }, [mode, effectiveProjectId, reset]);
 
   // Keep project field updated when effectiveProjectId changes or projects load
   useEffect(() => {
@@ -197,6 +213,7 @@ export function SurveyForm({
     <form
       onSubmit={handleSubmit(handleFormSubmit, (errs) => scrollToFirstFormError(errs))}
       className="space-y-8 text-left max-w-4xl"
+      autoComplete="off"
       noValidate
     >
       {activeError && (

@@ -61,7 +61,7 @@ export function B2BRegisterForm() {
 
       if (res.data?.user) {
         setUser(res.data.user);
-        router.push('/profile');
+        router.push('/services');
         router.refresh();
       }
     } catch (err) {

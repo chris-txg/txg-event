@@ -21,6 +21,7 @@ import {
   DuplicateRule,
 } from '@/features/surveys/types/survey.types';
 import { DeleteSurveyModal } from '@/features/surveys/components/DeleteSurveyModal';
+import { FloatingSurveyAIChat } from '@/features/chatbot/components/FloatingSurveyAIChat';
 import { QuestionBuilder } from '@/features/surveys/components/QuestionBuilder';
 import { SurveyPublishSection } from '@/features/surveys/components/SurveyPublishSection';
 import { SurveyShareSection } from '@/features/surveys/components/SurveyShareSection';
@@ -258,6 +259,10 @@ function SurveyDetailContent() {
           router.push('/surveys');
         }}
       />
+
+      {survey.status !== 'draft' && (
+        <FloatingSurveyAIChat surveyId={survey.id} surveyTitle={survey.title} />
+      )}
     </div>
   );
 }

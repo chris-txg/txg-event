@@ -1,3 +1,4 @@
+
 import { NextRequest, NextResponse } from 'next/server';
 import { djangoFetch } from '@/lib/api/django-client';
 import { DJANGO_ENDPOINTS } from '@/config/endpoints';

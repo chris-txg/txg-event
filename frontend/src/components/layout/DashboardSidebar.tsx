@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { useQuery } from '@tanstack/react-query';
 import {
   Layers,
   ClipboardList,
@@ -13,7 +14,11 @@ import {
   ChevronDown,
   Info,
   X,
+  Store,
+  Mail,
 } from 'lucide-react';
+import { useAuth } from '@/features/authentication/context/AuthContext';
+import { vendorClientService } from '@/features/vendors/services/vendorClientService';
 
 export interface DashboardSidebarProps {
   isOpen?: boolean;
@@ -22,10 +27,25 @@ export interface DashboardSidebarProps {
 
 export function DashboardSidebar({ isOpen = false, onClose }: DashboardSidebarProps = {}) {
   const pathname = usePathname();
+  const { user } = useAuth();
+  const isVendor = user?.user_type === 'VENDOR';
+
   const [servicesExpanded, setServicesExpanded] = useState(true);
   const [researchExpanded, setResearchExpanded] = useState(true);
   const [modalFeature, setModalFeature] = useState<string | null>(null);
   const [currentYear, setCurrentYear] = useState<string>('');
+
+  const { data: newInquiryCount = 0 } = useQuery({
+    queryKey: ['vendor-inquiries-new-count'],
+    queryFn: async () => {
+      const res = await vendorClientService.getInquiries('NEW');
+      if (!res.ok || !res.data) return 0;
+      const list = Array.isArray(res.data) ? res.data : res.data.results ?? [];
+      return list.length;
+    },
+    enabled: Boolean(isVendor),
+    staleTime: 60 * 1000,
+  });
 
   useEffect(() => {
     // Automatically close mobile sidebar on navigation
@@ -44,6 +64,9 @@ export function DashboardSidebar({ isOpen = false, onClose }: DashboardSidebarPr
   const isResearchActive = isSurveysActive || isAnalyticsActive || isReportsActive || pathname.startsWith('/services/research-surveys');
   const isServicesActive = pathname.startsWith('/services') || isResearchActive;
   const isProjectsActive = pathname.startsWith('/projects');
+  const isVendorsActive = pathname.startsWith('/vendors');
+  const isInquiriesActive = pathname.startsWith('/inquiries');
+  const isProfileActive = pathname.startsWith('/profile');
 
   const openPlaceholderModal = (featureName: string) => {
     setModalFeature(featureName);
@@ -181,6 +204,39 @@ export function DashboardSidebar({ isOpen = false, onClose }: DashboardSidebarPr
               <FolderKanban className="w-4 h-4 text-[#A84A63]" />
               <span>Projects</span>
             </Link>
+
+            {/* Vendor Marketplace */}
+            <Link
+              href="/vendors"
+              className={`flex items-center gap-2.5 px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
+                isVendorsActive
+                  ? 'bg-[#5C2337] text-white shadow-sm'
+                  : 'text-stone-300 hover:bg-[#5C2337]/50 hover:text-white'
+              }`}
+            >
+              <Store className="w-4 h-4 text-[#A84A63]" />
+              <span>Vendor Marketplace</span>
+            </Link>
+
+            {/* Inquiries Hub */}
+            <Link
+              href="/inquiries"
+              className={`flex items-center justify-between px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
+                isInquiriesActive
+                  ? 'bg-[#5C2337] text-white shadow-sm'
+                  : 'text-stone-300 hover:bg-[#5C2337]/50 hover:text-white'
+              }`}
+            >
+              <div className="flex items-center gap-2.5">
+                <Mail className="w-4 h-4 text-[#A84A63]" />
+                <span>{isVendor ? 'Inquiries Inbox' : 'Sent Inquiries'}</span>
+              </div>
+              {isVendor && newInquiryCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-400 text-[#421827]">
+                  {newInquiryCount}
+                </span>
+              )}
+            </Link>
           </div>
 
           {/* Insights & Config */}
@@ -189,18 +245,17 @@ export function DashboardSidebar({ isOpen = false, onClose }: DashboardSidebarPr
               Insights & Config
             </p>
 
-            <button
-              onClick={() => openPlaceholderModal('Profile Settings')}
-              className="w-full flex items-center justify-between px-3 py-2 text-sm font-medium rounded-lg text-stone-400 hover:text-stone-200 hover:bg-[#5C2337]/30 transition-colors cursor-pointer text-left"
+            <Link
+              href="/profile"
+              className={`flex items-center gap-2.5 px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
+                isProfileActive
+                  ? 'bg-[#5C2337] text-white shadow-sm'
+                  : 'text-stone-300 hover:bg-[#5C2337]/50 hover:text-white'
+              }`}
             >
-              <div className="flex items-center gap-2.5">
-                <Settings className="w-4 h-4 text-stone-400" />
-                <span>Profile Settings</span>
-              </div>
-              <span className="text-[10px] uppercase font-semibold tracking-wider bg-[#5C2337] text-stone-300 px-1.5 py-0.5 rounded">
-                Soon
-              </span>
-            </button>
+              <Settings className="w-4 h-4 text-[#A84A63]" />
+              <span>Profile Settings</span>
+            </Link>
           </div>
         </div>
 

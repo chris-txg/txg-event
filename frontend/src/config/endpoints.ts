@@ -68,6 +68,34 @@ export const DJANGO_ENDPOINTS = {
       `/api/projects/${encodeURIComponent(projectId.trim())}/surveys/${queryString ? `?${queryString}` : ''}`,
     DOCUMENT: (projectId: string, documentId: string) =>
       `/api/projects/${encodeURIComponent(projectId.trim())}/documents/${encodeURIComponent(documentId.trim())}/`,
+    VENDORS: (projectId: string) =>
+      `/api/projects/${encodeURIComponent(projectId.trim())}/vendors/`,
+    VENDOR_DETAIL: (projectId: string, assignmentId: string) =>
+      `/api/projects/${encodeURIComponent(projectId.trim())}/vendors/${encodeURIComponent(assignmentId.trim())}/`,
+    VENDOR_BUDGET_SUMMARY: (projectId: string) =>
+      `/api/projects/${encodeURIComponent(projectId.trim())}/vendors/budget-summary/`,
+  },
+  CHATBOT: {
+    CHAT: (surveyId: string) =>
+      `/api/chatbot/surveys/${encodeURIComponent(surveyId.trim())}/chat/`,
+    SESSIONS: (surveyId: string) =>
+      `/api/chatbot/surveys/${encodeURIComponent(surveyId.trim())}/sessions/`,
+    SESSION_DETAIL: (surveyId: string, sessionId: string) =>
+      `/api/chatbot/surveys/${encodeURIComponent(surveyId.trim())}/sessions/${encodeURIComponent(sessionId.trim())}/`,
+    INSIGHTS: (surveyId: string) =>
+      `/api/chatbot/surveys/${encodeURIComponent(surveyId.trim())}/insights/`,
+  },
+  VENDORS: {
+    LIST: (queryString?: string) =>
+      `/api/vendors/${queryString ? `?${queryString}` : ''}`,
+    DETAIL: (vendorId: string) =>
+      `/api/vendors/${encodeURIComponent(vendorId.trim())}/`,
+    INQUIRE: (vendorId: string) =>
+      `/api/vendors/${encodeURIComponent(vendorId.trim())}/inquire/`,
+    INQUIRIES: (queryString?: string) =>
+      `/api/vendors/inquiries/${queryString ? `?${queryString}` : ''}`,
+    INQUIRY_DETAIL: (inquiryId: string) =>
+      `/api/vendors/inquiries/${encodeURIComponent(inquiryId.trim())}/`,
   },
 } as const;
 
@@ -125,6 +153,34 @@ export const BFF_ENDPOINTS = {
       `/api/projects/${encodeURIComponent(projectId.trim())}/surveys${queryString ? `?${queryString}` : ''}`,
     DOCUMENT: (projectId: string, documentId: string) =>
       `/api/projects/${encodeURIComponent(projectId.trim())}/documents/${encodeURIComponent(documentId.trim())}`,
+    VENDORS: (projectId: string) =>
+      `/api/projects/${encodeURIComponent(projectId.trim())}/vendors`,
+    VENDOR_DETAIL: (projectId: string, assignmentId: string) =>
+      `/api/projects/${encodeURIComponent(projectId.trim())}/vendors/${encodeURIComponent(assignmentId.trim())}`,
+    VENDOR_BUDGET_SUMMARY: (projectId: string) =>
+      `/api/projects/${encodeURIComponent(projectId.trim())}/vendors/budget-summary`,
+  },
+  CHATBOT: {
+    CHAT: (surveyId: string) =>
+      `/api/chatbot/surveys/${encodeURIComponent(surveyId.trim())}/chat`,
+    SESSIONS: (surveyId: string) =>
+      `/api/chatbot/surveys/${encodeURIComponent(surveyId.trim())}/sessions`,
+    SESSION_DETAIL: (surveyId: string, sessionId: string) =>
+      `/api/chatbot/surveys/${encodeURIComponent(surveyId.trim())}/sessions/${encodeURIComponent(sessionId.trim())}`,
+    INSIGHTS: (surveyId: string) =>
+      `/api/chatbot/surveys/${encodeURIComponent(surveyId.trim())}/insights`,
+  },
+  VENDORS: {
+    LIST: (queryString?: string) =>
+      `/api/vendors${queryString ? `?${queryString}` : ''}`,
+    DETAIL: (vendorId: string) =>
+      `/api/vendors/${encodeURIComponent(vendorId.trim())}`,
+    INQUIRE: (vendorId: string) =>
+      `/api/vendors/${encodeURIComponent(vendorId.trim())}/inquire`,
+    INQUIRIES: (queryString?: string) =>
+      `/api/vendors/inquiries${queryString ? `?${queryString}` : ''}`,
+    INQUIRY_DETAIL: (inquiryId: string) =>
+      `/api/vendors/inquiries/${encodeURIComponent(inquiryId.trim())}`,
   },
 } as const;
 
@@ -155,6 +211,9 @@ export const APP_ROUTES = {
   SURVEY_DETAIL: (id: string) => `/surveys/${encodeURIComponent(id.trim())}`,
   SURVEY_EDIT: (id: string) => `/surveys/${encodeURIComponent(id.trim())}/edit`,
   RESPONDENT_SURVEY: (surveyId: string) => `/s/${encodeURIComponent(surveyId.trim())}`,
+  VENDORS: '/vendors',
+  VENDOR_DETAIL: (id: string) => `/vendors/${encodeURIComponent(id.trim())}`,
+  INQUIRIES: '/inquiries',
 } as const;
 
 // =================================================================

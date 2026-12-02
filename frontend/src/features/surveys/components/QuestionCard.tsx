@@ -44,7 +44,7 @@ export function QuestionCard({
       const minR = question.min_rating ?? 1;
       const maxR = question.max_rating ?? 10;
       return (
-        <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold border bg-indigo-50 text-indigo-700 border-indigo-200">
+        <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold border bg-indigo-50 text-indigo-700 border-indigo-200 whitespace-nowrap">
           Rating ({minR} - {maxR})
         </span>
       );
@@ -60,17 +60,17 @@ export function QuestionCard({
     };
     const info = labels[type] || { label: type, color: 'bg-stone-100 text-stone-700 border-stone-200' };
     return (
-      <span className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold border ${info.color}`}>
+      <span className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold border whitespace-nowrap ${info.color}`}>
         {info.label}
       </span>
     );
   };
 
   return (
-    <div className="p-5 rounded-2xl border border-stone-200 bg-[#FDFBFB] hover:bg-white hover:border-[#762D46]/30 transition-all space-y-4 shadow-2xs group text-left">
-      <div className="flex items-start justify-between gap-4">
+    <div className="p-3.5 sm:p-5 rounded-2xl border border-stone-200 bg-[#FDFBFB] hover:bg-white hover:border-[#762D46]/30 transition-all space-y-4 shadow-2xs group text-left">
+      <div className="flex items-start justify-between gap-2 sm:gap-4">
         {/* Left side: Order reordering buttons + order number + Question text */}
-        <div className="flex items-start gap-3">
+        <div className="flex items-start gap-2.5 sm:gap-3 min-w-0 flex-1">
           {/* Up / Down reorder arrows */}
           <div className="flex flex-col items-center gap-0.5 shrink-0 pt-0.5">
             <button
@@ -99,18 +99,18 @@ export function QuestionCard({
           </div>
 
           {/* Question text & order tag */}
-          <div className="space-y-1">
-            <h4 className="text-sm font-bold text-[#30232A] leading-snug">
+          <div className="space-y-1 min-w-0 flex-1">
+            <h4 className="text-sm font-bold text-[#30232A] leading-snug break-words">
               {question.text}
             </h4>
-            <div className="flex items-center gap-2 pt-0.5">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 pt-0.5">
               {renderQuestionTypeBadge(question.question_type)}
               {question.is_required ? (
-                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-rose-50 text-rose-700 border border-rose-200">
+                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap">
                   Required
                 </span>
               ) : (
-                <span className="px-1.5 py-0.5 rounded text-[10px] font-medium uppercase tracking-wider bg-stone-100 text-stone-500 border border-stone-200">
+                <span className="px-1.5 py-0.5 rounded text-[10px] font-medium uppercase tracking-wider bg-stone-100 text-stone-500 border border-stone-200 whitespace-nowrap">
                   Optional
                 </span>
               )}
@@ -162,7 +162,7 @@ export function QuestionCard({
 
       {/* Choice Options for single/multiple questions */}
       {question.choices && question.choices.length > 0 && (
-        <div className="ml-9 pl-3.5 border-l-2 border-[#E9DDE1] space-y-2 pt-1">
+        <div className="ml-2 sm:ml-9 pl-3 sm:pl-3.5 border-l-2 border-[#E9DDE1] space-y-2 pt-1">
           <p className="text-[11px] font-bold uppercase tracking-wider text-[#421827]/70">
             Response Choices ({question.choices.length})
           </p>
@@ -170,10 +170,10 @@ export function QuestionCard({
             {question.choices.map((choice, cIndex) => (
               <div
                 key={choice.id || cIndex}
-                className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white border border-stone-200 text-xs text-[#30232A]"
+                className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white border border-stone-200 text-xs text-[#30232A] min-w-0"
               >
-                <span className="w-2 h-2 rounded-full border border-[#762D46]" />
-                <span className="truncate">{choice.text}</span>
+                <span className="w-2 h-2 rounded-full border border-[#762D46] shrink-0" />
+                <span className="break-words min-w-0">{choice.text}</span>
               </div>
             ))}
           </div>

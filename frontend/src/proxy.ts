@@ -14,7 +14,9 @@ export function proxy(request: NextRequest) {
     pathname.startsWith('/services') ||
     pathname.startsWith('/projects') ||
     pathname.startsWith('/surveys') ||
-    pathname.startsWith('/analytics');
+    pathname.startsWith('/analytics') ||
+    pathname.startsWith('/vendors') ||
+    pathname.startsWith('/inquiries');
   const isAuthPath =
     pathname.startsWith('/login') ||
     pathname.startsWith('/register') ||
@@ -50,6 +52,8 @@ export const config = {
     '/projects/:path*',
     '/surveys/:path*',
     '/analytics/:path*',
+    '/vendors/:path*',
+    '/inquiries/:path*',
     '/login',
     '/register/:path*',
     '/forgot-password',

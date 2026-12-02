@@ -24,6 +24,7 @@ import {
   useSurveyResponses,
 } from '@/features/surveys/hooks/useSurveys';
 import { resolveBffUrl } from '@/lib/api/bff-client';
+import { SurveyAIInsightsSection } from '@/features/chatbot/components/SurveyAIInsightsSection';
 import {
   DonutChart,
   HorizontalBarChart,
@@ -640,6 +641,11 @@ export function SurveyExecutiveReport({
           <span>Antigravity Event Intelligence Suite</span>
           <span>End of Executive Report</span>
         </div>
+      </div>
+
+      {/* 5. AI Executive Insights (when generated) */}
+      <div className="avoid-break">
+        <SurveyAIInsightsSection surveyId={survey.id} responseCount={totalResponses} />
       </div>
     </div>
   </div>

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -26,6 +26,7 @@ export function LoginForm() {
   const {
     register,
     handleSubmit,
+    reset,
     formState: { errors, isSubmitting },
   } = useForm<LoginFormData>({
     resolver: zodResolver(loginSchema),
@@ -34,6 +35,10 @@ export function LoginForm() {
       password: '',
     },
   });
+
+  useEffect(() => {
+    reset({ identifier: '', password: '' });
+  }, [reset]);
 
   const onSubmit = async (data: LoginFormData) => {
     setServerError(null);
@@ -56,9 +61,7 @@ export function LoginForm() {
 
       if (res.data?.user) {
         setUser(res.data.user);
-        const targetPath =
-          res.data.user.password_updated === false ? '/profile' : redirectPath;
-        router.push(targetPath);
+        router.push(redirectPath);
         router.refresh();
       }
     } catch (err) {
@@ -78,6 +81,7 @@ export function LoginForm() {
       <form
         onSubmit={handleSubmit(onSubmit, (errs) => scrollToFirstFormError(errs))}
         className="space-y-5"
+        autoComplete="off"
         noValidate
       >
         {serverError && (
@@ -91,7 +95,7 @@ export function LoginForm() {
           required
           type="text"
           placeholder="you@example.com or username"
-          autoComplete="username"
+          autoComplete="off"
           startIcon={<Mail className="h-4 w-4" />}
           error={errors.identifier?.message}
           {...register('identifier')}
@@ -103,7 +107,7 @@ export function LoginForm() {
             required
             type="password"
             placeholder="••••••••"
-            autoComplete="current-password"
+            autoComplete="new-password"
             showPasswordToggle
             startIcon={<Lock className="h-4 w-4" />}
             error={errors.password?.message}

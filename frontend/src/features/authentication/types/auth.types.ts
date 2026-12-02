@@ -33,6 +33,8 @@ export interface VendorProfile {
   business_category: VendorCategory;
   city: string;
   verification_status: VerificationStatus;
+  is_verified_vendor?: boolean;
+  years_in_business?: number;
   rating?: string | number;
   total_reviews?: number;
   is_available?: boolean;
@@ -49,7 +51,6 @@ export interface User {
   user_type: UserRole;
   phone?: string | null;
   is_verified: boolean;
-  password_updated?: boolean;
   customer_profile?: CustomerProfile | null;
   vendor_profile?: VendorProfile | null;
   created_at?: string;

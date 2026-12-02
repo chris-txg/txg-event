@@ -209,6 +209,33 @@ class EventProjectCreateUpdateSerializer(serializers.ModelSerializer):
         return files
 
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        import re
+
+        person_pattern = re.compile(r"^[A-Za-z][A-Za-z\s.'-]*$")
+        place_pattern = re.compile(r"^[A-Za-z][A-Za-z\s.-]*$")
+
+        field_errors: dict[str, str] = {}
+        for field in ("organiser_name", "designation"):
+            val = str(attrs.get(field) or "").strip()
+            if val and not person_pattern.match(val):
+                field_errors[field] = "Must contain only letters and valid punctuation."
+
+        for field in ("organiser_country", "organiser_region", "event_country", "event_state", "event_city"):
+            val = str(attrs.get(field) or "").strip()
+            if val and not place_pattern.match(val):
+                field_errors[field] = "Must contain only letters."
+
+        expected_attendance = attrs.get("expected_attendance")
+        if expected_attendance is not None and expected_attendance <= 0:
+            field_errors["expected_attendance"] = "Expected attendance must be greater than 0."
+
+        duration = str(attrs.get("duration") or "").strip()
+        if duration and re.match(r"^0+(?:\.0+)?(?:\s|$)", duration):
+            field_errors["duration"] = "Duration must be greater than 0."
+
+        if field_errors:
+            raise serializers.ValidationError(field_errors)
+
         research_start = attrs.get("research_start_date", getattr(self.instance, "research_start_date", None))
         research_end = attrs.get("research_end_date", getattr(self.instance, "research_end_date", None))
         if research_start and research_end and research_start > research_end:

@@ -60,7 +60,7 @@ export function VendorRegisterForm() {
 
       if (res.data?.user) {
         setUser(res.data.user);
-        router.push('/profile');
+        router.push('/services');
         router.refresh();
       }
     } catch (err) {

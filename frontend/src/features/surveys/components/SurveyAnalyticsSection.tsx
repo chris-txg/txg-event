@@ -41,6 +41,8 @@ import {
   useSurveyResponses,
 } from '@/features/surveys/hooks/useSurveys';
 import { SurveyExecutiveReport } from './SurveyExecutiveReport';
+import { SurveyAIInsightsSection } from '@/features/chatbot/components/SurveyAIInsightsSection';
+import { FloatingSurveyAIChat } from '@/features/chatbot/components/FloatingSurveyAIChat';
 import {
   DonutChart,
   HorizontalBarChart,
@@ -777,6 +779,14 @@ export function SurveyAnalyticsSection({ survey, onCopyShareLink }: SurveyAnalyt
       </div>
 
       {/* ------------------------------------------------------------- */}
+      {/* 5.5 AI Executive Insights                                     */}
+      {/* ------------------------------------------------------------- */}
+      <SurveyAIInsightsSection
+        surveyId={survey.id}
+        responseCount={totalResponses}
+      />
+
+      {/* ------------------------------------------------------------- */}
       {/* 6. Executive Report Modal                                     */}
       {/* ------------------------------------------------------------- */}
       {isFeasibilityModalOpen && (
@@ -790,6 +800,9 @@ export function SurveyAnalyticsSection({ survey, onCopyShareLink }: SurveyAnalyt
           </div>
         </div>
       )}
+
+      {/* Floating Resizable Survey AI Analyst Chatbox */}
+      <FloatingSurveyAIChat surveyId={survey.id} surveyTitle={survey.title} />
     </div>
   );
 }

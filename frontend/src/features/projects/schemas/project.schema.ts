@@ -2,6 +2,16 @@ import { z } from 'zod';
 import { validateCountryPhone } from '@/lib/utils/phoneValidation';
 import { getTodayDateString } from '@/lib/utils/formValidation';
 
+const PERSON_NAME_REGEX = /^[A-Za-z][A-Za-z\s.'-]*$/;
+const PLACE_NAME_REGEX = /^[A-Za-z][A-Za-z\s.-]*$/;
+
+function optionalPattern(regex: RegExp, message: string) {
+  return z
+    .string()
+    .trim()
+    .refine((val) => val === '' || regex.test(val), { message });
+}
+
 export const projectFormSchema = z
   .object({
     status: z.enum(['draft', 'created']),
@@ -15,8 +25,14 @@ export const projectFormSchema = z
     event_subcategory: z.string().trim().max(100).optional(),
     project_description: z.string().trim().optional(),
     event_objective: z.string().trim().optional(),
-    organiser_name: z.string().trim().max(255).optional(),
-    designation: z.string().trim().max(100).optional(),
+    organiser_name: optionalPattern(
+      PERSON_NAME_REGEX,
+      'Organiser name must contain only letters and valid name punctuation'
+    ).pipe(z.string().max(255)).optional(),
+    designation: optionalPattern(
+      PERSON_NAME_REGEX,
+      'Designation must contain only letters and valid punctuation'
+    ).pipe(z.string().max(100)).optional(),
     official_email: z.string().trim().max(254).optional(),
     contact_number: z
       .string()
@@ -33,15 +49,43 @@ export const projectFormSchema = z
           });
         }
       }),
-    organiser_country: z.string().trim().max(100).optional(),
-    organiser_region: z.string().trim().max(100).optional(),
-    event_country: z.string().trim().max(100).optional(),
-    event_state: z.string().trim().max(100).optional(),
-    event_city: z.string().trim().max(100).optional(),
+    organiser_country: optionalPattern(
+      PLACE_NAME_REGEX,
+      'Organiser country must contain only letters'
+    ).pipe(z.string().max(100)).optional(),
+    organiser_region: optionalPattern(
+      PLACE_NAME_REGEX,
+      'Organiser region must contain only letters'
+    ).pipe(z.string().max(100)).optional(),
+    event_country: optionalPattern(
+      PLACE_NAME_REGEX,
+      'Event country must contain only letters'
+    ).pipe(z.string().max(100)).optional(),
+    event_state: optionalPattern(
+      PLACE_NAME_REGEX,
+      'Event state must contain only letters'
+    ).pipe(z.string().max(100)).optional(),
+    event_city: optionalPattern(
+      PLACE_NAME_REGEX,
+      'Event city must contain only letters'
+    ).pipe(z.string().max(100)).optional(),
     event_locality: z.string().trim().max(255).optional(),
     event_format: z.string().trim().max(50).optional(),
     proposed_date: z.string().trim().optional(),
-    duration: z.string().trim().max(50).optional(),
+    duration: z
+      .string()
+      .trim()
+      .max(50)
+      .refine(
+        (val) => {
+          if (val === '') return true;
+          const numericOnly = Number(val);
+          if (!isNaN(numericOnly)) return numericOnly > 0;
+          return !/^0+(?:\.0+)?(?:\s|$)/i.test(val);
+        },
+        { message: 'Duration must be greater than 0' }
+      )
+      .optional(),
     expected_attendance: z.union([z.number(), z.string()]).optional().nullable(),
     target_audience: z.string().trim().optional(),
     estimated_budget_range: z.string().trim().max(100).optional(),
@@ -95,10 +139,10 @@ export const projectFormSchema = z
 
     if (data.expected_attendance !== undefined && data.expected_attendance !== null && data.expected_attendance !== '') {
       const num = Number(data.expected_attendance);
-      if (isNaN(num) || num < 0 || !Number.isInteger(num)) {
+      if (isNaN(num) || num <= 0 || !Number.isInteger(num)) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
-          message: 'Expected attendees must be a positive whole number',
+          message: 'Expected attendees must be a whole number greater than 0',
           path: ['expected_attendance'],
         });
       }
@@ -110,10 +154,10 @@ export const projectFormSchema = z
     if (data.is_exact_budget) {
       if (minRaw !== '') {
         const minNum = Number(minRaw);
-        if (isNaN(minNum) || minNum < 0) {
+        if (isNaN(minNum) || minNum <= 0) {
           ctx.addIssue({
             code: z.ZodIssueCode.custom,
-            message: 'Budget amount must be a positive number',
+            message: 'Budget amount must be greater than 0',
             path: ['budget_min'],
           });
         }
@@ -128,10 +172,10 @@ export const projectFormSchema = z
           });
         } else {
           const minNum = Number(minRaw);
-          if (isNaN(minNum) || minNum < 0) {
+          if (isNaN(minNum) || minNum <= 0) {
             ctx.addIssue({
               code: z.ZodIssueCode.custom,
-              message: 'Starting budget must be a positive number',
+              message: 'Starting budget must be greater than 0',
               path: ['budget_min'],
             });
           }
@@ -145,10 +189,10 @@ export const projectFormSchema = z
           });
         } else {
           const maxNum = Number(maxRaw);
-          if (isNaN(maxNum) || maxNum < 0) {
+          if (isNaN(maxNum) || maxNum <= 0) {
             ctx.addIssue({
               code: z.ZodIssueCode.custom,
-              message: 'Ending budget must be a positive number',
+              message: 'Ending budget must be greater than 0',
               path: ['budget_max'],
             });
           }

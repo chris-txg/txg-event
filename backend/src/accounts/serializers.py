@@ -119,7 +119,6 @@ class UserSummarySerializer(serializers.ModelSerializer):
             "role",
             "avatar",
             "is_verified",
-            "password_updated",
         ]
         read_only_fields = fields
 
@@ -143,14 +142,13 @@ class UserProfileSerializer(serializers.ModelSerializer):
             "avatar",
             "phone_number",
             "is_verified",
-            "password_updated",
             "notes",
             "customer_profile",
             "vendor_profile",
             "created_at",
             "updated_at",
         ]
-        read_only_fields = ["id", "username", "email", "user_type", "role", "is_verified", "password_updated", "created_at", "updated_at"]
+        read_only_fields = ["id", "username", "email", "user_type", "role", "is_verified", "created_at", "updated_at"]
 
     def validate_avatar(self, value: Any) -> Any:
         if value:
@@ -226,6 +224,18 @@ class RegisterSerializer(serializers.ModelSerializer):
         if User.objects.filter(email__iexact=value).exists():
             raise serializers.ValidationError("An account with this email address already exists.")
         return value
+
+    def _validate_alpha_name(self, value: str, label: str) -> str:
+        cleaned = (value or "").strip()
+        if cleaned and not cleaned.isalpha():
+            raise serializers.ValidationError(f"{label} must contain only alphabets.")
+        return cleaned
+
+    def validate_first_name(self, value: str) -> str:
+        return self._validate_alpha_name(value, "First name")
+
+    def validate_last_name(self, value: str) -> str:
+        return self._validate_alpha_name(value, "Last name")
 
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
         if attrs["password"] != attrs["password_confirm"]:

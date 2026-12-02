@@ -12,60 +12,99 @@ import {
   Palette,
   ShieldCheck,
   Truck,
+  Store,
+  Mail,
+  FolderKanban,
 } from 'lucide-react';
+import { useAuth } from '@/features/authentication/context/AuthContext';
 
 export default function ServicesPage() {
-  const services = [
-    {
-      title: 'Research & Audience Surveys',
-      description:
-        'Run targeted audience intelligence, survey campaigns, market viability checks, and attendee sentiment studies.',
-      icon: ClipboardList,
-      href: '/surveys',
-      status: 'active',
-      badge: 'Available Now',
-    },
-    {
-      title: 'Venue Sourcing & Management',
-      description:
-        'Curated event spaces, site inspections, floor-plan design, and real-time vendor capacity booking.',
-      icon: Compass,
-      status: 'upcoming',
-      badge: 'Coming Soon',
-    },
-    {
-      title: 'Brand Activation & PR',
-      description:
-        'Multi-channel promotional marketing, media outreach, influencer partnerships, and on-site activations.',
-      icon: Megaphone,
-      status: 'upcoming',
-      badge: 'Coming Soon',
-    },
-    {
-      title: 'Creative Stage & AV Design',
-      description:
-        'Audio-visual staging, acoustics, lighting choreography, and immersive digital stage installations.',
-      icon: Palette,
-      status: 'upcoming',
-      badge: 'Coming Soon',
-    },
-    {
-      title: 'Event Security & Protocol',
-      description:
-        'VIP handling protocols, crowd security, perimeter protection, and emergency management plans.',
-      icon: ShieldCheck,
-      status: 'upcoming',
-      badge: 'Coming Soon',
-    },
-    {
-      title: 'Logistics & Hospitality',
-      description:
-        'Guest transit, executive accommodation, backstage catering, and inventory freight management.',
-      icon: Truck,
-      status: 'upcoming',
-      badge: 'Coming Soon',
-    },
-  ];
+  const { user } = useAuth();
+  const isVendor = user?.user_type === 'VENDOR';
+
+  const services = isVendor
+    ? [
+        {
+          title: 'Vendor Inquiries Inbox',
+          description:
+            'Review incoming event leads from organisers, update inquiry status, and manage internal notes.',
+          icon: Mail,
+          href: '/inquiries',
+          status: 'active',
+          badge: 'Available Now',
+        },
+        {
+          title: 'Vendor Marketplace Directory',
+          description:
+            'Explore verified event vendors across categories and preview how your public listing appears.',
+          icon: Store,
+          href: '/vendors',
+          status: 'active',
+          badge: 'Available Now',
+        },
+        {
+          title: 'Research & Audience Surveys',
+          description:
+            'Run targeted audience intelligence, survey campaigns, and AI-powered sentiment analysis.',
+          icon: ClipboardList,
+          href: '/surveys',
+          status: 'active',
+          badge: 'Available Now',
+        },
+      ]
+    : [
+        {
+          title: 'Research & Audience Surveys',
+          description:
+            'Run targeted audience intelligence, survey campaigns, market viability checks, and AI executive insights.',
+          icon: ClipboardList,
+          href: '/surveys',
+          status: 'active',
+          badge: 'Available Now',
+        },
+        {
+          title: 'Vendor Marketplace & Hiring',
+          description:
+            'Discover verified venues, caterers, AV teams, send inquiries, and track vendor budgets per project.',
+          icon: Store,
+          href: '/vendors',
+          status: 'active',
+          badge: 'Available Now',
+        },
+        {
+          title: 'Event Projects Workspace',
+          description:
+            'Create and manage event projects, upload documents, and coordinate surveys and vendors in one place.',
+          icon: FolderKanban,
+          href: '/projects',
+          status: 'active',
+          badge: 'Available Now',
+        },
+        {
+          title: 'Brand Activation & PR',
+          description:
+            'Multi-channel promotional marketing, media outreach, influencer partnerships, and on-site activations.',
+          icon: Megaphone,
+          status: 'upcoming',
+          badge: 'Coming Soon',
+        },
+        {
+          title: 'Creative Stage & AV Design',
+          description:
+            'Audio-visual staging, acoustics, lighting choreography, and immersive digital stage installations.',
+          icon: Palette,
+          status: 'upcoming',
+          badge: 'Coming Soon',
+        },
+        {
+          title: 'Event Security & Protocol',
+          description:
+            'VIP handling protocols, crowd security, perimeter protection, and emergency management plans.',
+          icon: ShieldCheck,
+          status: 'upcoming',
+          badge: 'Coming Soon',
+        },
+      ];
 
   return (
     <div className="space-y-8 animate-fadeIn">
