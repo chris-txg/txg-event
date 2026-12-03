@@ -344,7 +344,11 @@ class VendorAssignmentListView(generics.ListAPIView):
         if not hasattr(user, "vendor_profile"):
             return EventVendor.objects.none()
 
-        qs = EventVendor.objects.filter(vendor=user.vendor_profile).select_related("project")
+        qs = (
+            EventVendor.objects.filter(vendor=user.vendor_profile)
+            .exclude(project__status=EventProject.Status.DRAFT)
+            .select_related("project")
+        )
         status_param = self.request.query_params.get("status")
         if status_param:
             qs = qs.filter(status=status_param.upper().strip())
@@ -366,6 +370,11 @@ class VendorAssignmentActionView(APIView):
             id=assignment_id,
             vendor=request.user.vendor_profile,
         )
+        if assignment.project.status == EventProject.Status.DRAFT:
+            return Response(
+                {"detail": "Cannot respond to an assignment while the event project is in draft state."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         return Response(VendorProjectDetailSerializer(assignment).data, status=status.HTTP_200_OK)
 
     def patch(self, request: Request, assignment_id: Any) -> Response:
@@ -377,6 +386,11 @@ class VendorAssignmentActionView(APIView):
             id=assignment_id,
             vendor=request.user.vendor_profile,
         )
+        if assignment.project.status == EventProject.Status.DRAFT:
+            return Response(
+                {"detail": "Cannot respond to an assignment while the event project is in draft state."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         new_status = str(request.data.get("status") or "").upper().strip()
         if new_status not in (EventVendor.BookingStatus.CONFIRMED, EventVendor.BookingStatus.DECLINED):
             return Response(

@@ -517,6 +517,16 @@ class VendorInquiryCreateView(APIView):
         if project_id:
             from projects.models import EventProject
             project = EventProject.objects.filter(id=project_id).first()
+            if project is None:
+                return Response(
+                    {"project_id": ["Event project not found."]},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+            if project.status == EventProject.Status.DRAFT:
+                return Response(
+                    {"project_id": ["Vendors cannot be contacted while the event project is in draft state."]},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
         sender = request.user if request.user.is_authenticated else None
 

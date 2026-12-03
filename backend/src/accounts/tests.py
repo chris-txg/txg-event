@@ -641,4 +641,30 @@ class VendorMarketplaceAndInquiryTests(APITestCase):
         self.assertEqual(inquiry.status, InquiryStatus.RESPONDED)
         self.assertEqual(inquiry.vendor_notes, "Sent sample menu PDF via email")
 
+    def test_vendor_inquiry_rejected_for_draft_project(self) -> None:
+        from projects.models import EventProject
+
+        draft_project = EventProject.objects.create(
+            owner=self.customer,
+            project_name="Draft Event",
+            status=EventProject.Status.DRAFT,
+        )
+        inquire_url = reverse("vendor_inquire", kwargs={"id": self.vendor1.id})
+        payload = {
+            "sender_name": "Priya Sharma",
+            "sender_email": "priya@example.com",
+            "sender_phone": "+91 9876543210",
+            "project_id": str(draft_project.id),
+            "message": "Quote request for draft event",
+        }
+        res = self.client.post(inquire_url, payload, format="json")
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("project_id", res.data)
+
+        # Transition to CREATED -> inquiry succeeds
+        draft_project.status = EventProject.Status.CREATED
+        draft_project.save(update_fields=["status"])
+        res_ok = self.client.post(inquire_url, payload, format="json")
+        self.assertEqual(res_ok.status_code, status.HTTP_201_CREATED)
+
 

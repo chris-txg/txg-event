@@ -344,6 +344,10 @@ class EventVendorCreateSerializer(serializers.ModelSerializer):
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
         vendor_id = attrs["vendor_id"]
         project = self.context["project"]
+        if project.status == EventProject.Status.DRAFT:
+            raise serializers.ValidationError(
+                {"project": "Vendors cannot be assigned while the event project is in draft state."}
+            )
         if EventVendor.objects.filter(project=project, vendor_id=vendor_id).exists():
             raise serializers.ValidationError(
                 {"vendor_id": "This vendor is already added to this event project."}
@@ -367,6 +371,13 @@ class EventVendorUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = EventVendor
         fields = ["service_type", "status", "agreed_budget", "notes"]
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        if self.instance and self.instance.project.status == EventProject.Status.DRAFT:
+            raise serializers.ValidationError(
+                {"project": "Vendor assignments cannot be modified while the event project is in draft state."}
+            )
+        return attrs
 
 
 class EventVendorBudgetSummarySerializer(serializers.Serializer):

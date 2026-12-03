@@ -318,4 +318,49 @@ class EventVendorTests(APITestCase):
         self.assertEqual(res_dup.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn("vendor_id", res_dup.data)
 
+    def test_draft_project_cannot_assign_or_expose_vendors(self) -> None:
+        draft_project = EventProject.objects.create(
+            owner=self.organizer,
+            project_name="Draft Idea",
+            status=EventProject.Status.DRAFT,
+        )
+        draft_vendors_url = reverse("project_vendors", kwargs={"id": draft_project.id})
+        res = self.client.post(
+            draft_vendors_url,
+            {"vendor_id": str(self.vendor1.id), "service_type": "CATERING"},
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("project", res.data)
+
+        # Even if an assignment record exists on a draft project, vendor incoming list excludes it
+        assignment = EventVendor.objects.create(
+            project=draft_project,
+            vendor=self.vendor1,
+            service_type="CATERING",
+        )
+        self.client.force_authenticate(user=self.vendor_user1)
+        assignments_res = self.client.get(reverse("vendor_assignments_list"))
+        self.assertEqual(assignments_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(assignments_res.data["count"], 0)
+
+        action_res = self.client.patch(
+            reverse("vendor_assignment_action", kwargs={"assignment_id": assignment.id}),
+            {"status": "CONFIRMED"},
+            format="json",
+        )
+        self.assertEqual(action_res.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Once project transitions to CREATED, organizer can assign vendor cleanly
+        draft_project.status = EventProject.Status.CREATED
+        draft_project.save(update_fields=["status"])
+        assignment.delete()
+        self.client.force_authenticate(user=self.organizer)
+        res_ok = self.client.post(
+            draft_vendors_url,
+            {"vendor_id": str(self.vendor1.id), "service_type": "CATERING"},
+            format="json",
+        )
+        self.assertEqual(res_ok.status_code, status.HTTP_201_CREATED)
+
 
