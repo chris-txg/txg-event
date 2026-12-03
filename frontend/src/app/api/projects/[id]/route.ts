@@ -61,3 +61,28 @@ export async function PATCH(
     );
   }
 }
+
+export async function DELETE(
+  _request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id } = await params;
+    const res = await djangoFetch(DJANGO_ENDPOINTS.PROJECTS.DETAIL(id), {
+      method: 'DELETE',
+      requiresAuth: true,
+    });
+
+    if (res.status === 204 || res.ok) {
+      return new NextResponse(null, { status: 204 });
+    }
+
+    const payload = res.error ?? { detail: 'Failed to delete project' };
+    return NextResponse.json(payload, { status: res.status });
+  } catch (error) {
+    return NextResponse.json(
+      { detail: error instanceof Error ? error.message : 'Internal Server Error' },
+      { status: 500 }
+    );
+  }
+}

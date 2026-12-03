@@ -315,6 +315,8 @@ class VendorInquiry(models.Model):
     vendor_notes = models.TextField(blank=True, default="")
     unread_for_vendor = models.BooleanField(default=True, db_index=True)
     unread_for_sender = models.BooleanField(default=False, db_index=True)
+    vendor_last_read_at = models.DateTimeField(null=True, blank=True)
+    sender_last_read_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
     updated_at = models.DateTimeField(auto_now=True)
 

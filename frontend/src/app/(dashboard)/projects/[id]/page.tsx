@@ -1,9 +1,9 @@
 'use client';
 
 import React, { useState, Suspense } from 'react';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { projectClientService } from '@/features/projects/services/projectClientService';
 import {
   FolderKanban,
@@ -22,17 +22,26 @@ import {
   CheckCircle2,
   Store,
   Search,
+  Trash2,
+  X,
 } from 'lucide-react';
 import { Spinner } from '@/components/ui/Spinner';
+import { Button } from '@/components/ui/Button';
+import { useToast } from '@/components/ui/Toast';
 import { ProjectSurveysTab } from '@/features/surveys/components/ProjectSurveysTab';
 import { ProjectVendorsTab } from '@/features/vendors/components/ProjectVendorsTab';
 import { APP_ROUTES } from '@/config/endpoints';
 
 function ProjectWorkspaceContent() {
   const params = useParams();
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const toast = useToast();
   const id = params?.id as string;
 
   const [activeTab, setActiveTab] = useState<string>('project-details');
+  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const {
     data: project,
@@ -62,6 +71,29 @@ function ProjectWorkspaceContent() {
     { id: 'surveys', label: 'Surveys' },
     { id: 'vendors', label: 'Vendors & Budget' },
   ];
+
+  const deleteMutation = useMutation({
+    mutationFn: async () => {
+      const res = await projectClientService.deleteProject(id);
+      if (!res.ok) {
+        const msg =
+          typeof res.error === 'object' && res.error && 'detail' in res.error
+            ? String((res.error as { detail: unknown }).detail)
+            : 'Failed to delete project';
+        throw new Error(msg);
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['projects'] });
+      toast.success('Project deleted.');
+      setIsDeleteModalOpen(false);
+      router.push(APP_ROUTES.PROJECTS);
+    },
+    onError: (err: Error) => {
+      setDeleteError(err.message);
+      toast.error(err.message);
+    },
+  });
 
   if (isLoading) {
     return (
@@ -143,6 +175,19 @@ function ProjectWorkspaceContent() {
             <Edit3 className="w-3.5 h-3.5" />
             <span>{project.status === 'draft' ? 'Continue Draft' : 'Edit Project'}</span>
           </Link>
+          <button
+            type="button"
+            onClick={() => {
+              setDeleteError(null);
+              setIsDeleteModalOpen(true);
+            }}
+            title="Delete project"
+            aria-label="Delete project"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-red-200 text-red-700 hover:bg-red-50 hover:border-red-300 text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Delete</span>
+          </button>
         </div>
       </div>
 
@@ -513,6 +558,75 @@ function ProjectWorkspaceContent() {
       {/* Dedicated Vendors & Budget Tab */}
       {activeTab === 'vendors' && (
         <ProjectVendorsTab projectId={id} eventCity={project?.event_city} />
+      )}
+
+      {/* Delete Project Confirmation Modal */}
+      {isDeleteModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4"
+        >
+          <div className="bg-white rounded-2xl border border-[#E9DDE1] max-w-md w-full p-6 shadow-xl space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-red-50 text-red-600 flex items-center justify-center shrink-0">
+                  <Trash2 className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-[#30232A]">Delete Project</h3>
+                  <p className="text-xs text-[#75666D]">This action cannot be undone.</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsDeleteModalOpen(false)}
+                className="text-stone-400 hover:text-stone-600 p-1 rounded-lg cursor-pointer"
+                aria-label="Close modal"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs sm:text-sm text-stone-700 leading-relaxed">
+              Are you sure you want to permanently delete{' '}
+              <strong className="text-[#30232A]">{project.project_name}</strong>? Projects
+              connected to one or more vendors cannot be deleted.
+            </p>
+
+            {deleteError && (
+              <div className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs text-red-800 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                <span>{deleteError}</span>
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setIsDeleteModalOpen(false)}
+                disabled={deleteMutation.isPending}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  setDeleteError(null);
+                  deleteMutation.mutate();
+                }}
+                disabled={deleteMutation.isPending}
+                className="!bg-red-600 hover:!bg-red-700"
+              >
+                {deleteMutation.isPending ? 'Deleting...' : 'Delete Project'}
+              </Button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

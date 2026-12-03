@@ -55,6 +55,8 @@ export interface VendorInquiry {
   vendor_notes: string;
   unread_for_vendor: boolean;
   unread_for_sender: boolean;
+  vendor_last_read_at?: string | null;
+  sender_last_read_at?: string | null;
   replies?: VendorInquiryReply[];
   created_at: string;
   updated_at: string;
