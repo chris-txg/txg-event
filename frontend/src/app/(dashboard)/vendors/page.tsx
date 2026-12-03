@@ -15,6 +15,7 @@ import {
   X,
   Globe,
   Compass,
+  AlertCircle,
 } from 'lucide-react';
 import { vendorClientService } from '@/features/vendors/services/vendorClientService';
 import {
@@ -48,11 +49,17 @@ function VendorsMarketplaceContent() {
     [search, category, city, verifiedOnly]
   );
 
-  const { data: vendors = [], isLoading } = useQuery<VendorDirectoryItem[]>({
+  const { data: vendors = [], isLoading, isError, error, refetch } = useQuery<VendorDirectoryItem[]>({
     queryKey: ['vendors-directory', filters],
     queryFn: async () => {
       const res = await vendorClientService.getVendors(filters);
-      if (!res.ok || !res.data) return [];
+      if (!res.ok || !res.data) {
+        const msg =
+          typeof res.error === 'object' && res.error && 'detail' in res.error
+            ? String((res.error as { detail: unknown }).detail)
+            : `Failed to load vendors (${res.status})`;
+        throw new Error(msg);
+      }
       return Array.isArray(res.data) ? res.data : res.data.results ?? [];
     },
   });
@@ -144,6 +151,17 @@ function VendorsMarketplaceContent() {
         <div className="py-16 flex flex-col items-center justify-center gap-2">
           <Spinner size="lg" />
           <p className="text-xs text-[#75666D]">Loading vendor marketplace...</p>
+        </div>
+      ) : isError ? (
+        <div className="bg-red-50 rounded-2xl border border-red-200 p-8 text-center space-y-3">
+          <AlertCircle className="w-8 h-8 text-red-500 mx-auto" />
+          <h3 className="text-sm font-bold text-red-900">Unable to load vendors</h3>
+          <p className="text-xs text-red-700">
+            {error instanceof Error ? error.message : 'Please check that the backend server is running.'}
+          </p>
+          <Button variant="outline" size="sm" onClick={() => refetch()}>
+            Retry
+          </Button>
         </div>
       ) : vendors.length === 0 ? (
         <div className="bg-white rounded-2xl border border-[#E9DDE1] p-12 text-center space-y-2">

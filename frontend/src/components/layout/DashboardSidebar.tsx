@@ -84,16 +84,17 @@ export function DashboardSidebar({ isOpen = false, onClose }: DashboardSidebarPr
     setCurrentYear(String(new Date().getFullYear()));
   }, []);
 
-  const isSurveysActive = pathname.startsWith('/surveys');
-  const isAnalyticsActive = pathname.startsWith('/analytics');
-  const isReportsActive = pathname.startsWith('/reports');
-  const isResearchActive = isSurveysActive || isAnalyticsActive || isReportsActive || pathname.startsWith('/services/research-surveys');
-  const isServicesActive = pathname.startsWith('/services') || isResearchActive;
-  const isProjectsActive = pathname.startsWith('/projects');
-  const isVendorProjectsActive = pathname.startsWith('/vendor-projects');
-  const isVendorsActive = pathname.startsWith('/vendors');
-  const isInquiriesActive = pathname.startsWith('/inquiries');
-  const isProfileActive = pathname.startsWith('/profile');
+  const activePath = mounted ? pathname : '';
+  const isSurveysActive = activePath.startsWith('/surveys');
+  const isAnalyticsActive = activePath.startsWith('/analytics');
+  const isReportsActive = activePath.startsWith('/reports');
+  const isResearchActive = isSurveysActive || isAnalyticsActive || isReportsActive || activePath.startsWith('/services/research-surveys');
+  const isServicesActive = activePath.startsWith('/services') || isResearchActive;
+  const isProjectsActive = activePath.startsWith('/projects');
+  const isVendorProjectsActive = activePath.startsWith('/vendor-projects');
+  const isVendorsActive = activePath.startsWith('/vendors');
+  const isInquiriesActive = activePath.startsWith('/inquiries');
+  const isProfileActive = activePath.startsWith('/profile');
 
   const openPlaceholderModal = (featureName: string) => {
     setModalFeature(featureName);
@@ -167,30 +168,34 @@ export function DashboardSidebar({ isOpen = false, onClose }: DashboardSidebarPr
             <>
             {/* Services Parent Item */}
             <div>
-              <button
-                onClick={() => setServicesExpanded(!servicesExpanded)}
-                className={`w-full flex items-center justify-between px-3 py-2 text-sm font-medium rounded-lg transition-colors cursor-pointer ${
-                  pathname === '/services'
+              <div
+                className={`w-full flex items-center justify-between px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
+                  activePath === '/services'
                     ? 'bg-[#5C2337] text-white shadow-sm'
                     : 'text-stone-300 hover:bg-[#5C2337]/50 hover:text-white'
                 }`}
               >
-                <div className="flex items-center gap-2.5">
+                <Link
+                  href="/services"
+                  className="flex items-center gap-2.5 flex-1 hover:underline"
+                >
                   <Layers className="w-4 h-4 text-[#A84A63]" />
-                  <Link
-                    href="/services"
-                    className="hover:underline"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    Services
-                  </Link>
-                </div>
-                <ChevronDown
-                  className={`w-3.5 h-3.5 transition-transform duration-200 ${
-                    servicesExpanded ? 'rotate-180 text-stone-300' : 'text-stone-400'
-                  }`}
-                />
-              </button>
+                  <span>Services</span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setServicesExpanded(!servicesExpanded)}
+                  aria-label="Toggle Services menu"
+                  aria-expanded={servicesExpanded}
+                  className="p-0.5 rounded hover:bg-[#762D46]/50 transition-colors cursor-pointer"
+                >
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                      servicesExpanded ? 'rotate-180 text-stone-300' : 'text-stone-400'
+                    }`}
+                  />
+                </button>
+              </div>
 
               {/* Sub-group under Services: Research & Surveys */}
               {servicesExpanded && (

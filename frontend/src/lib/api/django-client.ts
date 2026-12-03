@@ -56,6 +56,20 @@ async function rotateTokens(refreshToken: string): Promise<{ access: string; ref
   return activeRefreshPromise;
 }
 
+function networkErrorResponse<T>(err: unknown): DjangoResponse<T> {
+  return {
+    data: null,
+    status: 503,
+    ok: false,
+    error: {
+      detail:
+        err instanceof Error
+          ? `Backend service unavailable: ${err.message}`
+          : 'Backend service unavailable',
+    },
+  };
+}
+
 export async function djangoFetch<T = unknown>(
   endpoint: string,
   options: DjangoRequestOptions = {}
@@ -85,10 +99,15 @@ export async function djangoFetch<T = unknown>(
     headers.set('Authorization', `Bearer ${accessToken}`);
   }
 
-  let response = await fetch(url, {
-    ...restOptions,
-    headers,
-  });
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...restOptions,
+      headers,
+    });
+  } catch (err) {
+    return networkErrorResponse<T>(err);
+  }
 
   // If 401 Unauthorized, attempt token refresh and retry once
   if (response.status === 401 && requiresAuth && refreshToken) {
@@ -113,10 +132,14 @@ export async function djangoFetch<T = unknown>(
       }
 
       headers.set('Authorization', `Bearer ${newTokens.access}`);
-      response = await fetch(url, {
-        ...restOptions,
-        headers,
-      });
+      try {
+        response = await fetch(url, {
+          ...restOptions,
+          headers,
+        });
+      } catch (err) {
+        return networkErrorResponse<T>(err);
+      }
     } else if (!newTokens && cookieStore) {
       // Refresh token failed/blacklisted: clear expired credentials
       try {

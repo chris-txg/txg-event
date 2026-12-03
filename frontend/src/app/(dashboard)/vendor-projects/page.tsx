@@ -13,6 +13,7 @@ import {
   Check,
   X,
   ArrowRight,
+  AlertCircle,
 } from 'lucide-react';
 import { vendorClientService } from '@/features/vendors/services/vendorClientService';
 import { VendorProjectAssignment } from '@/features/vendors/types/vendor.types';
@@ -25,11 +26,17 @@ export default function VendorAssignedProjectsPage() {
   const queryClient = useQueryClient();
   const toast = useToast();
 
-  const { data: assignments = [], isLoading } = useQuery<VendorProjectAssignment[]>({
+  const { data: assignments = [], isLoading, isError, error, refetch } = useQuery<VendorProjectAssignment[]>({
     queryKey: ['vendor-assignments'],
     queryFn: async () => {
       const res = await vendorClientService.getVendorAssignments();
-      if (!res.ok || !res.data) return [];
+      if (!res.ok || !res.data) {
+        const msg =
+          typeof res.error === 'object' && res.error && 'detail' in res.error
+            ? String((res.error as { detail: unknown }).detail)
+            : `Failed to load project assignments (${res.status})`;
+        throw new Error(msg);
+      }
       return Array.isArray(res.data) ? res.data : res.data.results ?? [];
     },
   });
@@ -76,6 +83,17 @@ export default function VendorAssignedProjectsPage() {
       {isLoading ? (
         <div className="py-16 flex justify-center">
           <Spinner size="lg" />
+        </div>
+      ) : isError ? (
+        <div className="bg-red-50 rounded-2xl border border-red-200 p-8 text-center space-y-3">
+          <AlertCircle className="w-8 h-8 text-red-500 mx-auto" />
+          <h3 className="text-sm font-bold text-red-900">Unable to load vendor projects</h3>
+          <p className="text-xs text-red-700">
+            {error instanceof Error ? error.message : 'Please check that the backend server is running.'}
+          </p>
+          <Button variant="outline" size="sm" onClick={() => refetch()}>
+            Retry
+          </Button>
         </div>
       ) : (
         <>

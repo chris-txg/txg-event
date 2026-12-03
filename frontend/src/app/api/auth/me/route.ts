@@ -4,16 +4,26 @@ import { User } from '@/features/authentication/types/auth.types';
 import { DJANGO_ENDPOINTS } from '@/config/endpoints';
 
 export async function GET() {
-  const res = await djangoFetch<User>(DJANGO_ENDPOINTS.AUTH.ME, {
-    method: 'GET',
-    requiresAuth: true,
-  });
+  try {
+    const res = await djangoFetch<User>(DJANGO_ENDPOINTS.AUTH.ME, {
+      method: 'GET',
+      requiresAuth: true,
+    });
 
-  if (!res.ok || !res.data) {
-    return NextResponse.json({ user: null }, { status: 200 });
+    if (!res.ok || !res.data) {
+      return NextResponse.json(
+        { user: null },
+        { status: res.status === 503 ? 503 : 200 }
+      );
+    }
+
+    return NextResponse.json({ user: res.data }, { status: 200 });
+  } catch (err) {
+    return NextResponse.json(
+      { user: null, detail: err instanceof Error ? err.message : 'Service unavailable' },
+      { status: 503 }
+    );
   }
-
-  return NextResponse.json({ user: res.data }, { status: 200 });
 }
 
 export async function PATCH(request: NextRequest) {

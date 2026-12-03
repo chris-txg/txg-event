@@ -15,6 +15,7 @@ import {
   Check,
   ArrowLeft,
   Send,
+  AlertCircle,
 } from 'lucide-react';
 import { vendorClientService } from '@/features/vendors/services/vendorClientService';
 import { VendorInquiry } from '@/features/vendors/types/vendor.types';
@@ -34,11 +35,17 @@ export default function InquiriesPage() {
   const [copiedPhone, setCopiedPhone] = useState(false);
   const [replyText, setReplyText] = useState('');
 
-  const { data: inquiries = [], isLoading } = useQuery<VendorInquiry[]>({
+  const { data: inquiries = [], isLoading, isError, error, refetch } = useQuery<VendorInquiry[]>({
     queryKey: ['vendor-inquiries', user?.id],
     queryFn: async () => {
       const res = await vendorClientService.getInquiries();
-      if (!res.ok || !res.data) return [];
+      if (!res.ok || !res.data) {
+        const msg =
+          typeof res.error === 'object' && res.error && 'detail' in res.error
+            ? String((res.error as { detail: unknown }).detail)
+            : `Failed to load inquiries (${res.status})`;
+        throw new Error(msg);
+      }
       return Array.isArray(res.data) ? res.data : res.data.results ?? [];
     },
     enabled: Boolean(user?.id),
@@ -112,6 +119,17 @@ export default function InquiriesPage() {
       {isAuthLoading || isLoading ? (
         <div className="py-16 flex justify-center">
           <Spinner size="lg" />
+        </div>
+      ) : isError ? (
+        <div className="bg-red-50 rounded-2xl border border-red-200 p-8 text-center space-y-3">
+          <AlertCircle className="w-8 h-8 text-red-500 mx-auto" />
+          <h3 className="text-sm font-bold text-red-900">Unable to load inquiries</h3>
+          <p className="text-xs text-red-700">
+            {error instanceof Error ? error.message : 'Please check that the backend server is running.'}
+          </p>
+          <Button variant="outline" size="sm" onClick={() => refetch()}>
+            Retry
+          </Button>
         </div>
       ) : inquiries.length === 0 ? (
         <div className="bg-white rounded-2xl border border-[#E9DDE1] p-12 text-center space-y-3">
