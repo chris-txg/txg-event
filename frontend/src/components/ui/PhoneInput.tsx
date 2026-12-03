@@ -115,7 +115,7 @@ export function PhoneInput({
             value={dialCode}
             onChange={handleCountryChange}
             disabled={disabled}
-            className="h-full bg-transparent pl-3 pr-2 py-2.5 text-xs sm:text-sm font-semibold text-[#421827] focus:outline-none cursor-pointer disabled:cursor-not-allowed"
+            className="h-full bg-transparent pl-2 pr-1 py-2 text-xs sm:text-sm font-semibold text-[#421827] focus:outline-none cursor-pointer disabled:cursor-not-allowed"
           >
             {COUNTRY_PHONE_RULES.map((country) => (
               <option key={country.code} value={country.dialCode}>
@@ -125,8 +125,8 @@ export function PhoneInput({
           </select>
         </div>
 
-        <div className="relative flex-1 flex items-center">
-          <div className="absolute left-3 flex items-center pointer-events-none text-[#762D46]/60">
+        <div className="relative flex-1 min-w-0 flex items-center">
+          <div className="absolute left-2.5 flex items-center pointer-events-none text-[#762D46]/60">
             <Phone className="h-4 w-4" />
           </div>
           <input
@@ -141,7 +141,7 @@ export function PhoneInput({
             placeholder={rule.placeholder}
             aria-invalid={Boolean(error)}
             className={cn(
-              'w-full bg-transparent pl-9 pr-3.5 py-2.5 text-sm text-[#421827] placeholder:text-stone-400 focus:outline-none disabled:cursor-not-allowed',
+              'w-full min-w-0 bg-transparent pl-8 pr-2.5 py-2 text-sm text-[#421827] placeholder:text-stone-400 focus:outline-none disabled:cursor-not-allowed',
               error && 'text-rose-900 placeholder:text-rose-300'
             )}
           />

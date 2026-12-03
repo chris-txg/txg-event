@@ -37,6 +37,12 @@ export const projectClientService = {
     });
   },
 
+  async deleteProject(id: string): Promise<BffResponse<unknown>> {
+    return bffFetch<unknown>(BFF_ENDPOINTS.PROJECTS.DETAIL(id), {
+      method: 'DELETE',
+    });
+  },
+
   async deleteDocument(projectId: string, documentId: string): Promise<BffResponse<unknown>> {
     return bffFetch<unknown>(BFF_ENDPOINTS.PROJECTS.DOCUMENT(projectId, documentId), {
       method: 'DELETE',

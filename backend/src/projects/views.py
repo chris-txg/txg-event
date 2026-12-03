@@ -9,6 +9,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from accounts.models import VendorInquiry
 from projects.models import EventProject, EventProjectDocument, EventVendor
 from projects.permissions import IsProjectOwnerOrStaff
 from projects.serializers import (
@@ -139,8 +140,25 @@ class EventProjectDetailView(generics.RetrieveUpdateDestroyAPIView):
         detail = self.get_queryset().get(pk=instance.pk)
         return Response(EventProjectDetailSerializer(detail, context={"request": request}).data)
 
-    @extend_schema(tags=["Projects"], summary="Delete an event project")
+    @extend_schema(
+        tags=["Projects"],
+        summary="Delete an event project",
+        responses={
+            204: OpenApiResponse(description="Project deleted."),
+            409: OpenApiResponse(description="Project is connected to vendors and cannot be deleted."),
+        },
+    )
     def delete(self, request: Request, *args: Any, **kwargs: Any) -> Response:
+        instance = self.get_object()
+        has_vendors = EventVendor.objects.filter(project=instance).exists()
+        has_inquiries = VendorInquiry.objects.filter(project=instance).exists()
+        if has_vendors or has_inquiries:
+            return Response(
+                {
+                    "detail": "This project is connected to one or more vendors and cannot be deleted."
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
         return super().delete(request, *args, **kwargs)
 
 

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, Suspense } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -29,12 +29,15 @@ import { getTodayDateString } from '@/lib/utils/formValidation';
 import { Spinner } from '@/components/ui/Spinner';
 import { Button } from '@/components/ui/Button';
 import { Alert } from '@/components/ui/Alert';
+import { PhoneInput } from '@/components/ui/PhoneInput';
+import { useToast } from '@/components/ui/Toast';
 
 function VendorDetailContent() {
   const params = useParams();
   const vendorId = params?.id as string;
   const { user } = useAuth();
   const queryClient = useQueryClient();
+  const toast = useToast();
 
   const [isInquiryOpen, setIsInquiryOpen] = useState(false);
   const [isShortlistOpen, setIsShortlistOpen] = useState(false);
@@ -49,19 +52,31 @@ function VendorDetailContent() {
     user ? `${user.first_name} ${user.last_name}`.trim() || user.username : ''
   );
   const [senderEmail, setSenderEmail] = useState(user?.email || '');
-  const [senderPhone, setSenderPhone] = useState(user?.phone || '');
+  const [senderPhone, setSenderPhone] = useState(user?.phone_number || user?.phone || '');
   const [eventDate, setEventDate] = useState('');
   const [estimatedGuests, setEstimatedGuests] = useState('');
   const [estimatedBudget, setEstimatedBudget] = useState('');
   const [message, setMessage] = useState('');
   const [inquiryErrors, setInquiryErrors] = useState<Record<string, string>>({});
+  const [touchedFields, setTouchedFields] = useState<Record<string, boolean>>({});
+  const [inquiryModalError, setInquiryModalError] = useState<string | null>(null);
   const [isSubmittingInquiry, setIsSubmittingInquiry] = useState(false);
 
   // Shortlist form state
   const [shortlistProjectId, setShortlistProjectId] = useState('');
   const [shortlistServiceType, setShortlistServiceType] = useState('');
   const [shortlistNotes, setShortlistNotes] = useState('');
+  const [shortlistFieldError, setShortlistFieldError] = useState<string | null>(null);
+  const [shortlistModalError, setShortlistModalError] = useState<string | null>(null);
   const [isShortlisting, setIsShortlisting] = useState(false);
+
+  useEffect(() => {
+    if (!user) return;
+    const fullName = `${user.first_name || ''} ${user.last_name || ''}`.trim() || user.username;
+    setSenderName((prev) => prev || fullName || '');
+    setSenderEmail((prev) => prev || user.email || '');
+    setSenderPhone((prev) => prev || user.phone_number || user.phone || '');
+  }, [user]);
 
   const { data: vendor, isLoading, isError } = useQuery({
     queryKey: ['vendor-detail', vendorId],
@@ -83,10 +98,84 @@ function VendorDetailContent() {
     enabled: Boolean(user),
   });
 
+  type InquiryFieldKey =
+    | 'sender_name'
+    | 'sender_email'
+    | 'sender_phone'
+    | 'event_date'
+    | 'estimated_guests'
+    | 'estimated_budget'
+    | 'message';
+
+  const validateInquiryField = (field: InquiryFieldKey, value: string) => {
+    const fieldSchema = vendorInquirySchema.shape[field];
+    const result = fieldSchema.safeParse(value);
+    setInquiryErrors((prev) => {
+      const next = { ...prev };
+      if (result.success) {
+        delete next[field];
+      } else {
+        next[field] = result.error.issues[0]?.message || 'Invalid value';
+      }
+      return next;
+    });
+  };
+
+  const handleFieldBlur = (field: InquiryFieldKey, value: string) => {
+    setTouchedFields((prev) => ({ ...prev, [field]: true }));
+    validateInquiryField(field, value);
+  };
+
+  const handleFieldChange = (
+    field: InquiryFieldKey,
+    value: string,
+    setter: React.Dispatch<React.SetStateAction<string>>
+  ) => {
+    setter(value);
+    setInquiryModalError(null);
+    if (touchedFields[field] || inquiryErrors[field]) {
+      validateInquiryField(field, value);
+    }
+  };
+
+  const handleSelectProject = async (nextProjectId: string) => {
+    setProjectId(nextProjectId);
+    setInquiryModalError(null);
+    if (!nextProjectId) return;
+
+    const listItem = myProjects.find((p) => p.id === nextProjectId);
+    if (listItem?.proposed_date) {
+      setEventDate(listItem.proposed_date);
+      validateInquiryField('event_date', listItem.proposed_date);
+    }
+
+    const res = await projectClientService.getProjectById(nextProjectId);
+    if (res.ok && res.data) {
+      const detail = res.data;
+      if (detail.proposed_date) {
+        setEventDate(detail.proposed_date);
+        validateInquiryField('event_date', detail.proposed_date);
+      }
+      if (detail.expected_attendance) {
+        const guests = String(detail.expected_attendance);
+        setEstimatedGuests(guests);
+        validateInquiryField('estimated_guests', guests);
+      }
+      if (detail.estimated_budget_range) {
+        const budget = detail.currency
+          ? `${detail.currency} ${detail.estimated_budget_range}`
+          : detail.estimated_budget_range;
+        setEstimatedBudget(budget);
+        validateInquiryField('estimated_budget', budget);
+      }
+    }
+  };
+
   const handleSendInquiry = async (e: React.FormEvent) => {
     e.preventDefault();
     setFeedback(null);
     setInquiryErrors({});
+    setInquiryModalError(null);
 
     const parsed = vendorInquirySchema.safeParse({
       project_id: projectId || null,
@@ -126,27 +215,49 @@ function VendorDetailContent() {
       if (!res.ok) {
         if (typeof res.error === 'object' && res.error && !('detail' in res.error)) {
           const backendErrs: Record<string, string> = {};
+          const nonFieldMsgs: string[] = [];
           for (const [k, v] of Object.entries(res.error as Record<string, unknown>)) {
-            backendErrs[k] = Array.isArray(v) ? String(v[0]) : String(v);
+            const msg = Array.isArray(v) ? String(v[0]) : String(v);
+            if (k === 'non_field_errors') {
+              nonFieldMsgs.push(msg);
+            } else {
+              backendErrs[k] = msg;
+            }
           }
           setInquiryErrors(backendErrs);
+          const errSummary =
+            nonFieldMsgs[0] ||
+            Object.values(backendErrs)[0] ||
+            'Please fix the highlighted fields before sending.';
+          setInquiryModalError(errSummary);
+          toast.error(errSummary);
         } else {
-          setFeedback({
-            type: 'error',
-            text:
-              typeof res.error === 'object' && res.error && 'detail' in res.error
-                ? String((res.error as { detail: unknown }).detail)
-                : 'Failed to send inquiry. Please verify your inputs.',
-          });
+          const errMsg =
+            typeof res.error === 'object' && res.error && 'detail' in res.error
+              ? String((res.error as { detail: unknown }).detail)
+              : 'Failed to send inquiry. Please verify your inputs.';
+          setInquiryModalError(errMsg);
+          toast.error(errMsg);
         }
         return;
       }
       setFeedback({ type: 'success', text: 'Inquiry sent! The vendor has been notified.' });
+      toast.success('Inquiry sent! The vendor has been notified.');
       setIsInquiryOpen(false);
+      setProjectId('');
+      setEventDate('');
+      setEstimatedGuests('');
+      setEstimatedBudget('');
       setMessage('');
       setInquiryErrors({});
+      setTouchedFields({});
+      setInquiryModalError(null);
       queryClient.invalidateQueries({ queryKey: ['vendor-inquiries'] });
       queryClient.invalidateQueries({ queryKey: ['vendor-inquiries-new-count'] });
+    } catch {
+      const errMsg = 'Unable to send inquiry right now. Please try again.';
+      setInquiryModalError(errMsg);
+      toast.error(errMsg);
     } finally {
       setIsSubmittingInquiry(false);
     }
@@ -154,7 +265,12 @@ function VendorDetailContent() {
 
   const handleShortlist = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!shortlistProjectId) return;
+    setShortlistFieldError(null);
+    setShortlistModalError(null);
+    if (!shortlistProjectId) {
+      setShortlistFieldError('Please select a project.');
+      return;
+    }
     setFeedback(null);
     setIsShortlisting(true);
     try {
@@ -165,20 +281,28 @@ function VendorDetailContent() {
         notes: shortlistNotes,
       });
       if (!res.ok) {
-        setFeedback({
-          type: 'error',
-          text:
-            typeof res.error === 'object' && res.error && 'vendor_id' in res.error
-              ? String((res.error as { vendor_id: unknown }).vendor_id)
-              : 'Could not send project request to this vendor.',
-        });
+        const errMsg =
+          typeof res.error === 'object' && res.error && 'vendor_id' in res.error
+            ? String((res.error as { vendor_id: unknown }).vendor_id)
+            : typeof res.error === 'object' && res.error && 'detail' in res.error
+              ? String((res.error as { detail: unknown }).detail)
+              : 'Could not send project request to this vendor.';
+        setShortlistModalError(errMsg);
+        toast.error(errMsg);
         return;
       }
-      setFeedback({
-        type: 'success',
-        text: 'Project request sent! Once the vendor accepts, they will appear in your Project Vendors list.',
-      });
+      const successMsg =
+        'Project request sent! Once the vendor accepts, they will appear in your Project Vendors list.';
+      setFeedback({ type: 'success', text: successMsg });
+      toast.success('Project request sent to vendor.');
       setIsShortlistOpen(false);
+      setShortlistProjectId('');
+      setShortlistNotes('');
+      setShortlistModalError(null);
+    } catch {
+      const errMsg = 'Unable to send project request right now. Please try again.';
+      setShortlistModalError(errMsg);
+      toast.error(errMsg);
     } finally {
       setIsShortlisting(false);
     }
@@ -357,7 +481,7 @@ function VendorDetailContent() {
                 </label>
                 <select
                   value={projectId}
-                  onChange={(e) => setProjectId(e.target.value)}
+                  onChange={(e) => handleSelectProject(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl border border-[#E9DDE1] bg-[#FBF7F8]"
                 >
                   <option value="">-- No specific project --</option>
@@ -374,8 +498,12 @@ function VendorDetailContent() {
                   <label className="block font-semibold text-[#30232A] mb-1">Your Name *</label>
                   <input
                     type="text"
+                    required
+                    maxLength={150}
                     value={senderName}
-                    onChange={(e) => setSenderName(e.target.value)}
+                    onChange={(e) => handleFieldChange('sender_name', e.target.value, setSenderName)}
+                    onBlur={(e) => handleFieldBlur('sender_name', e.target.value)}
+                    placeholder="Your full name"
                     className={`w-full px-3 py-2 rounded-xl border ${
                       inquiryErrors.sender_name ? 'border-rose-400 bg-rose-50/30' : 'border-[#E9DDE1]'
                     }`}
@@ -388,8 +516,11 @@ function VendorDetailContent() {
                   <label className="block font-semibold text-[#30232A] mb-1">Email *</label>
                   <input
                     type="email"
+                    required
                     value={senderEmail}
-                    onChange={(e) => setSenderEmail(e.target.value)}
+                    onChange={(e) => handleFieldChange('sender_email', e.target.value, setSenderEmail)}
+                    onBlur={(e) => handleFieldBlur('sender_email', e.target.value)}
+                    placeholder="you@example.com"
                     className={`w-full px-3 py-2 rounded-xl border ${
                       inquiryErrors.sender_email ? 'border-rose-400 bg-rose-50/30' : 'border-[#E9DDE1]'
                     }`}
@@ -400,29 +531,26 @@ function VendorDetailContent() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-[#30232A] mb-1">Phone *</label>
-                  <input
-                    type="text"
-                    value={senderPhone}
-                    onChange={(e) => setSenderPhone(e.target.value)}
-                    placeholder="+91 9876543210"
-                    className={`w-full px-3 py-2 rounded-xl border ${
-                      inquiryErrors.sender_phone ? 'border-rose-400 bg-rose-50/30' : 'border-[#E9DDE1]'
-                    }`}
-                  />
-                  {inquiryErrors.sender_phone && (
-                    <p className="text-[11px] text-rose-600 mt-1">{inquiryErrors.sender_phone}</p>
-                  )}
-                </div>
+              <div>
+                <PhoneInput
+                  label="Phone"
+                  required
+                  value={senderPhone}
+                  onChange={(val) => handleFieldChange('sender_phone', val, setSenderPhone)}
+                  onBlur={() => handleFieldBlur('sender_phone', senderPhone)}
+                  error={inquiryErrors.sender_phone}
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block font-semibold text-[#30232A] mb-1">Event Date</label>
                   <input
                     type="date"
                     min={getTodayDateString()}
                     value={eventDate}
-                    onChange={(e) => setEventDate(e.target.value)}
+                    onChange={(e) => handleFieldChange('event_date', e.target.value, setEventDate)}
+                    onBlur={(e) => handleFieldBlur('event_date', e.target.value)}
                     className={`w-full px-3 py-2 rounded-xl border ${
                       inquiryErrors.event_date ? 'border-rose-400 bg-rose-50/30' : 'border-[#E9DDE1]'
                     }`}
@@ -431,18 +559,21 @@ function VendorDetailContent() {
                     <p className="text-[11px] text-rose-600 mt-1">{inquiryErrors.event_date}</p>
                   )}
                 </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-[#30232A] mb-1">
                     Estimated Guests
                   </label>
                   <input
-                    type="number"
-                    min={1}
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={7}
                     value={estimatedGuests}
-                    onChange={(e) => setEstimatedGuests(e.target.value)}
+                    onChange={(e) => {
+                      const digitsOnly = e.target.value.replace(/\D/g, '');
+                      handleFieldChange('estimated_guests', digitsOnly, setEstimatedGuests);
+                    }}
+                    onBlur={(e) => handleFieldBlur('estimated_guests', e.target.value)}
+                    placeholder="e.g. 250"
                     className={`w-full px-3 py-2 rounded-xl border ${
                       inquiryErrors.estimated_guests ? 'border-rose-400 bg-rose-50/30' : 'border-[#E9DDE1]'
                     }`}
@@ -457,8 +588,10 @@ function VendorDetailContent() {
                   </label>
                   <input
                     type="text"
+                    maxLength={100}
                     value={estimatedBudget}
-                    onChange={(e) => setEstimatedBudget(e.target.value)}
+                    onChange={(e) => handleFieldChange('estimated_budget', e.target.value, setEstimatedBudget)}
+                    onBlur={(e) => handleFieldBlur('estimated_budget', e.target.value)}
                     placeholder="e.g. INR 1,50,000"
                     className={`w-full px-3 py-2 rounded-xl border ${
                       inquiryErrors.estimated_budget ? 'border-rose-400 bg-rose-50/30' : 'border-[#E9DDE1]'
@@ -471,11 +604,19 @@ function VendorDetailContent() {
               </div>
 
               <div>
-                <label className="block font-semibold text-[#30232A] mb-1">Message *</label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block font-semibold text-[#30232A]">Message *</label>
+                  <span className="text-[11px] text-[#75666D]">
+                    {message.trim().length} / 2000 (min 10 chars)
+                  </span>
+                </div>
                 <textarea
                   rows={3}
+                  required
+                  maxLength={2000}
                   value={message}
-                  onChange={(e) => setMessage(e.target.value)}
+                  onChange={(e) => handleFieldChange('message', e.target.value, setMessage)}
+                  onBlur={(e) => handleFieldBlur('message', e.target.value)}
                   placeholder="Describe your event requirements (min 10 characters)..."
                   className={`w-full px-3 py-2 rounded-xl border ${
                     inquiryErrors.message ? 'border-rose-400 bg-rose-50/30' : 'border-[#E9DDE1]'
@@ -485,6 +626,10 @@ function VendorDetailContent() {
                   <p className="text-[11px] text-rose-600 mt-1">{inquiryErrors.message}</p>
                 )}
               </div>
+
+              {inquiryModalError && (
+                <Alert variant="error">{inquiryModalError}</Alert>
+              )}
 
               <div className="flex justify-end gap-2 pt-2">
                 <Button type="button" variant="outline" size="sm" onClick={() => setIsInquiryOpen(false)}>
@@ -515,14 +660,20 @@ function VendorDetailContent() {
               </button>
             </div>
 
-            <form onSubmit={handleShortlist} className="space-y-3 text-xs">
+            <form onSubmit={handleShortlist} noValidate className="space-y-3 text-xs">
               <div>
                 <label className="block font-semibold text-[#30232A] mb-1">Select Project *</label>
                 <select
                   required
                   value={shortlistProjectId}
-                  onChange={(e) => setShortlistProjectId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-[#E9DDE1] bg-[#FBF7F8]"
+                  onChange={(e) => {
+                    setShortlistProjectId(e.target.value);
+                    setShortlistFieldError(null);
+                    setShortlistModalError(null);
+                  }}
+                  className={`w-full px-3 py-2 rounded-xl border bg-[#FBF7F8] ${
+                    shortlistFieldError ? 'border-rose-400 bg-rose-50/30' : 'border-[#E9DDE1]'
+                  }`}
                 >
                   <option value="">-- Choose a project --</option>
                   {myProjects.map((p) => (
@@ -531,6 +682,9 @@ function VendorDetailContent() {
                     </option>
                   ))}
                 </select>
+                {shortlistFieldError && (
+                  <p className="text-[11px] text-rose-600 mt-1">{shortlistFieldError}</p>
+                )}
               </div>
 
               <div>
@@ -539,8 +693,12 @@ function VendorDetailContent() {
                 </label>
                 <input
                   type="text"
+                  maxLength={100}
                   value={shortlistServiceType}
-                  onChange={(e) => setShortlistServiceType(e.target.value)}
+                  onChange={(e) => {
+                    setShortlistServiceType(e.target.value);
+                    setShortlistModalError(null);
+                  }}
                   placeholder={vendor.business_category}
                   className="w-full px-3 py-2 rounded-xl border border-[#E9DDE1]"
                 />
@@ -550,12 +708,20 @@ function VendorDetailContent() {
                 <label className="block font-semibold text-[#30232A] mb-1">Notes</label>
                 <textarea
                   rows={2}
+                  maxLength={1000}
                   value={shortlistNotes}
-                  onChange={(e) => setShortlistNotes(e.target.value)}
+                  onChange={(e) => {
+                    setShortlistNotes(e.target.value);
+                    setShortlistModalError(null);
+                  }}
                   placeholder="Optional internal notes..."
                   className="w-full px-3 py-2 rounded-xl border border-[#E9DDE1]"
                 />
               </div>
+
+              {shortlistModalError && (
+                <Alert variant="error">{shortlistModalError}</Alert>
+              )}
 
               <div className="flex justify-end gap-2 pt-2">
                 <Button type="button" variant="outline" size="sm" onClick={() => setIsShortlistOpen(false)}>

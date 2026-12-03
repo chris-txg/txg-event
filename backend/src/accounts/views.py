@@ -608,13 +608,28 @@ class VendorInquiryDetailView(generics.RetrieveUpdateAPIView):
         return qs.filter(Q(sender=user) | Q(sender__isnull=True, sender_email__iexact=user.email))
 
     def perform_update(self, serializer: Any) -> None:
+        from django.utils import timezone
+
         inquiry = serializer.save()
         user = self.request.user
+        now = timezone.now()
         if hasattr(user, "vendor_profile") and inquiry.vendor_id == user.vendor_profile.id:
             inquiry.unread_for_vendor = False
+            inquiry.vendor_last_read_at = now
         else:
             inquiry.unread_for_sender = False
-        inquiry.save(update_fields=["status", "vendor_notes", "unread_for_vendor", "unread_for_sender", "updated_at"])
+            inquiry.sender_last_read_at = now
+        inquiry.save(
+            update_fields=[
+                "status",
+                "vendor_notes",
+                "unread_for_vendor",
+                "unread_for_sender",
+                "vendor_last_read_at",
+                "sender_last_read_at",
+                "updated_at",
+            ]
+        )
 
 
 class VendorInquiryReplyView(APIView):
@@ -646,7 +661,10 @@ class VendorInquiryReplyView(APIView):
             else (user.get_full_name() or user.username or inquiry.sender_name)
         )
 
+        from django.utils import timezone
+
         with transaction.atomic():
+            now = timezone.now()
             reply = VendorInquiryReply.objects.create(
                 inquiry=inquiry,
                 sender=user,
@@ -658,10 +676,21 @@ class VendorInquiryReplyView(APIView):
                 inquiry.status = InquiryStatus.RESPONDED
                 inquiry.unread_for_sender = True
                 inquiry.unread_for_vendor = False
+                inquiry.vendor_last_read_at = now
             else:
                 inquiry.unread_for_vendor = True
                 inquiry.unread_for_sender = False
-            inquiry.save(update_fields=["status", "unread_for_sender", "unread_for_vendor", "updated_at"])
+                inquiry.sender_last_read_at = now
+            inquiry.save(
+                update_fields=[
+                    "status",
+                    "unread_for_sender",
+                    "unread_for_vendor",
+                    "vendor_last_read_at",
+                    "sender_last_read_at",
+                    "updated_at",
+                ]
+            )
 
         return Response(VendorInquiryReplySerializer(reply).data, status=status.HTTP_201_CREATED)
 

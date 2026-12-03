@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -25,6 +25,49 @@ import { Spinner } from '@/components/ui/Spinner';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/Toast';
 
+function MessageStatusTick({ seen }: { seen: boolean }) {
+  const circleClass = seen
+    ? 'bg-white border border-[#762D46] text-[#762D46]'
+    : 'bg-[#762D46] border border-white/85 text-white';
+
+  return (
+    <span
+      className="inline-flex items-center shrink-0"
+      title={seen ? 'Seen' : 'Sent'}
+      aria-label={seen ? 'Seen' : 'Sent'}
+    >
+      <span
+        className={`w-3.5 h-3.5 rounded-full inline-flex items-center justify-center ${circleClass}`}
+      >
+        <Check className="w-2 h-2 stroke-[3]" />
+      </span>
+      <span
+        className={`w-3.5 h-3.5 rounded-full inline-flex items-center justify-center -ml-1.5 ${circleClass}`}
+      >
+        <Check className="w-2 h-2 stroke-[3]" />
+      </span>
+    </span>
+  );
+}
+
+function formatChatTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const diffMs = Date.now() - date.getTime();
+  if (diffMs >= 0 && diffMs < 60 * 1000) {
+    return 'Now';
+  }
+  const now = new Date();
+  const sameDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+  const timeStr = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (sameDay) return timeStr;
+  const dateStr = date.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  return `${dateStr}, ${timeStr}`;
+}
+
 export default function InquiriesPage() {
   const { user, isLoading: isAuthLoading } = useAuth();
   const queryClient = useQueryClient();
@@ -34,6 +77,7 @@ export default function InquiriesPage() {
   const [selectedInquiryId, setSelectedInquiryId] = useState<string | null>(null);
   const [copiedPhone, setCopiedPhone] = useState(false);
   const [replyText, setReplyText] = useState('');
+  const threadBottomRef = useRef<HTMLDivElement | null>(null);
 
   const { data: inquiries = [], isLoading, isError, error, refetch } = useQuery<VendorInquiry[]>({
     queryKey: ['vendor-inquiries', user?.id],
@@ -58,6 +102,22 @@ export default function InquiriesPage() {
       await vendorClientService.updateInquiry(
         inquiryId,
         isVendor ? { unread_for_vendor: false } : { unread_for_sender: false }
+      );
+    },
+    onMutate: async (inquiryId: string) => {
+      queryClient.setQueryData<VendorInquiry[]>(['vendor-inquiries', user?.id], (old) =>
+        old
+          ? old.map((item) =>
+              item.id === inquiryId
+                ? isVendor
+                  ? { ...item, unread_for_vendor: false }
+                  : { ...item, unread_for_sender: false }
+                : item
+            )
+          : old
+      );
+      queryClient.setQueryData<number>(['vendor-inquiries-new-count', user?.id], (old) =>
+        typeof old === 'number' && old > 0 ? old - 1 : 0
       );
     },
     onSuccess: () => {
@@ -85,8 +145,60 @@ export default function InquiriesPage() {
 
   const selectedInquiry = inquiries.find((inq) => inq.id === selectedInquiryId) || null;
 
+  useEffect(() => {
+    threadBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [selectedInquiry?.id, selectedInquiry?.replies?.length]);
+
+  const threadMessages = (() => {
+    if (!selectedInquiry) return [];
+    const raw = [
+      {
+        id: `initial-${selectedInquiry.id}`,
+        senderName: selectedInquiry.sender_name,
+        body: selectedInquiry.message,
+        createdAt: selectedInquiry.created_at,
+        isMine: !isVendor,
+      },
+      ...(selectedInquiry.replies ?? []).map((rep) => ({
+        id: rep.id,
+        senderName: rep.sender_name,
+        body: rep.body,
+        createdAt: rep.created_at,
+        isMine: isVendor ? rep.is_vendor_reply : !rep.is_vendor_reply,
+      })),
+    ];
+
+    const recipientUnread = isVendor
+      ? selectedInquiry.unread_for_sender
+      : selectedInquiry.unread_for_vendor;
+    const recipientLastReadAt = isVendor
+      ? selectedInquiry.sender_last_read_at
+      : selectedInquiry.vendor_last_read_at;
+    const recipientLastReadMs = recipientLastReadAt
+      ? new Date(recipientLastReadAt).getTime()
+      : null;
+
+    return raw.map((msg, idx) => {
+      const hasLaterIncoming = raw.slice(idx + 1).some((later) => !later.isMine);
+      const msgMs = new Date(msg.createdAt).getTime();
+      const readByWatermark =
+        recipientLastReadMs !== null && !Number.isNaN(msgMs) && msgMs <= recipientLastReadMs;
+      const isSeen = msg.isMine
+        ? readByWatermark || !recipientUnread || hasLaterIncoming
+        : true;
+      return { ...msg, isSeen };
+    });
+  })();
+
   const isRowUnread = (inq: VendorInquiry) =>
     isVendor ? inq.unread_for_vendor : inq.unread_for_sender;
+
+  useEffect(() => {
+    if (selectedInquiry && isRowUnread(selectedInquiry) && !markReadMutation.isPending) {
+      markReadMutation.mutate(selectedInquiry.id);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedInquiry?.id, selectedInquiry?.unread_for_vendor, selectedInquiry?.unread_for_sender]);
 
   const handleOpenInquiry = (inq: VendorInquiry) => {
     setSelectedInquiryId(inq.id);
@@ -298,42 +410,35 @@ export default function InquiriesPage() {
                   )}
                 </div>
 
-                {/* Conversation Thread */}
-                <div className="space-y-3 max-h-[380px] overflow-y-auto pr-1">
-                  {/* Original Inquiry Message */}
-                  <div className="p-4 rounded-xl bg-[#FBF7F8] border border-[#E9DDE1] space-y-1.5">
-                    <div className="flex items-center justify-between text-[11px] text-[#75666D]">
-                      <span className="font-bold text-[#30232A]">
-                        {selectedInquiry.sender_name}
-                      </span>
-                      <span>
-                        {new Date(selectedInquiry.created_at).toLocaleString()}
-                      </span>
-                    </div>
-                    <p className="text-sm text-[#30232A] leading-relaxed whitespace-pre-line">
-                      {selectedInquiry.message}
-                    </p>
-                  </div>
-
-                  {/* Replies */}
-                  {selectedInquiry.replies?.map((rep) => (
+                {/* Conversation Thread (WhatsApp/Instagram Chat Style) */}
+                <div className="space-y-3 max-h-[380px] overflow-y-auto px-1 py-2">
+                  {threadMessages.map((msg) => (
                     <div
-                      key={rep.id}
-                      className={`p-4 rounded-xl border space-y-1.5 ${
-                        rep.is_vendor_reply
-                          ? 'bg-[#FAF0F4] border-[#E9DDE1]'
-                          : 'bg-white border-stone-200'
-                      }`}
+                      key={msg.id}
+                      className={`flex ${msg.isMine ? 'justify-end' : 'justify-start'}`}
                     >
-                      <div className="flex items-center justify-between text-[11px] text-[#75666D]">
-                        <span className="font-bold text-[#421827]">{rep.sender_name}</span>
-                        <span>{new Date(rep.created_at).toLocaleString()}</span>
+                      <div
+                        className={`max-w-[78%] px-4 py-2.5 shadow-xs space-y-1.5 ${
+                          msg.isMine
+                            ? 'bg-[#762D46] text-white rounded-2xl rounded-br-sm'
+                            : 'bg-[#F4ECEF] text-[#30232A] border border-[#E9DDE1] rounded-2xl rounded-bl-sm'
+                        }`}
+                      >
+                        <p className="text-sm leading-relaxed whitespace-pre-line break-words">
+                          {msg.body}
+                        </p>
+                        <div
+                          className={`flex items-center justify-end gap-1.5 text-[11px] ${
+                            msg.isMine ? 'text-rose-100/85' : 'text-[#75666D]'
+                          }`}
+                        >
+                          <span>{formatChatTime(msg.createdAt)}</span>
+                          {msg.isMine && <MessageStatusTick seen={msg.isSeen} />}
+                        </div>
                       </div>
-                      <p className="text-sm text-[#30232A] leading-relaxed whitespace-pre-line">
-                        {rep.body}
-                      </p>
                     </div>
                   ))}
+                  <div ref={threadBottomRef} />
                 </div>
 
                 {/* Reply Composer */}

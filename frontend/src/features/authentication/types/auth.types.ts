@@ -50,6 +50,7 @@ export interface User {
   last_name: string;
   user_type: UserRole;
   phone?: string | null;
+  phone_number?: string | null;
   is_verified: boolean;
   customer_profile?: CustomerProfile | null;
   vendor_profile?: VendorProfile | null;
