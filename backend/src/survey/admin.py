@@ -108,13 +108,14 @@ class SurveyPricingOptionAdmin(admin.ModelAdmin):
         "currency",
         "is_free",
         "free_limit_per_user",
+        "ai_credits_limit",
         "is_active",
         "display_order",
         "created_at",
     )
     list_filter = ("is_active", "is_free")
     search_fields = ("name", "code", "description")
-    list_editable = ("is_active", "price", "display_order", "free_limit_per_user")
+    list_editable = ("is_active", "price", "display_order", "free_limit_per_user", "ai_credits_limit")
     ordering = ("display_order", "price")
 
 
@@ -148,6 +149,8 @@ class SurveyAdmin(admin.ModelAdmin):
         "is_paid",
         "pricing_option",
         "applied_coupon",
+        "ai_credits_allocated",
+        "ai_credits_used",
         "visibility",
         "allow_anonymous",
         "duplicate_rule",
@@ -157,7 +160,7 @@ class SurveyAdmin(admin.ModelAdmin):
     )
     list_filter = ("status", "is_paid", "pricing_option", "applied_coupon", "visibility", "allow_anonymous", "duplicate_rule")
     search_fields = ("title", "description", "created_by__username", "created_by__email", "applied_coupon__code")
-    readonly_fields = ("id", "created_at", "updated_at", "response_count")
+    readonly_fields = ("id", "created_at", "updated_at", "response_count", "ai_credits_remaining")
     ordering = ("-created_at",)
     inlines = [QuestionInline]
 
@@ -173,6 +176,10 @@ class SurveyAdmin(admin.ModelAdmin):
         (
             "Publishing & Access Controls",
             {"fields": ("status", "is_paid", "pricing_option", "applied_coupon", "visibility", "allow_anonymous", "duplicate_rule", "start_date", "end_date")},
+        ),
+        (
+            "AI Credits",
+            {"fields": ("ai_credits_allocated", "ai_credits_used", "ai_credits_remaining")},
         ),
     )
 

@@ -169,6 +169,14 @@ class SurveyService:
         if not survey.start_date:
             survey.start_date = timezone.now()
         survey.save(update_fields=["status", "start_date", "is_paid", "pricing_option", "applied_coupon", "updated_at"])
+        from chatbot.credits import grant_plan_credits_for_survey
+
+        grant_plan_credits_for_survey(
+            survey=survey,
+            actor=survey.created_by,
+            note=f"Granted on publish ({survey.pricing_option.code if survey.pricing_option else 'default'})",
+        )
+        survey.refresh_from_db(fields=["ai_credits_allocated", "ai_credits_used"])
         return survey
 
     @staticmethod
@@ -485,6 +493,13 @@ class RazorpayService:
                 )
                 locked_survey.applied_coupon = payment.coupon
             locked_survey.save(update_fields=["is_paid", "pricing_option", "applied_coupon", "updated_at"])
+            from chatbot.credits import grant_plan_credits_for_survey
+
+            grant_plan_credits_for_survey(
+                survey=locked_survey,
+                actor=payment.user,
+                note=f"Granted on Razorpay payment ({payment.pricing_option.code if payment.pricing_option else 'paid'})",
+            )
 
         return payment
 

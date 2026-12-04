@@ -5,8 +5,9 @@ from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
 
-from chatbot.llm import decrypt_api_key, encrypt_api_key, get_active_provider_config
+from chatbot.llm import ProviderError, decrypt_api_key, encrypt_api_key, get_active_provider_config
 from chatbot.models import (
+    AICreditTransaction,
     AIProviderConfig,
     AIUsageMetric,
     ChatSession,
@@ -18,7 +19,15 @@ from chatbot.sessions import decrypt_transcript
 from chatbot.survey_context import retrieve_survey_responses
 from chatbot.tasks import generate_survey_ai_insight_task
 from projects.models import EventProject
-from survey.models import Answer, Question, QuestionChoice, Survey, SurveyResponse
+from survey.models import (
+    Answer,
+    Question,
+    QuestionChoice,
+    Survey,
+    SurveyPricingOption,
+    SurveyResponse,
+)
+from survey.services import SurveyService
 
 User = get_user_model()
 
@@ -46,6 +55,7 @@ class SurveyChatbotTests(APITestCase):
             title="Tech Summit Feasibility Survey",
             status=Survey.Status.PUBLISHED,
             is_paid=True,
+            ai_credits_allocated=250,
         )
 
         self.q_format = Question.objects.create(
@@ -96,6 +106,7 @@ class SurveyChatbotTests(APITestCase):
         self.chat_url = reverse("survey_chatbot_chat", kwargs={"survey_id": self.survey.id})
         self.sessions_url = reverse("survey_chatbot_sessions", kwargs={"survey_id": self.survey.id})
         self.insights_url = reverse("survey_chatbot_insights", kwargs={"survey_id": self.survey.id})
+        self.credits_url = reverse("survey_chatbot_credits", kwargs={"survey_id": self.survey.id})
 
         self.client.force_authenticate(user=self.organizer)
 
@@ -244,3 +255,241 @@ class SurveyChatbotTests(APITestCase):
         self.assertEqual(get_res.data["feasibility_verdict"], "Strong Workshop Demand")
         self.assertFalse(get_res.data["is_stale"])
         self.assertTrue(AIUsageMetric.objects.exists())
+
+    def test_free_and_paid_plans_grant_different_ai_credits_on_publish(self) -> None:
+        free_plan, _ = SurveyPricingOption.objects.update_or_create(
+            code="free",
+            defaults={
+                "name": "Free Tier",
+                "price": 0,
+                "is_free": True,
+                "free_limit_per_user": 5,
+                "ai_credits_limit": 25,
+                "is_active": True,
+            },
+        )
+        standard_plan, _ = SurveyPricingOption.objects.update_or_create(
+            code="standard",
+            defaults={
+                "name": "Standard Plan",
+                "price": 499,
+                "is_free": False,
+                "ai_credits_limit": 250,
+                "is_active": True,
+            },
+        )
+
+        free_survey = Survey.objects.create(
+            project=self.project,
+            created_by=self.organizer,
+            title="Free Publish Test",
+            status=Survey.Status.DRAFT,
+        )
+        Question.objects.create(survey=free_survey, text="Q1?", question_type=Question.QuestionType.TEXT, order=1)
+        SurveyService.publish_survey(free_survey, pricing_option=free_plan)
+        free_survey.refresh_from_db()
+        self.assertEqual(free_survey.ai_credits_allocated, 25)
+        self.assertEqual(free_survey.ai_credits_remaining, 25)
+
+        paid_survey = Survey.objects.create(
+            project=self.project,
+            created_by=self.organizer,
+            title="Paid Publish Test",
+            status=Survey.Status.DRAFT,
+            is_paid=True,
+        )
+        Question.objects.create(survey=paid_survey, text="Q1?", question_type=Question.QuestionType.TEXT, order=1)
+        SurveyService.publish_survey(paid_survey, pricing_option=standard_plan)
+        paid_survey.refresh_from_db()
+        self.assertEqual(paid_survey.ai_credits_allocated, 250)
+        self.assertEqual(
+            AICreditTransaction.objects.filter(
+                survey=paid_survey, action=AICreditTransaction.Action.GRANT
+            ).count(),
+            1,
+        )
+
+    @patch("chatbot.llm.complete")
+    def test_weighted_token_credit_deduction_and_status_endpoint(self, mock_complete) -> None:
+        AIProviderConfig.objects.create(
+            name="Test xAI",
+            provider=Provider.XAI,
+            model_name="grok-3-mini",
+            encrypted_api_key=encrypt_api_key("xai-fake-key"),
+            is_active=True,
+            models_enabled=True,
+        )
+
+        call_usages = [
+            {"input_tokens": 400, "output_tokens": 100},
+            {"input_tokens": 600, "output_tokens": 900},
+        ]
+        responses = [
+            '{"intent": "response_lookup", "keywords": ["parking"], "question_keywords": [], "choice_filter": "", "numeric_filter": null}',
+            '{"answer": "Parking cost was flagged.", "facts": [{"text": "Parking is expensive.", "evidence_ids": ["R1"]}], "follow_ups": []}',
+        ]
+
+        def fake_complete(*args, **kwargs):
+            idx = mock_complete.call_count - 1
+            usage_dict = kwargs.get("usage")
+            if usage_dict is not None:
+                usage_dict.update(call_usages[idx])
+            return responses[idx]
+
+        mock_complete.side_effect = fake_complete
+
+        res = self.client.post(self.chat_url, {"message": "What did respondents say about parking?"}, format="json")
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        # Total: input=1000, output=1000 -> weighted = 1000 + (1000 * 4) = 5000 -> ceil(5000 / 2000) = 3 credits
+        self.assertEqual(res.data["ai_credits"]["used"], 3)
+        self.assertEqual(res.data["ai_credits"]["remaining"], 247)
+        self.assertEqual(res.data["ai_credits"]["weighted_tokens"], 5000)
+        self.assertFalse(res.data["ai_credits"]["tokens_estimated"])
+
+        credits_res = self.client.get(self.credits_url)
+        self.assertEqual(credits_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(credits_res.data["ai_credits"]["remaining"], 247)
+        settle_tx = AICreditTransaction.objects.filter(
+            survey=self.survey, action=AICreditTransaction.Action.SETTLE
+        ).first()
+        self.assertIsNotNone(settle_tx)
+        self.assertEqual(settle_tx.weighted_tokens, 5000)
+        self.assertEqual(settle_tx.credits_delta, -2)
+
+    @patch("chatbot.llm.complete")
+    def test_char_estimation_fallback_when_provider_omits_tokens(self, mock_complete) -> None:
+        AIProviderConfig.objects.create(
+            name="Test Provider",
+            provider=Provider.OPENAI,
+            model_name="gpt-4o-mini",
+            encrypted_api_key=encrypt_api_key("sk-fake-key"),
+            is_active=True,
+            models_enabled=True,
+        )
+
+        # Provider omits usage dict -> chars fallback estimates tokens (~4 chars/token)
+        long_answer_text = "Parking logistics feedback detail. " * 250  # ~8750 chars output -> ~2188 est output tokens -> >1 credit
+        mock_complete.side_effect = [
+            '{"intent": "response_lookup", "keywords": ["parking"], "question_keywords": [], "choice_filter": "", "numeric_filter": null}',
+            f'{{"answer": "{long_answer_text}", "facts": [{{"text": "Parking flagged.", "evidence_ids": ["R1"]}}], "follow_ups": []}}',
+        ]
+
+        res = self.client.post(self.chat_url, {"message": "Explain all parking issues in detail"}, format="json")
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertTrue(res.data["ai_credits"]["tokens_estimated"])
+        self.assertGreater(res.data["ai_credits"]["used"], 1)
+
+    @patch("chatbot.llm.complete")
+    def test_last_credit_overrun_returns_response_and_clamps_to_zero(self, mock_complete) -> None:
+        AIProviderConfig.objects.create(
+            name="Test Gemini",
+            provider=Provider.GEMINI,
+            model_name="gemini-2.5-flash",
+            encrypted_api_key=encrypt_api_key("gemini-fake-key"),
+            is_active=True,
+            models_enabled=True,
+        )
+
+        # Only 1 credit left out of 25
+        self.survey.ai_credits_allocated = 25
+        self.survey.ai_credits_used = 24
+        self.survey.save(update_fields=["ai_credits_allocated", "ai_credits_used"])
+
+        def fake_complete(*args, **kwargs):
+            idx = mock_complete.call_count - 1
+            usage_dict = kwargs.get("usage")
+            if idx == 0:
+                if usage_dict is not None:
+                    usage_dict.update({"input_tokens": 200, "output_tokens": 50})
+                return '{"intent": "response_lookup", "keywords": ["parking"], "question_keywords": [], "choice_filter": "", "numeric_filter": null}'
+            if usage_dict is not None:
+                usage_dict.update({"input_tokens": 300, "output_tokens": 3950})
+            return '{"answer": "Full 4000-token detailed analysis still delivered to user.", "facts": [{"text": "Parking feedback.", "evidence_ids": ["R1"]}], "follow_ups": []}'
+
+        mock_complete.side_effect = fake_complete
+
+        # 1) First request succeeds with 200 and full response, balance clamps to 0
+        res = self.client.post(self.chat_url, {"message": "Give a huge breakdown on parking"}, format="json")
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertIn("Full 4000-token detailed analysis", res.data["answer"])
+        self.assertEqual(res.data["ai_credits"]["remaining"], 0)
+        self.assertEqual(res.data["ai_credits"]["used"], 25)
+        self.assertEqual(res.data["ai_credits"]["calculated_credits"], 9)
+
+        self.survey.refresh_from_db()
+        self.assertEqual(self.survey.ai_credits_remaining, 0)
+
+        # 2) Subsequent request is immediately blocked with 402 without calling LLM
+        prev_calls = mock_complete.call_count
+        res2 = self.client.post(self.chat_url, {"message": "One more question"}, format="json")
+        self.assertEqual(res2.status_code, status.HTTP_402_PAYMENT_REQUIRED)
+        self.assertEqual(res2.data["code"], "AI_CREDITS_EXHAUSTED")
+        self.assertEqual(res2.data["ai_credits"]["remaining"], 0)
+        self.assertEqual(mock_complete.call_count, prev_calls)
+
+    @patch("chatbot.llm.complete")
+    def test_provider_error_refunds_held_credit(self, mock_complete) -> None:
+        AIProviderConfig.objects.create(
+            name="Test Gemini",
+            provider=Provider.GEMINI,
+            model_name="gemini-2.5-flash",
+            encrypted_api_key=encrypt_api_key("gemini-fake-key"),
+            is_active=True,
+            models_enabled=True,
+        )
+        mock_complete.side_effect = ProviderError("Upstream timeout", status_code=502)
+
+        res = self.client.post(self.chat_url, {"message": "Summarize survey"}, format="json")
+        self.assertEqual(res.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+        self.survey.refresh_from_db()
+        self.assertEqual(self.survey.ai_credits_used, 0)
+        self.assertEqual(self.survey.ai_credits_remaining, 250)
+        self.assertTrue(
+            AICreditTransaction.objects.filter(
+                survey=self.survey, action=AICreditTransaction.Action.REFUND
+            ).exists()
+        )
+
+    def test_local_mode_and_non_stale_insights_consume_zero_credits(self) -> None:
+        self.survey.ai_credits_allocated = 25
+        self.survey.ai_credits_used = 25
+        self.survey.save(update_fields=["ai_credits_allocated", "ai_credits_used"])
+
+        # Local mode works even at 0 credits and deducts 0 credits
+        AIProviderConfig.objects.create(
+            name="Disabled Provider",
+            provider=Provider.GEMINI,
+            model_name="gemini-2.5-flash",
+            is_active=True,
+            models_enabled=False,
+        )
+        chat_res = self.client.post(self.chat_url, {"message": "What about parking?"}, format="json")
+        self.assertEqual(chat_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(chat_res.data["mode"], "local")
+        self.assertEqual(chat_res.data["ai_credits"]["calculated_credits"], 0)
+
+        # Completed non-stale insight returns cached 200 without queueing or costing credits
+        SurveyAIInsight.objects.create(
+            survey=self.survey,
+            status=SurveyAIInsight.Status.COMPLETED,
+            feasibility_score=80,
+            feasibility_verdict="Strong",
+            response_count_at_generation=self.survey.responses.count(),
+        )
+        AIProviderConfig.objects.update(models_enabled=True)
+        insight_res = self.client.post(self.insights_url)
+        self.assertEqual(insight_res.status_code, status.HTTP_200_OK)
+        self.assertTrue(insight_res.data.get("cached"))
+
+    def test_credit_transaction_ledger_is_immutable(self) -> None:
+        tx = AICreditTransaction.objects.create(
+            survey=self.survey,
+            user=self.organizer,
+            action=AICreditTransaction.Action.GRANT,
+            credits_delta=250,
+            balance_after=250,
+            note="Initial grant",
+        )
+        tx.credits_delta = 999
+        with self.assertRaises(ValueError):
+            tx.save()

@@ -2,7 +2,7 @@ from django import forms
 from django.contrib import admin
 
 from .llm import ENDPOINTS, MODEL_EXAMPLES, ProviderError, encrypt_api_key, parse_endpoint, resolve_endpoint
-from .models import AIProviderConfig, AIUsageMetric, ChatSession, ChatTurn, SurveyAIInsight
+from .models import AICreditTransaction, AIProviderConfig, AIUsageMetric, ChatSession, ChatTurn, SurveyAIInsight
 
 
 class AIProviderConfigAdminForm(forms.ModelForm):
@@ -147,3 +147,47 @@ class SurveyAIInsightAdmin(admin.ModelAdmin):
     list_select_related = ("survey",)
     search_fields = ("survey__title", "feasibility_verdict", "executive_summary")
     readonly_fields = ("id", "generated_at", "updated_at")
+
+
+@admin.register(AICreditTransaction)
+class AICreditTransactionAdmin(admin.ModelAdmin):
+    list_display = (
+        "created_at",
+        "survey",
+        "action",
+        "credits_delta",
+        "balance_after",
+        "input_tokens",
+        "output_tokens",
+        "weighted_tokens",
+        "tokens_estimated",
+        "user",
+    )
+    list_filter = ("action", "tokens_estimated", "created_at")
+    list_select_related = ("survey", "user")
+    search_fields = ("survey__title", "user__username", "reference_id", "note")
+    ordering = ("-created_at",)
+    readonly_fields = (
+        "id",
+        "survey",
+        "user",
+        "action",
+        "credits_delta",
+        "balance_after",
+        "input_tokens",
+        "output_tokens",
+        "weighted_tokens",
+        "tokens_estimated",
+        "reference_id",
+        "note",
+        "created_at",
+    )
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False

@@ -33,6 +33,10 @@ class SurveyPricingOption(models.Model):
         help_text="Controls whether this pricing option is visible and available for selection",
     )
     display_order = models.PositiveIntegerField(default=0, help_text="Ordering in frontend UI")
+    ai_credits_limit = models.PositiveIntegerField(
+        default=25,
+        help_text="Number of AI Analyst credits granted to each survey published on this plan",
+    )
     features = models.JSONField(
         default=list,
         blank=True,
@@ -199,6 +203,14 @@ class Survey(models.Model):
         db_index=True,
         help_text="Coupon code applied for publishing.",
     )
+    ai_credits_allocated = models.PositiveIntegerField(
+        default=0,
+        help_text="Total AI credits allocated to this survey from its plan",
+    )
+    ai_credits_used = models.PositiveIntegerField(
+        default=0,
+        help_text="AI credits consumed by chat and insights for this survey",
+    )
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -237,6 +249,10 @@ class Survey(models.Model):
     @property
     def response_count(self) -> int:
         return self.responses.count()
+
+    @property
+    def ai_credits_remaining(self) -> int:
+        return max(0, self.ai_credits_allocated - self.ai_credits_used)
 
     def can_edit_structure(self) -> bool:
         """

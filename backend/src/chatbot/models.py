@@ -177,6 +177,7 @@ class SurveyAIInsight(models.Model):
     audience_personas = models.JSONField(default=list, blank=True)
     error_message = models.TextField(blank=True, default="")
     response_count_at_generation = models.PositiveIntegerField(default=0)
+    pending_credits_held = models.PositiveIntegerField(default=0)
     generated_at = models.DateTimeField(null=True, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -186,3 +187,60 @@ class SurveyAIInsight(models.Model):
 
     def __str__(self) -> str:
         return f"AI Insight for {self.survey_id} ({self.status})"
+
+
+class AICreditTransaction(models.Model):
+    """
+    Append-only immutable audit ledger for all Survey AI credit grants, holds,
+    weighted-token settlements, and failure refunds.
+    """
+
+    class Action(models.TextChoices):
+        GRANT = "grant", "Plan Grant"
+        HOLD = "hold", "Credit Hold"
+        SETTLE = "settle", "Usage Settlement"
+        REFUND = "refund", "Failure Refund"
+        ADMIN_ADJUSTMENT = "admin_adjustment", "Admin Adjustment"
+
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    survey = models.ForeignKey(
+        "survey.Survey",
+        on_delete=models.CASCADE,
+        related_name="ai_credit_transactions",
+        db_index=True,
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="ai_credit_transactions",
+        db_index=True,
+    )
+    action = models.CharField(max_length=24, choices=Action.choices, db_index=True)
+    credits_delta = models.IntegerField(help_text="Positive for grants/refunds, negative for holds/settlements")
+    balance_after = models.PositiveIntegerField(help_text="Remaining credits on the survey after this transaction")
+    input_tokens = models.PositiveIntegerField(default=0)
+    output_tokens = models.PositiveIntegerField(default=0)
+    weighted_tokens = models.PositiveIntegerField(default=0)
+    tokens_estimated = models.BooleanField(default=False)
+    reference_id = models.CharField(max_length=64, blank=True, default="", db_index=True)
+    note = models.CharField(max_length=255, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = "AI Credit Transaction"
+        verbose_name_plural = "AI Credit Transactions"
+        indexes = [
+            models.Index(fields=["survey", "-created_at"], name="credit_tx_survey_time_idx"),
+        ]
+
+    def save(self, *args, **kwargs) -> None:
+        if not self._state.adding:
+            raise ValueError("AICreditTransaction records are immutable and cannot be modified.")
+        super().save(*args, **kwargs)
+
+    def __str__(self) -> str:
+        sign = "+" if self.credits_delta > 0 else ""
+        return f"{self.survey_id} | {self.action} ({sign}{self.credits_delta} -> {self.balance_after})"

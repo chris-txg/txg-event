@@ -10,6 +10,7 @@ from django.utils import timezone
 from survey.models import Survey
 
 from . import ai_model, llm
+from .credits import calculate_weighted_credits, refund_credits, settle_credits
 from .metrics import elapsed_ms, record_request
 from .models import SurveyAIInsight
 from .survey_context import build_survey_stats_context, retrieve_survey_responses
@@ -25,18 +26,28 @@ logger = logging.getLogger(__name__)
     time_limit=300,
     soft_time_limit=240,
 )
-def generate_survey_ai_insight_task(self: Any, survey_id: str) -> bool:
+def generate_survey_ai_insight_task(
+    self: Any,
+    survey_id: str,
+    actor_id: str | None = None,
+    held_credits: int | None = None,
+) -> bool:
     """
     Asynchronously analyzes a survey's statistics and responses to build an
     executive feasibility report, sentiment breakdown, top themes, and personas.
     """
     try:
-        survey = Survey.objects.select_related("project").get(id=survey_id)
+        survey = Survey.objects.select_related("project", "created_by").get(id=survey_id)
     except Survey.DoesNotExist:
         logger.warning("Survey AI insight aborted: survey %s does not exist.", survey_id)
         return False
 
     insight, _ = SurveyAIInsight.objects.get_or_create(survey=survey)
+    held = int(insight.pending_credits_held or 0)
+    if held_credits is not None:
+        held = max(held, int(held_credits))
+    actor = survey.created_by
+
     insight.status = SurveyAIInsight.Status.PROCESSING
     insight.error_message = ""
     insight.save(update_fields=["status", "error_message", "updated_at"])
@@ -50,6 +61,14 @@ def generate_survey_ai_insight_task(self: Any, survey_id: str) -> bool:
         response_samples = retrieve_survey_responses(survey, limit=50)
 
         if total_responses == 0:
+            if held > 0:
+                refund_credits(
+                    survey.id,
+                    actor,
+                    held_amount=held,
+                    reference_id=str(insight.id),
+                    note="Refund: no survey responses to analyze",
+                )
             insight.status = SurveyAIInsight.Status.COMPLETED
             insight.feasibility_score = 0
             insight.feasibility_verdict = "Awaiting Responses"
@@ -61,12 +80,21 @@ def generate_survey_ai_insight_task(self: Any, survey_id: str) -> bool:
             insight.top_themes = []
             insight.audience_personas = []
             insight.response_count_at_generation = 0
+            insight.pending_credits_held = 0
             insight.generated_at = timezone.now()
             insight.save()
             return True
 
         config = llm.get_active_provider_config()
         if config is None or not config.models_enabled:
+            if held > 0:
+                refund_credits(
+                    survey.id,
+                    actor,
+                    held_amount=held,
+                    reference_id=str(insight.id),
+                    note="Refund: AI provider models disabled (statistical summary)",
+                )
             insight.status = SurveyAIInsight.Status.COMPLETED
             insight.feasibility_score = 70 if total_responses >= 5 else 50
             insight.feasibility_verdict = "Statistical Summary Only (AI Disabled)"
@@ -82,6 +110,7 @@ def generate_survey_ai_insight_task(self: Any, survey_id: str) -> bool:
             insight.top_themes = []
             insight.audience_personas = []
             insight.response_count_at_generation = total_responses
+            insight.pending_credits_held = 0
             insight.generated_at = timezone.now()
             insight.save()
             return True
@@ -89,6 +118,16 @@ def generate_survey_ai_insight_task(self: Any, survey_id: str) -> bool:
         metrics.update(provider=config.provider, model_name=config.model_name)
         generated = ai_model.generate_full_survey_insights(
             config, stats_context, response_samples, metrics
+        )
+
+        calc = calculate_weighted_credits(metrics)
+        settle_credits(
+            survey.id,
+            actor,
+            held_amount=held,
+            calc=calc,
+            reference_id=str(insight.id),
+            note="AI executive insight settlement",
         )
 
         insight.status = SurveyAIInsight.Status.COMPLETED
@@ -102,6 +141,7 @@ def generate_survey_ai_insight_task(self: Any, survey_id: str) -> bool:
         insight.top_themes = generated["top_themes"]
         insight.audience_personas = generated["audience_personas"]
         insight.response_count_at_generation = total_responses
+        insight.pending_credits_held = 0
         insight.generated_at = timezone.now()
         insight.error_message = ""
         insight.save()
@@ -119,14 +159,32 @@ def generate_survey_ai_insight_task(self: Any, survey_id: str) -> bool:
         if self.request.retries < self.max_retries:
             countdown = (2 ** self.request.retries) * 15
             raise self.retry(exc=exc, countdown=countdown)
+        if held > 0:
+            refund_credits(
+                survey.id,
+                actor,
+                held_amount=held,
+                reference_id=str(insight.id),
+                note=f"Refund on insight failure ({type(exc).__name__})",
+            )
         insight.status = SurveyAIInsight.Status.FAILED
+        insight.pending_credits_held = 0
         insight.error_message = str(exc)
-        insight.save(update_fields=["status", "error_message", "updated_at"])
+        insight.save(update_fields=["status", "pending_credits_held", "error_message", "updated_at"])
         return False
 
     except Exception as exc:
         logger.exception("Failed generating SurveyAIInsight for survey %s: %s", survey_id, exc)
+        if held > 0:
+            refund_credits(
+                survey.id,
+                actor,
+                held_amount=held,
+                reference_id=str(insight.id),
+                note=f"Refund on insight error ({type(exc).__name__})",
+            )
         insight.status = SurveyAIInsight.Status.FAILED
+        insight.pending_credits_held = 0
         insight.error_message = str(exc)[:500]
-        insight.save(update_fields=["status", "error_message", "updated_at"])
+        insight.save(update_fields=["status", "pending_credits_held", "error_message", "updated_at"])
         return False

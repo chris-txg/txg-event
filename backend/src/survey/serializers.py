@@ -36,6 +36,7 @@ class SurveyPricingOptionSerializer(serializers.ModelSerializer):
             "free_limit_per_user",
             "is_active",
             "display_order",
+            "ai_credits_limit",
             "features",
             "user_used_count",
             "user_remaining_count",
@@ -160,6 +161,7 @@ class SurveyListSerializer(serializers.ModelSerializer):
     project_name = serializers.CharField(source="project.project_name", read_only=True, allow_null=True)
     is_active = serializers.BooleanField(read_only=True)
     response_count = serializers.IntegerField(read_only=True)
+    ai_credits_remaining = serializers.IntegerField(read_only=True)
     pricing_option = SurveyPricingOptionSerializer(read_only=True)
 
     class Meta:
@@ -178,6 +180,9 @@ class SurveyListSerializer(serializers.ModelSerializer):
             "end_date",
             "is_paid",
             "pricing_option",
+            "ai_credits_allocated",
+            "ai_credits_used",
+            "ai_credits_remaining",
             "created_by_username",
             "is_active",
             "response_count",
@@ -191,6 +196,7 @@ class SurveyDetailSerializer(serializers.ModelSerializer):
     project_name = serializers.CharField(source="project.project_name", read_only=True, allow_null=True)
     is_active = serializers.BooleanField(read_only=True)
     response_count = serializers.IntegerField(read_only=True)
+    ai_credits_remaining = serializers.IntegerField(read_only=True)
     pricing_option = SurveyPricingOptionSerializer(read_only=True)
     applied_coupon_code = serializers.CharField(source="applied_coupon.code", read_only=True, allow_null=True)
     questions = QuestionSerializer(many=True, read_only=True)
@@ -215,6 +221,9 @@ class SurveyDetailSerializer(serializers.ModelSerializer):
             "created_by_username",
             "is_active",
             "response_count",
+            "ai_credits_allocated",
+            "ai_credits_used",
+            "ai_credits_remaining",
             "questions",
             "created_at",
             "updated_at",
@@ -228,6 +237,9 @@ class SurveyDetailSerializer(serializers.ModelSerializer):
             "project_name",
             "is_active",
             "response_count",
+            "ai_credits_allocated",
+            "ai_credits_used",
+            "ai_credits_remaining",
             "created_at",
             "updated_at",
         ]

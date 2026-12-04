@@ -157,6 +157,9 @@ def _complete_json(
 ) -> dict[str, Any]:
     usage: dict[str, int] = {}
     started = monotonic()
+    serialized_payload = json.dumps(payload)
+    input_chars = len(system) + len(serialized_payload)
+    raw = ""
     call: dict[str, Any] = {"phase": phase, "outcome": "ok"}
     try:
         raw = llm.complete(
@@ -164,7 +167,7 @@ def _complete_json(
             config.model_name,
             config.api_key,
             system,
-            json.dumps(payload),
+            serialized_payload,
             provider=config.provider,
             usage=usage,
             max_tokens=max_tokens,
@@ -183,14 +186,24 @@ def _complete_json(
         call["outcome"] = "invalid_json"
         raise InvalidAIResponse("Invalid model JSON") from None
     finally:
+        output_chars = len(raw)
+        metrics["input_chars"] = metrics.get("input_chars", 0) + input_chars
+        metrics["output_chars"] = metrics.get("output_chars", 0) + output_chars
+        missing_tokens = "input_tokens" not in usage or "output_tokens" not in usage
         metrics.setdefault("calls", []).append({
             **call,
             "ms": elapsed_ms(started),
             "input_tokens": usage.get("input_tokens"),
             "output_tokens": usage.get("output_tokens"),
+            "input_chars": input_chars,
+            "output_chars": output_chars,
         })
-        if "input_tokens" not in usage or "output_tokens" not in usage:
+        if missing_tokens:
             metrics["unreported_tokens"] = True
+            if "input_tokens" not in usage:
+                metrics["unreported_input_chars"] = metrics.get("unreported_input_chars", 0) + input_chars
+            if "output_tokens" not in usage:
+                metrics["unreported_output_chars"] = metrics.get("unreported_output_chars", 0) + output_chars
         for field in ("input_tokens", "output_tokens"):
             metrics[field] = metrics.get(field, 0) + usage.get(field, 0)
 

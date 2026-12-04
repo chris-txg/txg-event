@@ -1,7 +1,7 @@
 from rest_framework import serializers
 
 from .input import MAX_QUESTION_LENGTH, validate_question
-from .models import ChatSession, SurveyAIInsight
+from .models import AICreditTransaction, ChatSession, SurveyAIInsight
 
 
 class SurveyChatRequestSerializer(serializers.Serializer):
@@ -64,3 +64,22 @@ class SurveyAIInsightSerializer(serializers.ModelSerializer):
     def get_is_stale(self, obj: SurveyAIInsight) -> bool:
         current_count = getattr(obj.survey, "response_count", 0)
         return obj.status == SurveyAIInsight.Status.COMPLETED and current_count > obj.response_count_at_generation
+
+
+class AICreditTransactionSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AICreditTransaction
+        fields = [
+            "id",
+            "action",
+            "credits_delta",
+            "balance_after",
+            "input_tokens",
+            "output_tokens",
+            "weighted_tokens",
+            "tokens_estimated",
+            "reference_id",
+            "note",
+            "created_at",
+        ]
+        read_only_fields = fields

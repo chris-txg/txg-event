@@ -306,6 +306,9 @@ class SurveyPublishView(APIView):
                 "is_paid": survey.is_paid,
                 "pricing_option": survey.pricing_option.code if survey.pricing_option else None,
                 "applied_coupon": survey.applied_coupon.code if survey.applied_coupon else None,
+                "ai_credits_allocated": survey.ai_credits_allocated,
+                "ai_credits_used": survey.ai_credits_used,
+                "ai_credits_remaining": survey.ai_credits_remaining,
             },
             status=status.HTTP_200_OK,
         )

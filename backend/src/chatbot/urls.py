@@ -1,6 +1,7 @@
 from django.urls import path
 
 from .views import (
+    SurveyAICreditStatusView,
     SurveyAIInsightView,
     SurveyChatSessionDetailView,
     SurveyChatSessionListView,
@@ -27,5 +28,10 @@ urlpatterns = [
         "api/chatbot/surveys/<uuid:survey_id>/insights/",
         SurveyAIInsightView.as_view(),
         name="survey_chatbot_insights",
+    ),
+    path(
+        "api/chatbot/surveys/<uuid:survey_id>/credits/",
+        SurveyAICreditStatusView.as_view(),
+        name="survey_chatbot_credits",
     ),
 ]
