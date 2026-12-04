@@ -26,6 +26,49 @@ from core.utils.images import validate_image_file
 User = get_user_model()
 
 
+def _validate_unique_email(value: str) -> str:
+    cleaned = value.lower().strip()
+    if User.objects.filter(email__iexact=cleaned).exists():
+        raise serializers.ValidationError("An account with this email address already exists.")
+    return cleaned
+
+
+def _validate_alpha_name(value: str, label: str, *, required: bool = False) -> str:
+    cleaned = (value or "").strip()
+    if required and not cleaned:
+        raise serializers.ValidationError(f"{label} is required.")
+    if cleaned and not cleaned.isalpha():
+        raise serializers.ValidationError(f"{label} must contain only alphabets.")
+    return cleaned
+
+
+def _validate_b2b_customer_requirements(customer_data: Optional[dict[str, Any]]) -> None:
+    if not customer_data:
+        return
+    cust_type = customer_data.get("customer_type", CustomerType.B2C)
+    if cust_type == CustomerType.B2B:
+        if not customer_data.get("gst_number"):
+            raise serializers.ValidationError(
+                {"customer_profile": {"gst_number": "GST Number is required for B2B corporate customers."}}
+            )
+        if not customer_data.get("company_name"):
+            raise serializers.ValidationError(
+                {"customer_profile": {"company_name": "Company Name is required for B2B corporate customers."}}
+            )
+        validate_gst_number(customer_data["gst_number"])
+
+
+def _validate_vendor_requirements(vendor_data: Optional[dict[str, Any]]) -> None:
+    if not vendor_data:
+        raise serializers.ValidationError(
+            {"vendor_profile": "Vendor profile details (business_name, city, category) are required for vendors."}
+        )
+    if not vendor_data.get("business_name"):
+        raise serializers.ValidationError(
+            {"vendor_profile": {"business_name": "Business name is required for vendors."}}
+        )
+
+
 class CustomerProfileSerializer(serializers.ModelSerializer):
     class Meta:
         model = CustomerProfile
@@ -221,22 +264,13 @@ class RegisterSerializer(serializers.ModelSerializer):
         return value
 
     def validate_email(self, value: str) -> str:
-        value = value.lower().strip()
-        if User.objects.filter(email__iexact=value).exists():
-            raise serializers.ValidationError("An account with this email address already exists.")
-        return value
-
-    def _validate_alpha_name(self, value: str, label: str) -> str:
-        cleaned = (value or "").strip()
-        if cleaned and not cleaned.isalpha():
-            raise serializers.ValidationError(f"{label} must contain only alphabets.")
-        return cleaned
+        return _validate_unique_email(value)
 
     def validate_first_name(self, value: str) -> str:
-        return self._validate_alpha_name(value, "First name")
+        return _validate_alpha_name(value, "First name")
 
     def validate_last_name(self, value: str) -> str:
-        return self._validate_alpha_name(value, "Last name")
+        return _validate_alpha_name(value, "Last name")
 
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
         if attrs["password"] != attrs["password_confirm"]:
@@ -250,34 +284,103 @@ class RegisterSerializer(serializers.ModelSerializer):
         customer_data = attrs.get("customer_profile")
         vendor_data = attrs.get("vendor_profile")
 
+        if user_type == UserType.ADMIN:
+            raise serializers.ValidationError({"user_type": "Cannot self-register as an Admin account."})
+
         if user_type == UserType.CUSTOMER:
-            if customer_data:
-                cust_type = customer_data.get("customer_type", CustomerType.B2C)
-                if cust_type == CustomerType.B2B:
-                    if not customer_data.get("gst_number"):
-                        raise serializers.ValidationError(
-                            {"customer_profile": {"gst_number": "GST Number is required for B2B corporate customers."}}
-                        )
-                    if not customer_data.get("company_name"):
-                        raise serializers.ValidationError(
-                            {"customer_profile": {"company_name": "Company Name is required for B2B corporate customers."}}
-                        )
-                    validate_gst_number(customer_data["gst_number"])
+            _validate_b2b_customer_requirements(customer_data)
         elif user_type == UserType.VENDOR:
-            if not vendor_data:
-                raise serializers.ValidationError(
-                    {"vendor_profile": "Vendor profile details (business_name, city, category) are required for vendors."}
-                )
-            if not vendor_data.get("business_name"):
-                raise serializers.ValidationError(
-                    {"vendor_profile": {"business_name": "Business name is required for vendors."}}
-                )
+            _validate_vendor_requirements(vendor_data)
+        elif user_type == UserType.PARTICIPANT:
+            attrs.pop("customer_profile", None)
+            attrs.pop("vendor_profile", None)
+            attrs["role"] = RoleChoices.ATTENDEE
 
         return attrs
 
     def create(self, validated_data: dict[str, Any]) -> Any:
         request = self.context.get("request")
         return AuthService.register_user(validated_data, request=request)
+
+
+class ParticipantRegisterSerializer(serializers.ModelSerializer):
+    """
+    Lightweight registration serializer for survey participants / basic users
+    who do not onboard as Event Organizers or Vendors initially.
+    """
+
+    first_name = serializers.CharField(required=True, allow_blank=False, max_length=150)
+    last_name = serializers.CharField(required=True, allow_blank=False, max_length=150)
+    phone_number = serializers.CharField(required=False, allow_blank=True, allow_null=True, max_length=20)
+    password = serializers.CharField(write_only=True, required=True, style={"input_type": "password"})
+    password_confirm = serializers.CharField(write_only=True, required=True, style={"input_type": "password"})
+
+    class Meta:
+        model = User
+        fields = [
+            "id",
+            "username",
+            "email",
+            "first_name",
+            "last_name",
+            "phone_number",
+            "password",
+            "password_confirm",
+        ]
+
+    def validate_email(self, value: str) -> str:
+        return _validate_unique_email(value)
+
+    def validate_first_name(self, value: str) -> str:
+        return _validate_alpha_name(value, "First name", required=True)
+
+    def validate_last_name(self, value: str) -> str:
+        return _validate_alpha_name(value, "Last name", required=True)
+
+    def validate_phone_number(self, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        if attrs["password"] != attrs["password_confirm"]:
+            raise serializers.ValidationError({"password_confirm": "Passwords do not match."})
+
+        user_instance = User(username=attrs.get("username"), email=attrs.get("email"))
+        validate_password(attrs["password"], user=user_instance)
+        attrs["user_type"] = UserType.PARTICIPANT
+        attrs["role"] = RoleChoices.ATTENDEE
+        return attrs
+
+    def create(self, validated_data: dict[str, Any]) -> Any:
+        request = self.context.get("request")
+        return AuthService.register_user(validated_data, request=request)
+
+
+class RoleUpgradeSerializer(serializers.Serializer):
+    """
+    Allows an authenticated PARTICIPANT user to upgrade into an Event Organizer (CUSTOMER)
+    or Service Vendor (VENDOR) when ready.
+    """
+
+    target_user_type = serializers.ChoiceField(
+        choices=[
+            (UserType.CUSTOMER, "Event Organizer (Customer)"),
+            (UserType.VENDOR, "Service Vendor"),
+        ],
+        required=True,
+    )
+    customer_profile = CustomerProfileSerializer(required=False)
+    vendor_profile = VendorProfileSerializer(required=False)
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        target_type = attrs["target_user_type"]
+        if target_type == UserType.CUSTOMER:
+            _validate_b2b_customer_requirements(attrs.get("customer_profile"))
+        elif target_type == UserType.VENDOR:
+            _validate_vendor_requirements(attrs.get("vendor_profile"))
+        return attrs
 
 
 class LoginSerializer(serializers.Serializer):

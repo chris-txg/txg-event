@@ -21,16 +21,19 @@ from accounts.models import (
     VendorInquiryReply,
     VendorProfile,
 )
+from accounts.permissions import IsNotParticipant
 from accounts.serializers import (
     AuditLogSerializer,
     ChangePasswordSerializer,
     CustomerProfileSerializer,
     LoginSerializer,
     LogoutSerializer,
+    ParticipantRegisterSerializer,
     PasswordResetConfirmSerializer,
     PasswordResetRequestSerializer,
     RegisterSerializer,
     ResendVerificationEmailSerializer,
+    RoleUpgradeSerializer,
     UserProfileSerializer,
     UserSummarySerializer,
     VendorDirectorySerializer,
@@ -44,6 +47,17 @@ from accounts.serializers import (
 )
 from accounts.services import AuthService, record_audit_log
 from accounts.tasks import send_vendor_inquiry_notification
+
+
+def _issue_auth_tokens(user: Any) -> dict[str, str]:
+    refresh = RefreshToken.for_user(user)
+    refresh["user_type"] = user.user_type
+    refresh["role"] = user.role
+    refresh["username"] = user.username
+    return {
+        "access": str(refresh.access_token),
+        "refresh": str(refresh),
+    }
 
 
 class RegisterView(APIView):
@@ -67,18 +81,45 @@ class RegisterView(APIView):
         user = serializer.save()
 
         # Automatically issue tokens upon successful registration
-        refresh = RefreshToken.for_user(user)
-        refresh["role"] = user.role
-        refresh["username"] = user.username
-
         return Response(
             {
                 "message": "User registered successfully.",
                 "user": UserSummarySerializer(user, context={"request": request}).data,
-                "tokens": {
-                    "access": str(refresh.access_token),
-                    "refresh": str(refresh),
-                },
+                "tokens": _issue_auth_tokens(user),
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class ParticipantRegisterView(APIView):
+    """
+    Lightweight registration endpoint for survey participants / basic users
+    who do not onboard as Event Organizers or Vendors initially.
+    """
+
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        tags=["Authentication"],
+        summary="Register a basic participant account (for authenticated survey participation)",
+        request=ParticipantRegisterSerializer,
+        responses={
+            status.HTTP_201_CREATED: OpenApiResponse(
+                description="Basic participant account created successfully. Returns user data and JWT tokens."
+            ),
+            status.HTTP_400_BAD_REQUEST: OpenApiResponse(description="Validation error."),
+        },
+    )
+    def post(self, request: Request, *args: Any, **kwargs: Any) -> Response:
+        serializer = ParticipantRegisterSerializer(data=request.data, context={"request": request})
+        serializer.is_valid(raise_exception=True)
+        user = serializer.save()
+
+        return Response(
+            {
+                "message": "Participant account registered successfully.",
+                "user": UserSummarySerializer(user, context={"request": request}).data,
+                "tokens": _issue_auth_tokens(user),
             },
             status=status.HTTP_201_CREATED,
         )
@@ -174,7 +215,7 @@ class CurrentUserProfileView(generics.RetrieveUpdateAPIView):
 
 
 class CustomerProfileDetailView(generics.RetrieveUpdateAPIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, IsNotParticipant]
     serializer_class = CustomerProfileSerializer
 
     @extend_schema(
@@ -187,7 +228,7 @@ class CustomerProfileDetailView(generics.RetrieveUpdateAPIView):
 
 
 class VendorProfileDetailView(generics.RetrieveUpdateAPIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, IsNotParticipant]
     serializer_class = VendorProfileSerializer
 
     @extend_schema(
@@ -197,6 +238,47 @@ class VendorProfileDetailView(generics.RetrieveUpdateAPIView):
     def get_object(self) -> Any:
         profile, _ = VendorProfile.objects.get_or_create(user=self.request.user)
         return profile
+
+
+class RoleUpgradeView(APIView):
+    """
+    Allows an authenticated basic PARTICIPANT user to upgrade their account later
+    into either an Event Organizer (CUSTOMER) or a Service Vendor (VENDOR).
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        tags=["Accounts"],
+        summary="Upgrade a basic participant account to Event Organizer or Vendor",
+        request=RoleUpgradeSerializer,
+        responses={
+            status.HTTP_200_OK: OpenApiResponse(description="Account role upgraded successfully. Returns updated profile and fresh JWT tokens."),
+            status.HTTP_400_BAD_REQUEST: OpenApiResponse(description="Invalid upgrade payload or account already upgraded."),
+        },
+    )
+    def post(self, request: Request, *args: Any, **kwargs: Any) -> Response:
+        serializer = RoleUpgradeSerializer(data=request.data, context={"request": request})
+        serializer.is_valid(raise_exception=True)
+
+        try:
+            user = AuthService.upgrade_user_role(
+                user=request.user,
+                validated_data=serializer.validated_data,
+                request=request,
+            )
+        except DjangoValidationError as exc:
+            detail = exc.message_dict if hasattr(exc, "message_dict") else list(exc.messages)
+            return Response(detail, status=status.HTTP_400_BAD_REQUEST)
+
+        return Response(
+            {
+                "message": f"Account successfully upgraded to {user.get_user_type_display()}.",
+                "user": UserProfileSerializer(user, context={"request": request}).data,
+                "tokens": _issue_auth_tokens(user),
+            },
+            status=status.HTTP_200_OK,
+        )
 
 
 class ChangePasswordView(APIView):
@@ -557,7 +639,7 @@ class VendorInquiryListView(generics.ListAPIView):
     - If logged-in user is an organizer / customer: returns inquiries they have submitted.
     - Query param ?status=NEW / VIEWED / RESPONDED / DECLINED / CLOSED
     """
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, IsNotParticipant]
     serializer_class = VendorInquirySerializer
 
     @extend_schema(

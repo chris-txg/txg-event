@@ -11,7 +11,15 @@ from django.utils.encoding import force_bytes, force_str
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 
 from accounts.middleware import get_current_correlation_id
-from accounts.models import AuditAction, AuditLog, CustomerProfile, UserType, VendorProfile
+from accounts.models import (
+    AuditAction,
+    AuditLog,
+    CustomerProfile,
+    CustomerType,
+    RoleChoices,
+    UserType,
+    VendorProfile,
+)
 from accounts.tokens import email_verification_token
 
 User = get_user_model()
@@ -114,6 +122,10 @@ class AuthService:
                 CustomerProfile.objects.create(user=user, **(customer_data or {}))
             elif user.user_type == UserType.VENDOR:
                 VendorProfile.objects.create(user=user, **(vendor_data or {}))
+            elif user.user_type == UserType.PARTICIPANT:
+                if user.role != RoleChoices.ATTENDEE:
+                    user.role = RoleChoices.ATTENDEE
+                    user.save(update_fields=["role"])
 
             record_audit_log(
                 action=AuditAction.REGISTER,
@@ -326,3 +338,53 @@ class AuthService:
             )
 
         return user
+
+    @staticmethod
+    def upgrade_user_role(
+        user: Any,
+        validated_data: dict[str, Any],
+        request: Optional[HttpRequest] = None,
+    ) -> Any:
+        """
+        Upgrades a basic PARTICIPANT user into an Organizer (CUSTOMER) or VENDOR account.
+        """
+        target_type = validated_data["target_user_type"]
+        customer_data = validated_data.get("customer_profile")
+        vendor_data = validated_data.get("vendor_profile")
+
+        with transaction.atomic():
+            locked_user = User.objects.select_for_update().get(pk=user.pk)
+            if locked_user.user_type != UserType.PARTICIPANT:
+                raise ValidationError(
+                    {"target_user_type": "Only basic participant accounts can be upgraded via this endpoint."}
+                )
+
+            if target_type == UserType.CUSTOMER:
+                cust_payload = dict(customer_data or {})
+                CustomerProfile.objects.update_or_create(user=locked_user, defaults=cust_payload)
+                cust_type = cust_payload.get("customer_type", CustomerType.B2C)
+                locked_user.user_type = UserType.CUSTOMER
+                locked_user.role = RoleChoices.COOPERATE if cust_type == CustomerType.B2B else RoleChoices.ORGANIZER
+                locked_user.save(update_fields=["user_type", "role", "updated_at"])
+            elif target_type == UserType.VENDOR:
+                vend_payload = dict(vendor_data or {})
+                VendorProfile.objects.update_or_create(user=locked_user, defaults=vend_payload)
+                locked_user.user_type = UserType.VENDOR
+                locked_user.role = RoleChoices.ATTENDEE
+                locked_user.save(update_fields=["user_type", "role", "updated_at"])
+            else:
+                raise ValidationError({"target_user_type": "Invalid upgrade target role."})
+
+            record_audit_log(
+                action=AuditAction.PROFILE_UPDATE,
+                actor=locked_user,
+                request=request,
+                details={
+                    "event": "role_upgrade",
+                    "from_user_type": UserType.PARTICIPANT,
+                    "to_user_type": locked_user.user_type,
+                    "role": locked_user.role,
+                },
+            )
+
+        return locked_user

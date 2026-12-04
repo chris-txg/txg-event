@@ -668,3 +668,197 @@ class VendorMarketplaceAndInquiryTests(APITestCase):
         self.assertEqual(res_ok.status_code, status.HTTP_201_CREATED)
 
 
+class ParticipantAuthAndUpgradeTests(APITestCase):
+    def setUp(self) -> None:
+        self.participant_register_url = reverse("auth_register_participant")
+        self.register_url = reverse("auth_register")
+        self.login_url = reverse("auth_login")
+        self.upgrade_role_url = reverse("auth_upgrade_role")
+        self.projects_url = reverse("project_list_create")
+        self.surveys_url = reverse("survey_list_create")
+        self.my_submissions_url = reverse("survey_my_submissions")
+        self.vendor_directory_url = reverse("vendor_directory")
+
+    def _register_participant(self, username: str = "survey_user", email: str = "participant@example.com") -> dict:
+        payload = {
+            "username": username,
+            "email": email,
+            "first_name": "Priya",
+            "last_name": "Nair",
+            "phone_number": "+919876543210",
+            "password": "StrongPassword123!",
+            "password_confirm": "StrongPassword123!",
+        }
+        res = self.client.post(self.participant_register_url, payload, format="json")
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        return res.data
+
+    def test_participant_registration_minimal_fields_and_no_profiles(self) -> None:
+        data = self._register_participant()
+        self.assertIn("tokens", data)
+        self.assertEqual(data["user"]["user_type"], UserType.PARTICIPANT)
+        self.assertEqual(data["user"]["role"], RoleChoices.ATTENDEE)
+
+        user = User.objects.get(email="participant@example.com")
+        self.assertFalse(CustomerProfile.objects.filter(user=user).exists())
+        self.assertFalse(VendorProfile.objects.filter(user=user).exists())
+
+        # Generic /api/auth/register/ also accepts user_type=PARTICIPANT and blocks ADMIN
+        reg_generic = self.client.post(
+            self.register_url,
+            {
+                "username": "survey_user2",
+                "email": "participant2@example.com",
+                "first_name": "Arun",
+                "last_name": "Kumar",
+                "password": "StrongPassword123!",
+                "password_confirm": "StrongPassword123!",
+                "user_type": UserType.PARTICIPANT,
+            },
+            format="json",
+        )
+        self.assertEqual(reg_generic.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(reg_generic.data["user"]["user_type"], UserType.PARTICIPANT)
+
+        admin_reg = self.client.post(
+            self.register_url,
+            {
+                "username": "badadmin",
+                "email": "badadmin@example.com",
+                "password": "StrongPassword123!",
+                "password_confirm": "StrongPassword123!",
+                "user_type": UserType.ADMIN,
+            },
+            format="json",
+        )
+        self.assertEqual(admin_reg.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_participant_can_submit_auth_required_survey_and_view_public_apis_only(self) -> None:
+        from survey.models import Question, Survey, SurveyResponse
+
+        organizer = User.objects.create_user(
+            username="org_owner",
+            email="org_owner@example.com",
+            password="StrongPassword123!",
+            user_type=UserType.CUSTOMER,
+        )
+        survey = Survey.objects.create(
+            created_by=organizer,
+            title="Authenticated Feedback Survey",
+            status=Survey.Status.PUBLISHED,
+            visibility=Survey.Visibility.PRIVATE,
+            allow_anonymous=False,
+        )
+        q1 = Question.objects.create(survey=survey, text="How was the event?", question_type=Question.QuestionType.TEXT, order=1)
+
+        data = self._register_participant()
+        access_token = data["tokens"]["access"]
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {access_token}")
+
+        # 1. Public & participation APIs succeed
+        pub_get = self.client.get(reverse("public_survey_detail", kwargs={"id": survey.id}))
+        self.assertEqual(pub_get.status_code, status.HTTP_200_OK)
+
+        submit_res = self.client.post(
+            reverse("public_survey_submit", kwargs={"id": survey.id}),
+            {"answers": [{"question_id": str(q1.id), "value": "Well organized event!"}]},
+            format="json",
+        )
+        self.assertEqual(submit_res.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(SurveyResponse.objects.filter(survey=survey, user__email="participant@example.com").exists())
+
+        self.assertEqual(self.client.get(self.my_submissions_url).status_code, status.HTTP_200_OK)
+        self.assertEqual(self.client.get(self.surveys_url).status_code, status.HTTP_200_OK)
+        self.assertEqual(self.client.get(self.vendor_directory_url).status_code, status.HTTP_200_OK)
+
+        # 2. Organizer & Vendor endpoints blocked with 403 until upgrade
+        self.assertEqual(self.client.get(self.projects_url).status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(
+            self.client.post(self.projects_url, {"project_name": "Blocked"}, format="json").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertEqual(
+            self.client.post(self.surveys_url, {"title": "Blocked Survey"}, format="json").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertEqual(self.client.get(f"{self.surveys_url}?mine=true").status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(self.client.get(reverse("auth_customer_profile")).status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(self.client.get(reverse("auth_vendor_profile")).status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(self.client.get(reverse("vendor_inquiries_list")).status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_participant_upgrade_to_organizer_unlocks_projects_and_surveys(self) -> None:
+        data = self._register_participant(username="upgrade_org", email="upgrade_org@example.com")
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {data['tokens']['access']}")
+
+        upgrade_res = self.client.post(
+            self.upgrade_role_url,
+            {
+                "target_user_type": UserType.CUSTOMER,
+                "customer_profile": {
+                    "customer_type": CustomerType.B2B,
+                    "company_name": "Summit Planners Pvt Ltd",
+                    "gst_number": "29ABCDE1234F1Z5",
+                    "city": "Bengaluru",
+                },
+            },
+            format="json",
+        )
+        self.assertEqual(upgrade_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(upgrade_res.data["user"]["user_type"], UserType.CUSTOMER)
+        self.assertEqual(upgrade_res.data["user"]["role"], RoleChoices.COOPERATE)
+        self.assertIn("tokens", upgrade_res.data)
+
+        # Re-authenticate with fresh tokens and verify organizer endpoints now work
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {upgrade_res.data['tokens']['access']}")
+        proj_res = self.client.post(
+            self.projects_url,
+            {"project_name": "My First Conference", "status": "draft"},
+            format="json",
+        )
+        self.assertEqual(proj_res.status_code, status.HTTP_201_CREATED)
+
+        survey_res = self.client.post(
+            self.surveys_url,
+            {"project": proj_res.data["id"], "title": "Post-Upgrade Event Survey"},
+            format="json",
+        )
+        self.assertEqual(survey_res.status_code, status.HTTP_201_CREATED)
+
+        # Cannot upgrade twice via upgrade endpoint
+        second_res = self.client.post(
+            self.upgrade_role_url,
+            {"target_user_type": UserType.VENDOR, "vendor_profile": {"business_name": "Test", "city": "Pune"}},
+            format="json",
+        )
+        self.assertEqual(second_res.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_participant_upgrade_to_vendor_creates_vendor_profile(self) -> None:
+        data = self._register_participant(username="upgrade_vendor", email="upgrade_vendor@example.com")
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {data['tokens']['access']}")
+
+        # Missing vendor_profile rejected
+        bad_res = self.client.post(self.upgrade_role_url, {"target_user_type": UserType.VENDOR}, format="json")
+        self.assertEqual(bad_res.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Valid vendor upgrade succeeds
+        good_res = self.client.post(
+            self.upgrade_role_url,
+            {
+                "target_user_type": UserType.VENDOR,
+                "vendor_profile": {
+                    "business_name": "Starlight Catering",
+                    "business_category": VendorCategory.CATERING,
+                    "city": "Hyderabad",
+                },
+            },
+            format="json",
+        )
+        self.assertEqual(good_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(good_res.data["user"]["user_type"], UserType.VENDOR)
+        self.assertTrue(
+            VendorProfile.objects.filter(
+                user__email="upgrade_vendor@example.com", business_name="Starlight Catering"
+            ).exists()
+        )
+
+

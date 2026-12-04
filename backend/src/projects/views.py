@@ -10,6 +10,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.models import VendorInquiry
+from accounts.permissions import IsNotParticipant
 from projects.models import EventProject, EventProjectDocument, EventVendor
 from projects.permissions import IsProjectOwnerOrStaff
 from projects.serializers import (
@@ -31,7 +32,7 @@ class EventProjectListCreateView(generics.ListCreateAPIView):
     List user's event projects or create a new Event Project (Draft or Created).
     """
 
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, IsNotParticipant]
     parser_classes = [MultiPartParser, FormParser, JSONParser]
 
     def get_serializer_class(self) -> Any:

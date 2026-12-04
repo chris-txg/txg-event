@@ -18,6 +18,7 @@ def avatar_upload_path(instance: Any, filename: str) -> str:
 class UserType(models.TextChoices):
     VENDOR = 'VENDOR', 'Vendor'
     CUSTOMER = 'CUSTOMER', 'Customer'
+    PARTICIPANT = 'PARTICIPANT', 'Participant'
     ADMIN = 'ADMIN', 'Admin'
 
 

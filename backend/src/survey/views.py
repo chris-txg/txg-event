@@ -10,6 +10,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from accounts.permissions import IsNotParticipant
 from accounts.services import get_client_ip
 from survey.models import (
     Answer,
@@ -53,10 +54,10 @@ class SurveyListCreateView(generics.ListCreateAPIView):
 
     def get_permissions(self) -> list[Any]:
         if self.request.method == "POST":
-            return [permissions.IsAuthenticated()]
+            return [permissions.IsAuthenticated(), IsNotParticipant()]
         mine = self.request.query_params.get("mine", "").lower() in ("true", "1")
         if mine:
-            return [permissions.IsAuthenticated()]
+            return [permissions.IsAuthenticated(), IsNotParticipant()]
         return [permissions.AllowAny()]
 
     def get_serializer_class(self) -> Any:
