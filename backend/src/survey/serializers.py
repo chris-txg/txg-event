@@ -248,8 +248,9 @@ class SurveyDetailSerializer(serializers.ModelSerializer):
 class SurveyCreateUpdateSerializer(serializers.ModelSerializer):
     project = serializers.PrimaryKeyRelatedField(
         queryset=EventProject.objects.all(),
-        required=True,
-        help_text="UUID of the Event Project this survey belongs to.",
+        required=False,
+        allow_null=True,
+        help_text="Optional UUID of the Event Project this survey belongs to.",
     )
 
     class Meta:
@@ -268,12 +269,14 @@ class SurveyCreateUpdateSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ["id"]
 
-    def validate_project(self, value: EventProject) -> EventProject:
+    def validate_project(self, value: EventProject | None) -> EventProject | None:
+        if value is None:
+            return None
         request = self.context.get("request")
         if request and request.user and request.user.is_authenticated:
             is_admin = request.user.is_staff or getattr(request.user, "role", None) in ["ADMIN", "SUPERADMIN"]
             if not is_admin and value.owner_id != request.user.id:
-                raise serializers.ValidationError("You can only create surveys for your own Event Projects.")
+                raise serializers.ValidationError("You can only link surveys to your own Event Projects.")
         return value
 
     def validate_status(self, value: str) -> str:

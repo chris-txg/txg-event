@@ -128,7 +128,7 @@ export interface CreateChoicePayload {
  */
 export interface SurveyListItem {
   id: string;
-  project: string;
+  project: string | null;
   project_name: string | null;
   title: string;
   description: string;
@@ -164,10 +164,9 @@ export interface SurveyDetail extends SurveyListItem {
  */
 export interface CreateSurveyPayload {
   /**
-   * Mandatory UUID of the EventProject this survey belongs to.
-   * User must be the owner of this project.
+   * Optional UUID of the EventProject this survey belongs to (null for standalone).
    */
-  project: string;
+  project?: string | null;
   title: string;
   description?: string;
   visibility?: SurveyVisibility;
@@ -183,7 +182,7 @@ export interface CreateSurveyPayload {
  * Processed by SurveyCreateUpdateSerializer (serializers.py:144-181)
  */
 export interface UpdateSurveyPayload {
-  project?: string;
+  project?: string | null;
   title?: string;
   description?: string;
   status?: SurveyStatus;

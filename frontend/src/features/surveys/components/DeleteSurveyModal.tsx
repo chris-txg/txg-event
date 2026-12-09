@@ -12,7 +12,7 @@ export interface DeleteSurveyModalProps {
   survey: {
     id: string;
     title: string;
-    project?: string;
+    project?: string | null;
   } | null;
   onSuccess?: () => void;
 }
@@ -34,7 +34,7 @@ export function DeleteSurveyModal({
     try {
       await deleteMutation.mutateAsync({
         surveyId: survey.id,
-        projectId: survey.project,
+        projectId: survey.project ?? undefined,
       });
 
       onClose();

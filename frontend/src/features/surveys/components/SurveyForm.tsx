@@ -72,7 +72,7 @@ export interface SurveyFormProps {
   lockedProjectId?: string;
   lockedProjectName?: string;
   onSubmit: (payload: {
-    project: string;
+    project?: string | null;
     title: string;
     description?: string;
     visibility: SurveyVisibility;
@@ -97,7 +97,7 @@ export function SurveyForm({
   const [generalError, setGeneralError] = useState<string | null>(null);
 
   // Fetch organiser projects if not pre-locked
-  const shouldFetchProjects = mode === 'create' && !lockedProjectId;
+  const shouldFetchProjects = !lockedProjectId;
   const { data: projects, isLoading: isLoadingProjects } = useQuery({
     queryKey: ['projects', 'selector'],
     queryFn: async () => {
@@ -160,22 +160,12 @@ export function SurveyForm({
     }
   }, [mode, effectiveProjectId, reset]);
 
-  // Keep project field updated when effectiveProjectId changes or projects load
+  // Keep project field updated when effectiveProjectId changes
   useEffect(() => {
     if (effectiveProjectId) {
       setValue('project', effectiveProjectId, { shouldValidate: true });
     }
   }, [effectiveProjectId, setValue]);
-
-  // If projects finish loading in create mode and no project is selected yet, pre-select the first one
-  useEffect(() => {
-    if (mode === 'create' && !lockedProjectId && projects && projects.length > 0) {
-      const currentVal = watch('project');
-      if (!currentVal) {
-        setValue('project', projects[0].id, { shouldValidate: true });
-      }
-    }
-  }, [mode, lockedProjectId, projects, setValue, watch]);
 
   const watchedAllowAnonymous = watch('allow_anonymous');
   const watchedVisibility = watch('visibility');
@@ -185,7 +175,7 @@ export function SurveyForm({
     try {
       const validated = data as SurveyFormOutput;
       const formattedPayload = {
-        project: validated.project,
+        project: validated.project ? validated.project : null,
         title: validated.title.trim(),
         description: validated.description?.trim() || undefined,
         visibility: validated.visibility,
@@ -231,12 +221,12 @@ export function SurveyForm({
           <div>
             <h3 className="text-base font-bold text-[#30232A]">Event Project Association</h3>
             <p className="text-xs text-[#75666D]">
-              Every survey is scoped to an Event Project owned by your account.
+              Optionally link this survey to an Event Project, or keep it standalone and link it later.
             </p>
           </div>
         </div>
 
-        {mode === 'edit' || lockedProjectId ? (
+        {lockedProjectId ? (
           <div className="space-y-1.5">
             <label className="block text-xs font-semibold uppercase tracking-wider text-[#421827]/80">
               Assigned Project
@@ -264,7 +254,7 @@ export function SurveyForm({
               htmlFor="survey-project-select"
               className="block text-xs font-semibold uppercase tracking-wider text-[#421827]/80"
             >
-              Select Event Project <span className="text-rose-500 font-bold ml-1">*</span>
+              Link Event Project <span className="text-stone-400 font-normal normal-case">(Optional)</span>
             </label>
 
             {isLoadingProjects ? (
@@ -272,16 +262,16 @@ export function SurveyForm({
                 <Spinner size="sm" />
                 <span>Loading your event projects...</span>
               </div>
-            ) : projects && projects.length > 0 ? (
-              <div>
+            ) : (
+              <div className="space-y-2">
                 <select
                   id="survey-project-select"
                   aria-invalid={Boolean(errors.project)}
                   {...register('project')}
                   className={getFieldClass(Boolean(errors.project), 'cursor-pointer')}
                 >
-                  <option value="">-- Choose an Event Project --</option>
-                  {projects.map((proj) => (
+                  <option value="">-- Standalone (No Linked Project) --</option>
+                  {projects?.map((proj) => (
                     <option key={proj.id} value={proj.id}>
                       {proj.project_name} ({proj.event_category || 'General'})
                     </option>
@@ -292,17 +282,15 @@ export function SurveyForm({
                     {errors.project.message}
                   </p>
                 )}
-              </div>
-            ) : (
-              <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 space-y-2">
-                <p className="font-semibold">No Event Projects found</p>
-                <p>You need to create an Event Project before authoring surveys.</p>
-                <Link
-                  href="/projects/new"
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#762D46] hover:underline"
-                >
-                  <span>Create an Event Project first &rarr;</span>
-                </Link>
+                {(!projects || projects.length === 0) && (
+                  <p className="text-xs text-stone-500">
+                    No Event Projects yet — you can create this survey standalone now or{' '}
+                    <Link href="/projects/new" className="text-[#762D46] font-semibold hover:underline">
+                      create a project
+                    </Link>{' '}
+                    and link it later.
+                  </p>
+                )}
               </div>
             )}
           </div>

@@ -27,7 +27,7 @@ function EditSurveyContent() {
   const updateSurveyMutation = useUpdateSurvey();
 
   const handleUpdateSurvey = async (payload: {
-    project: string;
+    project?: string | null;
     title: string;
     description?: string;
     visibility: 'public' | 'private';
@@ -39,6 +39,7 @@ function EditSurveyContent() {
     await updateSurveyMutation.mutateAsync({
       surveyId,
       payload: {
+        project: payload.project,
         title: payload.title,
         description: payload.description,
         visibility: payload.visibility,

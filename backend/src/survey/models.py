@@ -143,11 +143,11 @@ class Survey(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     project = models.ForeignKey(
         "projects.EventProject",
-        on_delete=models.CASCADE,
+        on_delete=models.SET_NULL,
         related_name="surveys",
         db_index=True,
         null=True,
-        blank=False,
+        blank=True,
     )
     title = models.CharField(max_length=255)
     description = models.TextField(blank=True)

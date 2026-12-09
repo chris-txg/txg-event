@@ -1,9 +1,12 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, Suspense } from 'react';
 import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   ClipboardList,
+  BarChart3,
+  FileText,
   Plus,
   Filter,
   Eye,
@@ -25,11 +28,13 @@ import {
 } from '@/features/surveys/types/survey.types';
 import { projectClientService } from '@/features/projects/services/projectClientService';
 import { DeleteSurveyModal } from '@/features/surveys/components/DeleteSurveyModal';
+import { SurveysAnalyticsTab } from '@/features/surveys/components/SurveysAnalyticsTab';
+import { SurveysReportsTab } from '@/features/surveys/components/SurveysReportsTab';
 import { Pagination } from '@/components/ui/Pagination';
 import { Spinner } from '@/components/ui/Spinner';
 import { Alert } from '@/components/ui/Alert';
 
-export default function GlobalSurveysPage() {
+function SurveysListTab() {
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [visibilityFilter, setVisibilityFilter] = useState<string>('all');
   const [projectFilter, setProjectFilter] = useState<string>('all');
@@ -430,7 +435,8 @@ export default function GlobalSurveysPage() {
 
                 <div className="flex items-center justify-between text-xs text-stone-400 pt-1 border-t border-stone-100/80">
                   <span className="truncate max-w-[200px]">
-                    {survey.project_name || `Project #${survey.project.slice(0, 8)}`}
+                    {survey.project_name ||
+                      (survey.project ? `Project #${survey.project.slice(0, 8)}` : 'Standalone')}
                   </span>
                   <span>{formatDateRange(survey.start_date, survey.end_date)}</span>
                 </div>
@@ -468,7 +474,7 @@ export default function GlobalSurveysPage() {
                       )}
                     </td>
                     <td className="py-4 px-4 whitespace-nowrap">
-                      {survey.project_name ? (
+                      {survey.project_name && survey.project ? (
                         <Link
                           href={`/projects/${survey.project}`}
                           className="inline-flex items-center gap-1.5 text-xs font-medium text-[#762D46] hover:underline"
@@ -476,8 +482,12 @@ export default function GlobalSurveysPage() {
                           <FolderKanban className="w-3.5 h-3.5 text-[#A84A63]" />
                           <span>{survey.project_name}</span>
                         </Link>
+                      ) : survey.project ? (
+                        <span className="text-xs text-stone-400">
+                          Project #{survey.project.slice(0, 8)}
+                        </span>
                       ) : (
-                        <span className="text-xs text-stone-400">Project #{survey.project.slice(0, 8)}</span>
+                        <span className="text-xs text-stone-400 italic">Standalone</span>
                       )}
                     </td>
                     <td className="py-4 px-4 whitespace-nowrap">
@@ -545,5 +555,72 @@ export default function GlobalSurveysPage() {
         survey={surveyToDelete}
       />
     </div>
+  );
+}
+
+type ResearchTab = 'surveys' | 'analytics' | 'reports';
+
+function GlobalSurveysWorkspaceContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get('tab');
+  const activeTab: ResearchTab =
+    tabParam === 'analytics' || tabParam === 'reports' ? tabParam : 'surveys';
+
+  const tabs: { id: ResearchTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+    { id: 'surveys', label: 'Surveys', icon: ClipboardList },
+    { id: 'analytics', label: 'Analytics', icon: BarChart3 },
+    { id: 'reports', label: 'Reports', icon: FileText },
+  ];
+
+  const handleTabChange = (tabId: ResearchTab) => {
+    const target = tabId === 'surveys' ? '/surveys' : `/surveys?tab=${tabId}`;
+    router.push(target);
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Top 3-Tab Bar: Surveys | Analytics | Reports */}
+      <div className="no-print border-b border-[#E9DDE1] flex overflow-x-auto scrollbar-none gap-2">
+        {tabs.map((tab) => {
+          const Icon = tab.icon;
+          const isActive = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => handleTabChange(tab.id)}
+              className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold whitespace-nowrap border-b-2 transition-all cursor-pointer ${
+                isActive
+                  ? 'border-[#762D46] text-[#762D46] bg-[#F4E5EA]/40'
+                  : 'border-transparent text-stone-600 hover:text-[#762D46] hover:border-stone-300'
+              }`}
+            >
+              <Icon className="w-4 h-4" />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {activeTab === 'surveys' && <SurveysListTab />}
+      {activeTab === 'analytics' && <SurveysAnalyticsTab />}
+      {activeTab === 'reports' && <SurveysReportsTab />}
+    </div>
+  );
+}
+
+export default function GlobalSurveysPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="py-24 flex flex-col items-center justify-center space-y-3">
+          <Spinner size="lg" />
+          <p className="text-xs font-medium text-stone-500">Loading Research &amp; Surveys...</p>
+        </div>
+      }
+    >
+      <GlobalSurveysWorkspaceContent />
+    </Suspense>
   );
 }

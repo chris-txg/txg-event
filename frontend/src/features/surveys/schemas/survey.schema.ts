@@ -24,10 +24,11 @@ const optionalIsoDateTime = z
 export const createSurveySchema = z
   .object({
     /**
-     * Mandatory EventProject association.
-     * Enforced by PrimaryKeyRelatedField(queryset=EventProject.objects.all(), required=True)
+     * Optional EventProject association (UUID, empty string, or null for standalone surveys).
      */
-    project: z.string().uuid('Please select a valid Event Project'),
+    project: z
+      .union([z.string().uuid('Please select a valid Event Project'), z.literal(''), z.null()])
+      .optional(),
     title: z
       .string()
       .trim()
@@ -79,7 +80,9 @@ export type CreateSurveyFormValues = z.infer<typeof createSurveySchema>;
 
 export const updateSurveySchema = z
   .object({
-    project: z.string().uuid('Please select a valid Event Project').optional(),
+    project: z
+      .union([z.string().uuid('Please select a valid Event Project'), z.literal(''), z.null()])
+      .optional(),
     title: z
       .string()
       .trim()

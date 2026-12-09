@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState, Suspense } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   ClipboardList,
   Edit3,
@@ -13,8 +14,11 @@ import {
   UserCheck,
   ShieldCheck,
   ArrowLeft,
+  FolderKanban,
 } from 'lucide-react';
 import { useSurvey } from '@/features/surveys/hooks/useSurveys';
+import { surveyClientService } from '@/features/surveys/services/surveyClientService';
+import { projectClientService } from '@/features/projects/services/projectClientService';
 import {
   SurveyStatus,
   SurveyVisibility,
@@ -27,13 +31,18 @@ import { SurveyPublishSection } from '@/features/surveys/components/SurveyPublis
 import { SurveyShareSection } from '@/features/surveys/components/SurveyShareSection';
 import { Spinner } from '@/components/ui/Spinner';
 import { Alert } from '@/components/ui/Alert';
+import { Button } from '@/components/ui/Button';
+import { useToast } from '@/components/ui/Toast';
 
 function SurveyDetailContent() {
   const params = useParams();
   const surveyId = params?.surveyId as string;
   const router = useRouter();
+  const queryClient = useQueryClient();
+  const toast = useToast();
 
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const [selectedProjectId, setSelectedProjectId] = useState<string>('');
 
   const {
     data: survey,
@@ -42,6 +51,49 @@ function SurveyDetailContent() {
     error,
     refetch,
   } = useSurvey(surveyId);
+
+  const { data: myProjects = [] } = useQuery({
+    queryKey: ['projects', 'selector'],
+    queryFn: async () => {
+      const res = await projectClientService.getProjects({ page_size: 100 });
+      if (!res.ok || !res.data) return [];
+      return res.data.results ?? [];
+    },
+    staleTime: 5 * 60 * 1000,
+  });
+
+  useEffect(() => {
+    if (survey) {
+      setSelectedProjectId(survey.project || '');
+    }
+  }, [survey]);
+
+  const linkProjectMutation = useMutation({
+    mutationFn: async (nextProjectId: string) => {
+      const res = await surveyClientService.updateSurvey(surveyId, {
+        project: nextProjectId || null,
+      });
+      if (!res.ok) {
+        const msg =
+          typeof res.error === 'object' && res.error && 'detail' in res.error
+            ? String((res.error as { detail: unknown }).detail)
+            : 'Failed to update project link';
+        throw new Error(msg);
+      }
+      return res.data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['survey', surveyId] });
+      queryClient.invalidateQueries({ queryKey: ['surveys'] });
+      queryClient.invalidateQueries({ queryKey: ['projects'] });
+      toast.success(
+        selectedProjectId ? 'Survey linked to project.' : 'Survey unlinked (now standalone).'
+      );
+    },
+    onError: (err: Error) => {
+      toast.error(err.message || 'Could not update project link.');
+    },
+  });
 
   const renderStatusBadge = (status: SurveyStatus) => {
     switch (status) {
@@ -185,6 +237,54 @@ function SurveyDetailContent() {
               <span>Delete</span>
             </button>
           </div>
+        </div>
+
+        {/* Project Link Selector */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-[#FBF7F8] border border-[#E9DDE1] text-xs">
+          <div className="flex items-center gap-2 text-[#30232A]">
+            <FolderKanban className="w-4 h-4 text-[#762D46] shrink-0" />
+            <span className="font-semibold">Linked Project:</span>
+            {survey.project && survey.project_name ? (
+              <Link
+                href={`/projects/${survey.project}`}
+                className="font-bold text-[#762D46] hover:underline"
+              >
+                {survey.project_name}
+              </Link>
+            ) : (
+              <span className="text-[#75666D]">Standalone (No linked project)</span>
+            )}
+          </div>
+
+          {survey.status !== 'closed' && (
+            <div className="flex items-center gap-2">
+              <select
+                value={selectedProjectId}
+                onChange={(e) => setSelectedProjectId(e.target.value)}
+                aria-label="Link survey to project"
+                className="px-3 py-1.5 rounded-lg border border-[#E9DDE1] bg-white text-xs text-[#30232A] focus:outline-none focus:border-[#762D46]"
+              >
+                <option value="">-- Standalone (No Linked Project) --</option>
+                {myProjects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.project_name}
+                  </option>
+                ))}
+              </select>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => linkProjectMutation.mutate(selectedProjectId)}
+                disabled={
+                  linkProjectMutation.isPending ||
+                  selectedProjectId === (survey.project || '')
+                }
+              >
+                {linkProjectMutation.isPending ? 'Saving...' : 'Update Link'}
+              </Button>
+            </div>
+          )}
         </div>
 
         {/* Quick Parameters Grid */}

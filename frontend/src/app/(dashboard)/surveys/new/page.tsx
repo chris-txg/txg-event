@@ -33,7 +33,7 @@ function NewSurveyContent() {
   const createSurveyMutation = useCreateSurvey();
 
   const handleCreateSurvey = async (payload: {
-    project: string;
+    project?: string | null;
     title: string;
     description?: string;
     visibility: 'public' | 'private';

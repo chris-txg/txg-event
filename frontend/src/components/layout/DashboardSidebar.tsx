@@ -8,8 +8,6 @@ import {
   Layers,
   ClipboardList,
   FolderKanban,
-  BarChart3,
-  FileText,
   Settings,
   ChevronDown,
   Info,
@@ -32,7 +30,6 @@ export function DashboardSidebar({ isOpen = false, onClose }: DashboardSidebarPr
   const isVendor = mounted && user?.user_type === 'VENDOR';
 
   const [servicesExpanded, setServicesExpanded] = useState(true);
-  const [researchExpanded, setResearchExpanded] = useState(true);
   const [modalFeature, setModalFeature] = useState<string | null>(null);
   const [currentYear, setCurrentYear] = useState<string>('');
 
@@ -197,71 +194,20 @@ export function DashboardSidebar({ isOpen = false, onClose }: DashboardSidebarPr
                 </button>
               </div>
 
-              {/* Sub-group under Services: Research & Surveys */}
+              {/* Sub-item under Services: Research & Surveys (unified Surveys, Analytics & Reports) */}
               {servicesExpanded && (
                 <div className="ml-3 pl-3 border-l border-[#5C2337] mt-1 space-y-1">
-                  <div>
-                    <button
-                      type="button"
-                      onClick={() => setResearchExpanded(!researchExpanded)}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
-                        isResearchActive && !researchExpanded
-                          ? 'bg-[#762D46] text-white shadow-sm'
-                          : 'text-stone-300 hover:bg-[#5C2337]/40 hover:text-white'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2">
-                        <ClipboardList className="w-3.5 h-3.5 text-[#A84A63]" />
-                        <span>Research & Surveys</span>
-                      </div>
-                      <ChevronDown
-                        className={`w-3 h-3 transition-transform duration-200 ${
-                          researchExpanded ? 'rotate-180 text-stone-300' : 'text-stone-400'
-                        }`}
-                      />
-                    </button>
-
-                    {/* Sub-items under Research & Surveys: Surveys and Analytics */}
-                    {researchExpanded && (
-                      <div className="ml-3 pl-2.5 border-l border-[#5C2337]/70 space-y-1 mt-1">
-                        <Link
-                          href="/surveys"
-                          className={`flex items-center gap-2 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors ${
-                            isSurveysActive
-                              ? 'bg-[#762D46] text-white shadow-sm font-semibold'
-                              : 'text-stone-300 hover:bg-[#5C2337]/40 hover:text-white'
-                          }`}
-                        >
-                          <ClipboardList className="w-3.5 h-3.5 text-stone-300" />
-                          <span>Surveys</span>
-                        </Link>
-
-                        <Link
-                          href="/analytics"
-                          className={`flex items-center gap-2 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors ${
-                            isAnalyticsActive
-                              ? 'bg-[#762D46] text-white shadow-sm font-semibold'
-                              : 'text-stone-300 hover:bg-[#5C2337]/40 hover:text-white'
-                          }`}
-                        >
-                          <BarChart3 className="w-3.5 h-3.5 text-stone-300" />
-                          <span>Analytics</span>
-                        </Link>
-
-                        <Link
-                          href="/reports"
-                          className={`flex items-center gap-2 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors ${
-                            isReportsActive
-                              ? 'bg-[#762D46] text-white shadow-sm font-semibold'
-                              : 'text-stone-300 hover:bg-[#5C2337]/40 hover:text-white'
-                          }`}
-                        >
-                          <FileText className="w-3.5 h-3.5 text-stone-300" />
-                          <span>Reports</span>
-                        </Link>
-                      </div>
-                    )}
-                  </div>
+                  <Link
+                    href="/surveys"
+                    className={`flex items-center gap-2 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors ${
+                      isResearchActive
+                        ? 'bg-[#762D46] text-white shadow-sm font-semibold'
+                        : 'text-stone-300 hover:bg-[#5C2337]/40 hover:text-white'
+                    }`}
+                  >
+                    <ClipboardList className="w-3.5 h-3.5 text-[#A84A63]" />
+                    <span>Research &amp; Surveys</span>
+                  </Link>
                 </div>
               )}
             </div>
