@@ -4,7 +4,8 @@ import {
   defaultHttpOnlyCookieOptions,
   defaultPublicCookieOptions,
 } from '@/lib/auth/cookies';
-import { DJANGO_BASE_URL, DJANGO_ENDPOINTS } from '@/config/endpoints';
+import { DJANGO_BASE_URL } from '@/config/endpoints';
+import { refreshAuthTokens } from '@/lib/auth/token-refresh';
 
 const DJANGO_API_URL = DJANGO_BASE_URL;
 
@@ -17,43 +18,6 @@ export interface DjangoResponse<T = unknown> {
   status: number;
   ok: boolean;
   error?: unknown;
-}
-
-// In-flight refresh promise mutex to prevent concurrent refresh race conditions
-let activeRefreshPromise: Promise<{ access: string; refresh: string } | null> | null = null;
-
-async function executeTokenRefresh(refreshToken: string): Promise<{ access: string; refresh: string } | null> {
-  try {
-    const res = await fetch(`${DJANGO_API_URL}${DJANGO_ENDPOINTS.AUTH.TOKEN_REFRESH}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify({ refresh: refreshToken }),
-    });
-
-    if (!res.ok) {
-      return null;
-    }
-
-    const data = await res.json();
-    if (data.access && data.refresh) {
-      return { access: data.access, refresh: data.refresh };
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-async function rotateTokens(refreshToken: string): Promise<{ access: string; refresh: string } | null> {
-  if (!activeRefreshPromise) {
-    activeRefreshPromise = executeTokenRefresh(refreshToken).finally(() => {
-      activeRefreshPromise = null;
-    });
-  }
-  return activeRefreshPromise;
 }
 
 function networkErrorResponse<T>(err: unknown): DjangoResponse<T> {
@@ -111,7 +75,7 @@ export async function djangoFetch<T = unknown>(
 
   // If 401 Unauthorized, attempt token refresh and retry once
   if (response.status === 401 && requiresAuth && refreshToken) {
-    const newTokens = await rotateTokens(refreshToken);
+    const newTokens = await refreshAuthTokens(refreshToken);
 
     if (newTokens && cookieStore) {
       try {

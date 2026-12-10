@@ -30,6 +30,7 @@ urlpatterns = [
     path("admin/dj_urls_panel/", include("dj_urls_panel.urls")),
     path("admin/dj_signals_panel/", include("dj_signals_panel.urls")),
     path('admin/', admin.site.urls),
+    path('api/admin-portal/', include('management_portal.urls')),
     path("__reload__/", include("django_browser_reload.urls")),
     path('', include('accounts.urls')),
     path('', include('projects.urls')),

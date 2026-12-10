@@ -7,7 +7,8 @@ export function proxy(request: NextRequest) {
 
   const hasSession =
     request.cookies.has(COOKIE_NAMES.SESSION_ACTIVE) ||
-    request.cookies.has(COOKIE_NAMES.ACCESS_TOKEN);
+    request.cookies.has(COOKIE_NAMES.ACCESS_TOKEN) ||
+    request.cookies.has(COOKIE_NAMES.REFRESH_TOKEN);
 
   const isProtectedPath =
     pathname.startsWith('/profile') ||
@@ -24,6 +25,10 @@ export function proxy(request: NextRequest) {
     pathname.startsWith('/forgot-password') ||
     pathname.startsWith('/reset-password');
   const isLandingPath = pathname === '/';
+
+  // Keep the shared login available for administrator sign-in even when a
+  // customer/vendor session exists in this browser.
+  if (pathname === APP_ROUTES.LOGIN) return NextResponse.next();
 
   if (isProtectedPath && !hasSession) {
     const loginUrl = request.nextUrl.clone();

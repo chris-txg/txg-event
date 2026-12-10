@@ -2,8 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { setAuthCookies } from '@/lib/auth/cookies';
 import { loginSchema } from '@/features/authentication/schemas/login.schema';
 import { DJANGO_BASE_URL, DJANGO_ENDPOINTS } from '@/config/endpoints';
+import { validateAuthWrite } from '@/lib/auth/server-session';
 
 export async function POST(request: NextRequest) {
+  const invalid = validateAuthWrite(request);
+  if (invalid) return invalid;
   try {
     const body = await request.json();
     const validation = loginSchema.safeParse(body);

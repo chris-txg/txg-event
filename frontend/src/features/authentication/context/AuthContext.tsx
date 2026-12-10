@@ -6,6 +6,7 @@ import { User } from '@/features/authentication/types/auth.types';
 import { bffFetch } from '@/lib/api/bff-client';
 import { BFF_ENDPOINTS, APP_ROUTES } from '@/config/endpoints';
 import { useRouter } from 'next/navigation';
+import { resetSessionQueries } from '@/admin-portal/session-cache';
 
 interface AuthContextValue {
   user: User | null;
@@ -25,8 +26,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const { data: user, isLoading, isError } = useQuery<User | null>({
     queryKey: ['auth', 'me'],
-    queryFn: async () => {
-      const res = await bffFetch<{ user: User }>(BFF_ENDPOINTS.AUTH.ME);
+    queryFn: async ({ signal }) => {
+      const res = await bffFetch<{ user: User }>(BFF_ENDPOINTS.AUTH.ME, { signal });
       if (res.ok && res.data?.user) {
         return res.data.user;
       }
@@ -48,9 +49,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [queryClient]);
 
   const logout = useCallback(async () => {
-    await bffFetch(BFF_ENDPOINTS.AUTH.LOGOUT, { method: 'POST' });
+    await queryClient.cancelQueries();
+    await bffFetch(BFF_ENDPOINTS.AUTH.LOGOUT, { method: 'POST', body: '{}' });
+    await resetSessionQueries(queryClient);
     setUser(null);
-    queryClient.clear();
     router.push(APP_ROUTES.LOGIN);
     router.refresh();
   }, [queryClient, router, setUser]);

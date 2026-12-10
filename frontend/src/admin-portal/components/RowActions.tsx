@@ -1,0 +1,53 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import Link from 'next/link';
+import { ChevronDown, Eye, KeyRound, Pencil, UserRoundCheck, UserRoundX } from 'lucide-react';
+import { resourceEditUrl, resourceUrl } from '../config';
+import type { ResourceKey, ResourceRow } from '../types';
+import s from '../styles/portal.module.css';
+
+export function RowActions({ resource, row, pending, changeStatus }: { resource: ResourceKey; row: ResourceRow; pending: boolean; changeStatus: () => void }) {
+  const id = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const focusLast = useRef(false);
+  const [open, setOpen] = useState(false);
+  const [position, setPosition] = useState({ top: 0, left: 0 });
+  const close = () => menu.current?.hidePopover();
+  function place() {
+    const anchor = trigger.current?.getBoundingClientRect();
+    if (!anchor) return;
+    const width = 200, height = menu.current?.scrollHeight || 180;
+    const below = anchor.bottom + 6;
+    setPosition({ left: Math.max(8, Math.min(anchor.right - width, window.innerWidth - width - 8)), top: Math.max(8, below + height > window.innerHeight ? anchor.top - height - 6 : below) });
+  }
+  useEffect(() => {
+    if (!open) return;
+    const dismiss = (event: Event) => {
+      if (event.type === 'scroll' && event.target instanceof Node && menu.current?.contains(event.target)) return;
+      menu.current?.hidePopover();
+    };
+    window.addEventListener('scroll', dismiss, true);
+    window.addEventListener('resize', dismiss);
+    return () => { window.removeEventListener('scroll', dismiss, true); window.removeEventListener('resize', dismiss); };
+  }, [open]);
+  return <>
+    <button ref={trigger} type="button" className={s.actionsTrigger} aria-label={`Actions for ${row.name}`} aria-haspopup="menu" aria-expanded={open} aria-controls={id} popoverTarget={id}
+      onClick={() => { focusLast.current = false; place(); }}
+      onKeyDown={event => { if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); focusLast.current = event.key === 'ArrowUp'; place(); menu.current?.showPopover(); } }}>Actions<ChevronDown size={14} /></button>
+    <div ref={menu} id={id} popover="auto" role="menu" aria-label={`Actions for ${row.name}`} className={s.actionMenu} style={position}
+      onToggle={event => { const expanded = event.newState === 'open'; setOpen(expanded); if (expanded) { place(); const items = menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)'); if (items?.length) items[focusLast.current ? items.length - 1 : 0].focus({ preventScroll: true }); } }}
+      onKeyDown={event => {
+        if (event.key === 'Tab') { close(); return; }
+        if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+        event.preventDefault();
+        const items = Array.from(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? []);
+        const current = items.indexOf(document.activeElement as HTMLElement);
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : (current + (event.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length;
+        items[next]?.focus();
+      }}>
+      <Link role="menuitem" tabIndex={-1} href={resourceUrl(resource, row.id)} onClick={close}><Eye size={15} />View</Link>
+      {row.editable && <><Link role="menuitem" tabIndex={-1} href={resourceEditUrl(resource, row.id)} onClick={close}><Pencil size={15} />Edit</Link><Link role="menuitem" tabIndex={-1} href={`${resourceUrl(resource, row.id)}/password`} onClick={close}><KeyRound size={15} />Change password</Link></>}
+      {row.can_change_status && <button role="menuitem" tabIndex={-1} type="button" className={row.is_active ? s.actionMenuDanger : undefined} disabled={pending} onClick={() => { close(); changeStatus(); }}>{row.is_active ? <UserRoundX size={15} /> : <UserRoundCheck size={15} />}{row.is_active ? 'Deactivate' : 'Activate'}</button>}
+    </div>
+  </>;
+}

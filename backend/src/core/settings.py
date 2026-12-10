@@ -55,6 +55,7 @@ INSTALLED_APPS = [
     'survey',
     'vendor',
     'chatbot',
+    'management_portal',
 ]
 
 MIDDLEWARE = [

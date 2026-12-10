@@ -3,6 +3,8 @@
 import React, { useState, useEffect, Suspense } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/features/authentication/context/AuthContext';
+import { isAdminPortalUser } from '@/admin-portal/login-routing';
+import { APP_ROUTES } from '@/config/endpoints';
 import { DashboardHeader } from '@/components/layout/DashboardHeader';
 import { DashboardSidebar } from '@/components/layout/DashboardSidebar';
 
@@ -13,9 +15,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   useEffect(() => {
     if (!isLoading && !user) {
-      router.push('/login');
+      router.replace(APP_ROUTES.LOGIN);
+    } else if (!isLoading && user && isAdminPortalUser(user)) {
+      router.replace(APP_ROUTES.ADMIN_PORTAL);
     }
   }, [user, isLoading, router]);
+
+  if (isLoading || !user || isAdminPortalUser(user)) return <div role="status">Loading your account?</div>;
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FBF7F8]">

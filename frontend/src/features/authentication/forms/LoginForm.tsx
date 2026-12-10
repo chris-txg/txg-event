@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { loginSchema, LoginFormData } from '@/features/authentication/schemas/login.schema';
 import { authClientService } from '@/features/authentication/services/authClientService';
@@ -14,11 +15,14 @@ import { Alert } from '@/components/ui/Alert';
 import { Card, CardHeader, CardTitle, CardDescription } from '@/components/ui/Card';
 import { Mail, Lock, ArrowRight } from 'lucide-react';
 import { scrollToFirstFormError } from '@/lib/utils/formValidation';
+import { postLoginDestination } from '@/admin-portal/login-routing';
+import { resetSessionQueries } from '@/admin-portal/session-cache';
 
 export function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const redirectPath = searchParams.get('redirect') || '/services';
+  const redirectPath = searchParams.get('redirect');
+  const queryClient = useQueryClient();
   const { setUser } = useAuth();
 
   const [serverError, setServerError] = useState<string | null>(null);
@@ -43,6 +47,7 @@ export function LoginForm() {
   const onSubmit = async (data: LoginFormData) => {
     setServerError(null);
     try {
+      await queryClient.cancelQueries();
       const res = await authClientService.login(data);
 
       if (!res.ok) {
@@ -60,8 +65,9 @@ export function LoginForm() {
       }
 
       if (res.data?.user) {
+        await resetSessionQueries(queryClient);
         setUser(res.data.user);
-        router.push(redirectPath);
+        router.push(postLoginDestination(res.data.user, redirectPath));
         router.refresh();
       }
     } catch (err) {

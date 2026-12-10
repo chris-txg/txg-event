@@ -10,6 +10,7 @@ export const COOKIE_NAMES = {
 // SimpleJWT lifetime alignments
 const ACCESS_TOKEN_MAX_AGE = 6 * 24 * 60 * 60; // 6 days
 const REFRESH_TOKEN_MAX_AGE = 30 * 24 * 60 * 60; // 30 days
+const legacyPortalCookies = ['portal_access_token', 'portal_refresh_token'];
 
 const isProduction = process.env.NODE_ENV === 'production';
 
@@ -34,6 +35,7 @@ export function setAuthCookies(
   response: NextResponse,
   tokens: { access: string; refresh: string }
 ): NextResponse {
+  for (const name of legacyPortalCookies) response.cookies.set(name, '', { ...defaultHttpOnlyCookieOptions, maxAge: 0 });
   response.cookies.set(COOKIE_NAMES.ACCESS_TOKEN, tokens.access, {
     ...defaultHttpOnlyCookieOptions,
     maxAge: ACCESS_TOKEN_MAX_AGE,
@@ -56,6 +58,7 @@ export function setAuthCookies(
  * Remove tokens and session marker from a NextResponse.
  */
 export function clearAuthCookies(response: NextResponse): NextResponse {
+  for (const name of legacyPortalCookies) response.cookies.set(name, '', { ...defaultHttpOnlyCookieOptions, maxAge: 0 });
   response.cookies.set(COOKIE_NAMES.ACCESS_TOKEN, '', {
     ...defaultHttpOnlyCookieOptions,
     maxAge: 0,

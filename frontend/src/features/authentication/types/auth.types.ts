@@ -52,6 +52,8 @@ export interface User {
   phone?: string | null;
   phone_number?: string | null;
   is_verified: boolean;
+  is_superuser?: boolean;
+  is_staff?: boolean;
   customer_profile?: CustomerProfile | null;
   vendor_profile?: VendorProfile | null;
   created_at?: string;

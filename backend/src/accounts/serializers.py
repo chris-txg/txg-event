@@ -163,6 +163,8 @@ class UserSummarySerializer(serializers.ModelSerializer):
             "role",
             "avatar",
             "is_verified",
+            "is_superuser",
+            "is_staff",
         ]
         read_only_fields = fields
 
@@ -187,12 +189,14 @@ class UserProfileSerializer(serializers.ModelSerializer):
             "phone_number",
             "is_verified",
             "notes",
+            "is_superuser",
+            "is_staff",
             "customer_profile",
             "vendor_profile",
             "created_at",
             "updated_at",
         ]
-        read_only_fields = ["id", "username", "email", "user_type", "role", "is_verified", "created_at", "updated_at"]
+        read_only_fields = ["id", "username", "email", "user_type", "role", "is_verified", "is_superuser", "is_staff", "created_at", "updated_at"]
 
     def validate_avatar(self, value: Any) -> Any:
         if value:

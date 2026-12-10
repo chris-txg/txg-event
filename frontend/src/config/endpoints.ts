@@ -19,6 +19,9 @@ export const DJANGO_BASE_URL =
 // =================================================================
 
 export const DJANGO_ENDPOINTS = {
+  ADMIN_PORTAL: {
+    ROOT: '/api/admin-portal/',
+  },
   AUTH: {
     LOGIN: '/api/auth/login/',
     REGISTER: '/api/auth/register/',
@@ -111,6 +114,9 @@ export const DJANGO_ENDPOINTS = {
 // =================================================================
 
 export const BFF_ENDPOINTS = {
+  ADMIN_PORTAL: {
+    ROOT: '/api/admin-portal',
+  },
   AUTH: {
     LOGIN: '/api/auth/login',
     REGISTER: '/api/auth/register',
@@ -201,6 +207,8 @@ export const BFF_ENDPOINTS = {
 // =================================================================
 
 export const APP_ROUTES = {
+  ADMIN_PORTAL: '/portal',
+  ADMIN_PORTAL_LOGIN: '/portal/login',
   HOME: '/',
   LOGIN: '/login',
   REGISTER: '/register',
