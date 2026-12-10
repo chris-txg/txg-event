@@ -219,9 +219,9 @@ export function SurveyForm({
             <FolderKanban className="w-5 h-5 text-[#A84A63]" />
           </div>
           <div>
-            <h3 className="text-base font-bold text-[#30232A]">Event Project Association</h3>
+            <h3 className="text-base font-bold text-[#30232A]">Event Association</h3>
             <p className="text-xs text-[#75666D]">
-              Optionally link this survey to an Event Project, or keep it standalone and link it later.
+              Optionally link this survey to an Event, or keep it standalone and link it later.
             </p>
           </div>
         </div>
@@ -254,13 +254,13 @@ export function SurveyForm({
               htmlFor="survey-project-select"
               className="block text-xs font-semibold uppercase tracking-wider text-[#421827]/80"
             >
-              Link Event Project <span className="text-stone-400 font-normal normal-case">(Optional)</span>
+              Link Event <span className="text-stone-400 font-normal normal-case">(Optional)</span>
             </label>
 
             {isLoadingProjects ? (
               <div className="flex items-center gap-2 p-3 text-xs text-stone-500 bg-stone-50 rounded-xl border border-stone-200">
                 <Spinner size="sm" />
-                <span>Loading your event projects...</span>
+                <span>Loading your events...</span>
               </div>
             ) : (
               <div className="space-y-2">
@@ -270,7 +270,7 @@ export function SurveyForm({
                   {...register('project')}
                   className={getFieldClass(Boolean(errors.project), 'cursor-pointer')}
                 >
-                  <option value="">-- Standalone (No Linked Project) --</option>
+                  <option value="">-- Standalone (No Linked Event) --</option>
                   {projects?.map((proj) => (
                     <option key={proj.id} value={proj.id}>
                       {proj.project_name} ({proj.event_category || 'General'})
@@ -284,9 +284,9 @@ export function SurveyForm({
                 )}
                 {(!projects || projects.length === 0) && (
                   <p className="text-xs text-stone-500">
-                    No Event Projects yet — you can create this survey standalone now or{' '}
+                    No Events yet — you can create this survey standalone now or{' '}
                     <Link href="/projects/new" className="text-[#762D46] font-semibold hover:underline">
-                      create a project
+                      create an event
                     </Link>{' '}
                     and link it later.
                   </p>

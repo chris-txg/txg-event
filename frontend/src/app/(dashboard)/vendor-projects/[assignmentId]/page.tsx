@@ -62,10 +62,10 @@ function VendorProjectDetailContent() {
   if (isError || !detail) {
     return (
       <div className="bg-rose-50 border border-rose-200 rounded-2xl p-8 text-center max-w-lg mx-auto my-12 space-y-3">
-        <h3 className="text-base font-bold text-rose-900">Project Not Found</h3>
+        <h3 className="text-base font-bold text-rose-900">Event Not Found</h3>
         <Link href={APP_ROUTES.VENDOR_PROJECTS}>
           <Button variant="outline" size="sm">
-            Back to My Projects
+            Back to My Events
           </Button>
         </Link>
       </div>

@@ -30,6 +30,7 @@ import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/Toast';
 import { ProjectSurveysTab } from '@/features/surveys/components/ProjectSurveysTab';
 import { ProjectVendorsTab } from '@/features/vendors/components/ProjectVendorsTab';
+import { EventJourneyWorkspace } from '@/features/projects/components/EventJourneyWorkspace';
 import { APP_ROUTES } from '@/config/endpoints';
 
 function ProjectWorkspaceContent() {
@@ -39,7 +40,7 @@ function ProjectWorkspaceContent() {
   const toast = useToast();
   const id = params?.id as string;
 
-  const [activeTab, setActiveTab] = useState<string>('project-details');
+  const [activeTab, setActiveTab] = useState<string>('journey');
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
@@ -66,8 +67,8 @@ function ProjectWorkspaceContent() {
   });
 
   const tabs = [
-    { id: 'overview', label: 'Overview' },
-    { id: 'project-details', label: 'Project Details' },
+    { id: 'journey', label: 'Event Journey' },
+    { id: 'project-details', label: 'Event Details' },
     { id: 'surveys', label: 'Surveys' },
     { id: 'vendors', label: 'Vendors & Budget' },
   ];
@@ -131,9 +132,9 @@ function ProjectWorkspaceContent() {
   }
 
   return (
-    <div className="space-y-6 animate-fadeIn pb-12">
+    <div className="space-y-4 animate-fadeIn pb-6">
       {/* Top Banner Navigation & Summary */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-[#E9DDE1]">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#E9DDE1]">
         <div className="flex items-center gap-3">
           <Link
             href="/projects"
@@ -173,7 +174,7 @@ function ProjectWorkspaceContent() {
             className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-white border border-[#E9DDE1] text-stone-700 hover:bg-[#F8EFF2] hover:text-[#762D46] text-xs font-semibold shadow-xs transition-colors"
           >
             <Edit3 className="w-3.5 h-3.5" />
-            <span>{project.status === 'draft' ? 'Continue Draft' : 'Edit Project'}</span>
+            <span>{project.status === 'draft' ? 'Continue Draft' : 'Edit Event'}</span>
           </Link>
           <button
             type="button"
@@ -181,8 +182,8 @@ function ProjectWorkspaceContent() {
               setDeleteError(null);
               setIsDeleteModalOpen(true);
             }}
-            title="Delete project"
-            aria-label="Delete project"
+            title="Delete event"
+            aria-label="Delete event"
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-red-200 text-red-700 hover:bg-red-50 hover:border-red-300 text-xs font-semibold shadow-xs transition-colors cursor-pointer"
           >
             <Trash2 className="w-3.5 h-3.5" />
@@ -211,7 +212,17 @@ function ProjectWorkspaceContent() {
         })}
       </div>
 
-      {/* Tab 1: Overview Hub */}
+      {/* Tab 1: Event Journey */}
+      {activeTab === 'journey' && (
+        <EventJourneyWorkspace
+          project={project}
+          onOpenDetailsTab={() => setActiveTab('project-details')}
+          onOpenSurveysTab={() => setActiveTab('surveys')}
+          onOpenVendorsTab={() => setActiveTab('vendors')}
+        />
+      )}
+
+      {/* Legacy Overview Hub (unused) */}
       {activeTab === 'overview' && (
         <div className="space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -574,7 +585,7 @@ function ProjectWorkspaceContent() {
                   <Trash2 className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-[#30232A]">Delete Project</h3>
+                  <h3 className="text-base font-bold text-[#30232A]">Delete Event</h3>
                   <p className="text-xs text-[#75666D]">This action cannot be undone.</p>
                 </div>
               </div>
@@ -590,7 +601,7 @@ function ProjectWorkspaceContent() {
 
             <p className="text-xs sm:text-sm text-stone-700 leading-relaxed">
               Are you sure you want to permanently delete{' '}
-              <strong className="text-[#30232A]">{project.project_name}</strong>? Projects
+              <strong className="text-[#30232A]">{project.project_name}</strong>? Events
               connected to one or more vendors cannot be deleted.
             </p>
 
@@ -622,7 +633,7 @@ function ProjectWorkspaceContent() {
                 disabled={deleteMutation.isPending}
                 className="!bg-red-600 hover:!bg-red-700"
               >
-                {deleteMutation.isPending ? 'Deleting...' : 'Delete Project'}
+                {deleteMutation.isPending ? 'Deleting...' : 'Delete Event'}
               </Button>
             </div>
           </div>

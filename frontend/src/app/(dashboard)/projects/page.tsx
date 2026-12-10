@@ -88,10 +88,10 @@ export default function ProjectsPage() {
             Event Portfolio
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold text-[#30232A] tracking-tight">
-            Projects
+            Events
           </h1>
           <p className="text-sm text-[#75666D] mt-1">
-            Manage your corporate event initiatives, drafts, and active research operations.
+            Manage your event initiatives, drafts, surveys, and vendor bookings.
           </p>
         </div>
 
@@ -101,7 +101,7 @@ export default function ProjectsPage() {
             className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#762D46] hover:bg-[#542037] text-white font-semibold text-sm shadow-sm transition-all"
           >
             <Plus className="w-4 h-4" />
-            <span>Create New Project</span>
+            <span>Create New Event</span>
           </Link>
         </div>
       </div>

@@ -73,10 +73,10 @@ export default function VendorAssignedProjectsPage() {
       <div className="pb-4 border-b border-[#E9DDE1]">
         <h1 className="text-2xl font-bold tracking-tight text-[#30232A] flex items-center gap-2.5">
           <FolderKanban className="w-6 h-6 text-[#762D46]" />
-          <span>My Projects</span>
+          <span>My Events</span>
         </h1>
         <p className="text-xs sm:text-sm text-[#75666D] mt-1">
-          Accept incoming project requests from organisers and view the projects you are working on.
+          Accept incoming event requests from organisers and view the events you are working on.
         </p>
       </div>
 

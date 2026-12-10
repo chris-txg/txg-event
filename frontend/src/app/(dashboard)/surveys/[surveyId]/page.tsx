@@ -239,11 +239,11 @@ function SurveyDetailContent() {
           </div>
         </div>
 
-        {/* Project Link Selector */}
+        {/* Event Link Selector */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-[#FBF7F8] border border-[#E9DDE1] text-xs">
           <div className="flex items-center gap-2 text-[#30232A]">
             <FolderKanban className="w-4 h-4 text-[#762D46] shrink-0" />
-            <span className="font-semibold">Linked Project:</span>
+            <span className="font-semibold">Linked Event:</span>
             {survey.project && survey.project_name ? (
               <Link
                 href={`/projects/${survey.project}`}
@@ -252,7 +252,7 @@ function SurveyDetailContent() {
                 {survey.project_name}
               </Link>
             ) : (
-              <span className="text-[#75666D]">Standalone (No linked project)</span>
+              <span className="text-[#75666D]">Standalone (No linked event)</span>
             )}
           </div>
 
@@ -261,10 +261,10 @@ function SurveyDetailContent() {
               <select
                 value={selectedProjectId}
                 onChange={(e) => setSelectedProjectId(e.target.value)}
-                aria-label="Link survey to project"
+                aria-label="Link survey to event"
                 className="px-3 py-1.5 rounded-lg border border-[#E9DDE1] bg-white text-xs text-[#30232A] focus:outline-none focus:border-[#762D46]"
               >
-                <option value="">-- Standalone (No Linked Project) --</option>
+                <option value="">-- Standalone (No Linked Event) --</option>
                 {myProjects.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.project_name}

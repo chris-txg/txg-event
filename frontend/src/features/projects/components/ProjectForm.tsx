@@ -15,6 +15,7 @@ import {
 import {
   FolderKanban,
   ArrowLeft,
+  ArrowRight,
   Upload,
   X,
   FileText,
@@ -66,6 +67,54 @@ export function ProjectForm({
   const [fileError, setFileError] = useState<string | null>(null);
   const [localSubmitError, setLocalSubmitError] = useState<string | null>(null);
   const [deletingDocId, setDeletingDocId] = useState<string | null>(null);
+
+  type FormTabId = 'basics' | 'location' | 'budget' | 'research';
+  const [activeFormTab, setActiveFormTab] = useState<FormTabId>('basics');
+  const formTabs: { id: FormTabId; label: string; fields: (keyof ProjectFormData)[] }[] = [
+    {
+      id: 'basics',
+      label: '1. Event & Contact',
+      fields: [
+        'project_name',
+        'event_segment',
+        'event_category',
+        'event_subcategory',
+        'project_description',
+        'organiser_name',
+        'designation',
+        'official_email',
+        'contact_number',
+        'organiser_country',
+        'organiser_region',
+      ],
+    },
+    {
+      id: 'location',
+      label: '2. Location & Timeline',
+      fields: [
+        'event_country',
+        'event_state',
+        'event_city',
+        'event_locality',
+        'proposed_date',
+        'duration',
+        'expected_attendance',
+        'event_format',
+        'event_objective',
+        'target_audience',
+      ],
+    },
+    {
+      id: 'budget',
+      label: '3. Budget & Services',
+      fields: ['currency', 'estimated_budget_range', 'required_services'],
+    },
+    {
+      id: 'research',
+      label: '4. Research & Docs',
+      fields: ['research_objective', 'research_start_date', 'research_end_date'],
+    },
+  ];
 
   const initialServices =
     initialData?.required_services && initialData.required_services.length > 0
@@ -261,10 +310,28 @@ export function ProjectForm({
 
   const activeError = submitError || localSubmitError;
 
+  const handleInvalidSubmit = (errs: Record<string, unknown>) => {
+    const firstErrorTab = formTabs.find((tab) =>
+      tab.fields.some((f) => Boolean(errs[f as string]))
+    );
+    if (firstErrorTab) {
+      setActiveFormTab(firstErrorTab.id);
+    }
+    scrollToFirstFormError(errs as Parameters<typeof scrollToFirstFormError>[0]);
+  };
+
+  const tabHasError = (tabId: FormTabId) => {
+    const tab = formTabs.find((t) => t.id === tabId);
+    if (!tab) return false;
+    return tab.fields.some((f) => Boolean(errors[f]));
+  };
+
+  const activeTabIdx = formTabs.findIndex((t) => t.id === activeFormTab);
+
   return (
-    <div className="space-y-8 animate-fadeIn max-w-5xl mx-auto pb-12">
+    <div className="space-y-5 animate-fadeIn max-w-5xl mx-auto pb-8">
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-[#E9DDE1]">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#E9DDE1]">
         <div className="flex items-center gap-3">
           <Link
             href={mode === 'edit' && initialData?.id ? `/projects/${initialData.id}` : '/projects'}
@@ -289,14 +356,14 @@ export function ProjectForm({
               {isCreatedMode && (
                 <>
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
-                  <span className="text-emerald-800">Active Project</span>
+                  <span className="text-emerald-800">Active Event</span>
                 </>
               )}
             </div>
             <h1 className="text-2xl font-bold text-[#30232A]">
-              {mode === 'create' && 'Create New Project'}
-              {isDraftMode && `Edit Draft: ${initialData?.project_name || 'Project'}`}
-              {isCreatedMode && `Edit Project: ${initialData?.project_name || 'Project'}`}
+              {mode === 'create' && 'Create New Event'}
+              {isDraftMode && `Edit Draft: ${initialData?.project_name || 'Event'}`}
+              {isCreatedMode && `Edit Event: ${initialData?.project_name || 'Event'}`}
             </h1>
           </div>
         </div>
@@ -316,7 +383,7 @@ export function ProjectForm({
           <button
             type="button"
             disabled={isSubmitting}
-            onClick={handleSubmit(onSubmitCreated, (errs) => scrollToFirstFormError(errs))}
+            onClick={handleSubmit(onSubmitCreated, handleInvalidSubmit)}
             className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-[#762D46] hover:bg-[#542037] text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer disabled:opacity-50"
           >
             {isSubmitting ? (
@@ -325,12 +392,43 @@ export function ProjectForm({
               <CheckCircle2 className="w-3.5 h-3.5" />
             )}
             <span>
-              {mode === 'create' && 'Create Project'}
-              {isDraftMode && 'Complete & Create Project'}
+              {mode === 'create' && 'Create Event'}
+              {isDraftMode && 'Complete & Create Event'}
               {isCreatedMode && 'Save Changes'}
             </span>
           </button>
         </div>
+      </div>
+
+      {/* 4-Tab Bar */}
+      <div className="bg-white rounded-2xl border border-[#E9DDE1] p-1.5 shadow-xs grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+        {formTabs.map((tab) => {
+          const isActive = activeFormTab === tab.id;
+          const hasErr = tabHasError(tab.id);
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveFormTab(tab.id)}
+              className={`px-3 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                isActive
+                  ? 'bg-[#762D46] text-white shadow-xs'
+                  : hasErr
+                    ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                    : 'text-[#75666D] hover:bg-[#FBF7F8] hover:text-[#30232A]'
+              }`}
+            >
+              <span className="truncate">{tab.label}</span>
+              {hasErr && (
+                <span
+                  className={`w-2 h-2 rounded-full shrink-0 ${
+                    isActive ? 'bg-amber-300' : 'bg-rose-500'
+                  }`}
+                />
+              )}
+            </button>
+          );
+        })}
       </div>
 
       {activeError && (
@@ -344,15 +442,16 @@ export function ProjectForm({
       )}
 
       <form
-        onSubmit={handleSubmit(onSubmitCreated, (errs) => scrollToFirstFormError(errs))}
-        className="space-y-8"
+        onSubmit={handleSubmit(onSubmitCreated, handleInvalidSubmit)}
+        className="space-y-5"
         noValidate
       >
-        {/* Section 1: Project Identity & Scope */}
-        <div className="bg-white rounded-2xl border border-[#E9DDE1] p-6 sm:p-8 shadow-xs space-y-6">
-          <div className="flex items-center gap-2.5 pb-4 border-b border-[#F8EFF2]">
+        <div className={activeFormTab === 'basics' ? 'space-y-5' : 'hidden'}>
+        {/* Section 1: Event Identity & Scope */}
+        <div className="bg-white rounded-2xl border border-[#E9DDE1] p-5 sm:p-6 shadow-xs space-y-5">
+          <div className="flex items-center gap-2.5 pb-3 border-b border-[#F8EFF2]">
             <FolderKanban className="w-5 h-5 text-[#762D46]" />
-            <h2 className="text-base font-bold text-[#30232A]">1. Project Identity & Scope</h2>
+            <h2 className="text-base font-bold text-[#30232A]">1. Event Identity &amp; Scope</h2>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -564,7 +663,9 @@ export function ProjectForm({
             </div>
           </div>
         </div>
+        </div>
 
+        <div className={activeFormTab === 'location' ? 'space-y-5' : 'hidden'}>
         {/* Section 3: Event Location */}
         <div className="bg-white rounded-2xl border border-[#E9DDE1] p-6 sm:p-8 shadow-xs space-y-6">
           <div className="flex items-center gap-2.5 pb-4 border-b border-[#F8EFF2]">
@@ -699,7 +800,9 @@ export function ProjectForm({
             </div>
           </div>
         </div>
+        </div>
 
+        <div className={activeFormTab === 'budget' ? 'space-y-5' : 'hidden'}>
         {/* Section 5: Budget & Required Services */}
         <div className="bg-white rounded-2xl border border-[#E9DDE1] p-6 sm:p-8 shadow-xs space-y-6">
           <div className="flex items-center gap-2.5 pb-4 border-b border-[#F8EFF2]">
@@ -831,7 +934,9 @@ export function ProjectForm({
             </div>
           </div>
         </div>
+        </div>
 
+        <div className={activeFormTab === 'research' ? 'space-y-5' : 'hidden'}>
         {/* Section 6: Research & Audience Intelligence */}
         <div className="bg-white rounded-2xl border border-[#E9DDE1] p-6 sm:p-8 shadow-xs space-y-6">
           <div className="flex items-center gap-2.5 pb-4 border-b border-[#F8EFF2]">
@@ -1027,42 +1132,68 @@ export function ProjectForm({
             )}
           </div>
         </div>
+        </div>
 
-        {/* Bottom Actions */}
-        <div className="flex items-center justify-end gap-3 pt-4">
-          <Link
-            href={mode === 'edit' && initialData?.id ? `/projects/${initialData.id}` : '/projects'}
-            className="px-4 py-2.5 rounded-xl bg-white border border-[#E9DDE1] text-stone-700 hover:bg-stone-50 text-xs font-semibold shadow-xs transition-colors"
-          >
-            Cancel
-          </Link>
-          {!isCreatedMode && (
+        {/* Bottom Actions & Tab Navigation */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+          <div className="flex items-center gap-2">
+            {activeTabIdx > 0 && (
+              <button
+                type="button"
+                onClick={() => setActiveFormTab(formTabs[activeTabIdx - 1].id)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-[#E9DDE1] text-stone-700 hover:bg-[#F8EFF2] text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Previous</span>
+              </button>
+            )}
+            {activeTabIdx < formTabs.length - 1 && (
+              <button
+                type="button"
+                onClick={() => setActiveFormTab(formTabs[activeTabIdx + 1].id)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-[#E9DDE1] text-[#762D46] hover:bg-[#F8EFF2] text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+              >
+                <span>Next: {formTabs[activeTabIdx + 1].label.replace(/^\d+\.\s*/, '')}</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-3">
+            <Link
+              href={mode === 'edit' && initialData?.id ? `/projects/${initialData.id}` : '/projects'}
+              className="px-4 py-2.5 rounded-xl bg-white border border-[#E9DDE1] text-stone-700 hover:bg-stone-50 text-xs font-semibold shadow-xs transition-colors"
+            >
+              Cancel
+            </Link>
+            {!isCreatedMode && (
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={onSaveDraft}
+                className="px-4 py-2.5 rounded-xl bg-white border border-[#E9DDE1] text-stone-700 hover:bg-[#F8EFF2] hover:text-[#762D46] text-xs font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Save as Draft
+              </button>
+            )}
             <button
               type="button"
               disabled={isSubmitting}
-              onClick={onSaveDraft}
-              className="px-4 py-2.5 rounded-xl bg-white border border-[#E9DDE1] text-stone-700 hover:bg-[#F8EFF2] hover:text-[#762D46] text-xs font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+              onClick={handleSubmit(onSubmitCreated, handleInvalidSubmit)}
+              className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-[#762D46] hover:bg-[#542037] text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer disabled:opacity-50"
             >
-              Save as Draft
+              {isSubmitting ? (
+                <Spinner size="sm" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4" />
+              )}
+              <span>
+                {mode === 'create' && 'Create Event'}
+                {isDraftMode && 'Complete & Create Event'}
+                {isCreatedMode && 'Save Changes'}
+              </span>
             </button>
-          )}
-          <button
-            type="button"
-            disabled={isSubmitting}
-            onClick={handleSubmit(onSubmitCreated, (errs) => scrollToFirstFormError(errs))}
-            className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-[#762D46] hover:bg-[#542037] text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer disabled:opacity-50"
-          >
-            {isSubmitting ? (
-              <Spinner size="sm" />
-            ) : (
-              <CheckCircle2 className="w-4 h-4" />
-            )}
-            <span>
-              {mode === 'create' && 'Create Project'}
-              {isDraftMode && 'Complete & Create Project'}
-              {isCreatedMode && 'Save Changes'}
-            </span>
-          </button>
+          </div>
         </div>
       </form>
     </div>

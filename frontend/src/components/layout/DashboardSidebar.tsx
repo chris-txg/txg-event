@@ -152,7 +152,7 @@ export function DashboardSidebar({ isOpen = false, onClose }: DashboardSidebarPr
               >
                 <span className="flex items-center gap-2.5">
                   <FolderKanban className="w-4 h-4 text-[#A84A63]" />
-                  <span>My Projects</span>
+                  <span>My Events</span>
                 </span>
                 {pendingProjectRequestCount > 0 && (
                   <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-bold bg-amber-400 text-[#2E101B]">
@@ -212,7 +212,7 @@ export function DashboardSidebar({ isOpen = false, onClose }: DashboardSidebarPr
               )}
             </div>
 
-            {/* Projects Item (Outside Services) */}
+            {/* Events Item (Outside Services) */}
             <Link
               href="/projects"
               className={`flex items-center gap-2.5 px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
@@ -222,7 +222,7 @@ export function DashboardSidebar({ isOpen = false, onClose }: DashboardSidebarPr
               }`}
             >
               <FolderKanban className="w-4 h-4 text-[#A84A63]" />
-              <span>Projects</span>
+              <span>Events</span>
             </Link>
 
             {/* Vendor Marketplace */}
