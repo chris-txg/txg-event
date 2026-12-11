@@ -37,8 +37,9 @@ export const DJANGO_ENDPOINTS = {
     PASSWORD_RESET: '/api/auth/password/reset/',
     PASSWORD_RESET_CONFIRM: '/api/auth/password/reset/confirm/',
     PASSWORD_CHANGE: '/api/auth/password/change/',
-    PROFILE_CUSTOMER: '/api/auth/profile/customer/',
-    PROFILE_VENDOR: '/api/auth/profile/vendor/',
+    PROFILE_CUSTOMER: '/api/auth/me/customer-profile/',
+    PROFILE_VENDOR: '/api/auth/me/vendor-profile/',
+    PROFILE_EVENT_MANAGER: '/api/auth/me/event-manager-profile/',
   },
   SURVEYS: {
     LIST_CREATE: '/api/surveys/',
@@ -152,6 +153,7 @@ export const BFF_ENDPOINTS = {
     PASSWORD_CHANGE: '/api/auth/password/change',
     PROFILE_CUSTOMER: '/api/auth/profile/customer',
     PROFILE_VENDOR: '/api/auth/profile/vendor',
+    PROFILE_EVENT_MANAGER: '/api/auth/profile/event-manager',
   },
   SURVEYS: {
     LIST: '/api/surveys',

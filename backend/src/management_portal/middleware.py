@@ -20,7 +20,7 @@ def is_workspace_request(request):
         return request.GET.get("mine", "").lower() in ("true", "1")
     if name == "survey_pricing_options":
         return False
-    return name in ("auth_customer_profile", "auth_vendor_profile") or name.startswith(WORKSPACE_ROUTE_PREFIXES)
+    return name in ("auth_customer_profile", "auth_vendor_profile", "auth_event_manager_profile") or name.startswith(WORKSPACE_ROUTE_PREFIXES)
 
 
 class PartnerSubscriptionMiddleware:

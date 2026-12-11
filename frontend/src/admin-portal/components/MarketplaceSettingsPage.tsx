@@ -23,9 +23,7 @@ type PartnerPlan = {
   audience: PlanAudience;
   price: string;
   billing_period_months: number;
-  monthly_event_limit: number | null;
   monthly_quote_limit: number | null;
-  category_limit: number | null;
   listing_placement: string;
   is_published: boolean;
 };
@@ -39,10 +37,6 @@ type Category = {
 type MarketplaceSettings = { host_pricing: HostPricing; partner_plans: PartnerPlan[]; categories: Category[] };
 
 const marketplaceSettingsKey = (identity: string) => [...portalKeys.scope(identity), marketplaceApi.ROOT];
-const planLimitLabels = {
-  event_managers: { events: 'Managed events per month', categories: 'Specialty allowance' },
-  service_providers: { events: 'Bookings per month', categories: 'Service category allowance' },
-} satisfies Record<PlanAudience, { events: string; categories: string }>;
 
 function Field({ label, children }: { label: string; children: ReactElement<{ id?: string; required?: boolean }> }) {
   const id = useId();
@@ -104,11 +98,6 @@ function MarketplaceSettingsForm({ path, method, legend, payload, children, onSa
   </>;
 }
 
-function readLimit(fields: FormData, name: string) {
-  const value = fields.get(name);
-  return value === '' ? null : Number(value);
-}
-
 function PlanEditor({ plan, defaultAudience, onSaved, onCancel }: {
   plan?: PartnerPlan;
   defaultAudience: PlanAudience | '';
@@ -116,25 +105,19 @@ function PlanEditor({ plan, defaultAudience, onSaved, onCancel }: {
   onCancel: () => void;
 }) {
   const [audience, setAudience] = useState<PlanAudience | ''>(plan?.audience ?? defaultAudience);
-  const labels = audience ? planLimitLabels[audience] : { events: 'Monthly participation limit', categories: 'Category allowance' };
-  const limitFields = [
-    ['monthly_event_limit', labels.events],
-    ['monthly_quote_limit', 'Quotations per month'],
-    ['category_limit', labels.categories],
-  ] as const;
-
   return <MarketplaceSettingsForm path={plan ? marketplaceApi.PARTNER_PLAN(plan.id) : marketplaceApi.PARTNER_PLANS} method={plan ? 'PATCH' : 'POST'} legend="Plan details"
-    backLabel="Back to partner plans" onSaved={onSaved} onCancel={onCancel} payload={fields => ({
-      name: fields.get('name'),
-      audience: fields.get('audience'),
-      price: fields.get('price'),
-      billing_period_months: Number(fields.get('billing_period_months')),
-      monthly_event_limit: readLimit(fields, 'monthly_event_limit'),
-      monthly_quote_limit: readLimit(fields, 'monthly_quote_limit'),
-      category_limit: readLimit(fields, 'category_limit'),
-      listing_placement: fields.get('listing_placement'),
-      is_published: fields.has('is_published'),
-    })}>
+    backLabel="Back to partner plans" onSaved={onSaved} onCancel={onCancel} payload={fields => {
+      const quoteLimit = fields.get('monthly_quote_limit');
+      return {
+        name: fields.get('name'),
+        audience: fields.get('audience'),
+        price: fields.get('price'),
+        billing_period_months: Number(fields.get('billing_period_months')),
+        monthly_quote_limit: quoteLimit === '' ? null : Number(quoteLimit),
+        listing_placement: fields.get('listing_placement'),
+        is_published: fields.has('is_published'),
+      };
+    }}>
     <div className={s.registrationRow}>
       <Field label="Plan name"><input name="name" defaultValue={plan?.name} maxLength={100} required /></Field>
       <Field label="Available to"><select name="audience" value={audience} onChange={event => setAudience(event.target.value as PlanAudience | '')} required>
@@ -146,11 +129,11 @@ function PlanEditor({ plan, defaultAudience, onSaved, onCancel }: {
       <Field label="Price per billing period (₹)"><input name="price" type="number" min="0" max="99999999.99" step="0.01" defaultValue={plan?.price ?? '0.00'} required /></Field>
       <Field label="Billing period in months"><input name="billing_period_months" type="number" min="1" step="1" defaultValue={plan?.billing_period_months ?? 1} required /></Field>
     </div>
-    <p className={s.help}>Leave an allowance blank for unlimited access.</p>
+    <p className={s.help}>Leave the quotation allowance blank for unlimited quotations.</p>
     <div className={s.registrationRow}>
-      {limitFields.map(([name, label]) => <Field key={name} label={label}>
-        <input name={name} type="number" min="0" step="1" defaultValue={plan?.[name] ?? ''} />
-      </Field>)}
+      <Field label="Quotations per month">
+        <input name="monthly_quote_limit" type="number" min="0" step="1" defaultValue={plan?.monthly_quote_limit ?? ''} />
+      </Field>
       <Field label="Listing placement"><select name="listing_placement" defaultValue={plan?.listing_placement ?? 'standard'}>
         <option value="standard">Standard</option>
         <option value="featured">Featured</option>
@@ -247,11 +230,12 @@ function PartnerPlansPage({ plans }: { plans: PartnerPlan[] }) {
         </form>
         <div className={s.tableWrap}>
           <table className={s.table}>
-            <thead><tr><th>Plan</th><th>Available to</th><th>Price</th><th>Status</th><th className={s.actionColumn}>Actions</th></tr></thead>
+            <thead><tr><th>Plan</th><th>Available to</th><th>Price</th><th>Monthly quote limit</th><th>Status</th><th className={s.actionColumn}>Actions</th></tr></thead>
             <tbody>
-              {visiblePlans.length === 0 && <tr><td colSpan={5} className={s.empty}>No plans for this partner type.</td></tr>}
+              {visiblePlans.length === 0 && <tr><td colSpan={6} className={s.empty}>No plans for this partner type.</td></tr>}
               {visiblePlans.map(plan => <tr key={plan.id}>
                 <td>{plan.name}</td><td>{planAudiences[plan.audience]}</td><td>₹{plan.price} / {plan.billing_period_months} mo</td>
+                <td>{plan.monthly_quote_limit === null ? 'Unlimited' : plan.monthly_quote_limit}</td>
                 <td><span className={plan.is_published ? s.badgeActive : s.badgeInactive}>{plan.is_published ? 'Active' : 'Inactive'}</span></td>
                 <td className={s.actionColumn}>
                   <RowActionsMenu name={`${plan.name} plan for ${planAudiences[plan.audience]}`} disabled={planAction.isPending}>

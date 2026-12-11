@@ -9,6 +9,7 @@ import { BFF_ENDPOINTS } from '@/config/endpoints';
 import { useAuth } from '@/features/authentication/context/AuthContext';
 import { bffFetch } from '@/lib/api/bff-client';
 import { dashboardPricingKey, formatPricingAmount, type PartnerPricing, type PartnerSubscription } from './useDashboardPricing';
+import { SubscriptionHistory } from './SubscriptionHistory';
 
 const placementLabels = { standard: 'Standard', featured: 'Featured', top: 'Top of category' };
 const formatLimit = (value: number | null) => value === null ? 'Unlimited' : value.toLocaleString('en-IN');
@@ -26,11 +27,8 @@ export function PartnerPlanPicker({ pricing }: { pricing: PartnerPricing }) {
   const [confirmCancel, setConfirmCancel] = useState<string | null>(null);
   const current = pricing.current_subscription;
   const pending = pricing.pending_subscription;
-  const isManager = pricing.kind === 'event_manager';
   const hasPaidPlans = pricing.plans.some(plan => Number(plan.price) > 0);
-  const showTestNotice = pricing.test_activation_available && hasPaidPlans && !pricing.has_valid_subscription;
-  const canTestPendingPlan = pricing.test_activation_available && pending && pending.paid_cycles === 0
-    && current?.plan_id !== pending.plan_id && pricing.plans.some(plan => plan.id === pending.plan_id);
+  const showTestNotice = pricing.test_activation_available && hasPaidPlans && !pricing.has_valid_subscription && !pending && !current?.is_recurring;
 
   useEffect(() => {
     if (!notice) return;
@@ -110,8 +108,7 @@ export function PartnerPlanPicker({ pricing }: { pricing: PartnerPricing }) {
           <dd className="mt-1 font-semibold text-[#421827]">{formatPricingAmount(current.price)} / {formatPeriod(current.billing_period_months)}</dd>
         </div>
         <div>
-          <dt className="text-[#75666D]">{!current.is_recurring ? 'Initial plan period ends'
-            : current.cancel_at_period_end ? 'Expiry date' : 'Current billing period ends'}</dt>
+          <dt className="text-[#75666D]">{!current.is_recurring || current.cancel_at_period_end ? 'Expiry date' : 'Current billing period ends'}</dt>
           <dd className="mt-1 font-semibold text-[#421827]">
             {current.current_period_end ? <time dateTime={current.current_period_end}>{billingDate.format(new Date(current.current_period_end))}</time>
               : 'Unavailable'}
@@ -140,10 +137,6 @@ export function PartnerPlanPicker({ pricing }: { pricing: PartnerPricing }) {
       <h2 className="text-xl font-bold text-[#421827]">Finish choosing {pending.plan_name}</h2>
       <p className="text-sm text-[#75666D]">{formatPricingAmount(pending.price)} every {pending.billing_period_months === 1 ? 'month' : `${pending.billing_period_months} months`} for up to {pending.billing_cycles} payments. You can cancel future renewals.</p>
       <div className="flex flex-wrap items-start gap-2">
-        {canTestPendingPlan && <Button type="button" size="sm" disabled={update.isPending}
-          onClick={() => submit({ planId: pending.plan_id, action: 'select', testActivation: true })}>
-          Continue for testing purpose
-        </Button>}
         {pending.checkout_url && <a href={pending.checkout_url} target="_blank" rel="noopener noreferrer"
           className="inline-flex rounded-xl bg-[#762D46] px-4 py-2 text-sm font-semibold text-white hover:bg-[#542037]">Continue to Razorpay</a>}
         <Button type="button" size="sm" variant="outline" disabled={update.isPending} onClick={() => submit({ subscriptionId: pending.id, action: 'sync' })}>Check payment status</Button>
@@ -164,9 +157,7 @@ export function PartnerPlanPicker({ pricing }: { pricing: PartnerPricing }) {
           <p className="mt-2 text-sm text-[#75666D]"><strong className="text-2xl text-[#421827]">{formatPricingAmount(plan.price)}</strong> / {formatPeriod(plan.billing_period_months)}</p>
           <dl className="my-5 grow divide-y divide-[#F4E5EA] text-sm">
             {[
-              [isManager ? 'Managed events per month' : 'Bookings per month', formatLimit(plan.monthly_event_limit)],
               ['Quotations per month', formatLimit(plan.monthly_quote_limit)],
-              [isManager ? 'Specialties' : 'Service categories', formatLimit(plan.category_limit)],
               ['Listing placement', placementLabels[plan.listing_placement]],
             ].map(([label, value]) => <div key={label} className="flex justify-between gap-3 py-2">
               <dt className="text-[#75666D]">{label}</dt><dd className="text-right font-semibold text-[#421827]">{value}</dd>
@@ -183,11 +174,12 @@ export function PartnerPlanPicker({ pricing }: { pricing: PartnerPricing }) {
               onClick={() => submit({ planId: plan.id, action: 'select' })}>
               {isCurrentPaidOrFree || (isCurrent && !pricing.checkout_available) ? 'Current plan'
                 : pending?.plan_id === plan.id ? 'Checkout started'
-                  : free ? 'Activate free plan' : 'Continue to Razorpay'}
+                  : free ? 'Activate free plan' : 'Start checkout'}
             </Button>}
           </div>
         </Card>;
       })}
     </div> : <Card>There are no active plans for this account type.</Card>}
+    <SubscriptionHistory subscriptions={pricing.recent_subscriptions} />
   </>;
 }

@@ -17,6 +17,7 @@ from accounts.models import (
     AuditAction,
     AuditLog,
     CustomerProfile,
+    EventManagerProfile,
     InquiryStatus,
     UserType,
     VendorInquiry,
@@ -28,6 +29,7 @@ from accounts.serializers import (
     AuditLogSerializer,
     ChangePasswordSerializer,
     CustomerProfileSerializer,
+    EventManagerProfileUpdateSerializer,
     LoginSerializer,
     LogoutSerializer,
     ParticipantRegisterSerializer,
@@ -241,6 +243,17 @@ class VendorProfileDetailView(generics.RetrieveUpdateAPIView):
         if self.request.user.user_type != UserType.VENDOR:
             self.permission_denied(self.request, message="Only Service Providers have a vendor profile.")
         profile, _ = VendorProfile.objects.get_or_create(user=self.request.user)
+        return profile
+
+
+class EventManagerProfileDetailView(generics.RetrieveUpdateAPIView):
+    permission_classes = [IsAuthenticated, IsNotParticipant]
+    serializer_class = EventManagerProfileUpdateSerializer
+
+    def get_object(self):
+        if self.request.user.user_type != UserType.EVENT_MANAGER:
+            self.permission_denied(self.request, message="Only Event Managers have an Event Manager profile.")
+        profile, _ = EventManagerProfile.objects.get_or_create(user=self.request.user)
         return profile
 
 

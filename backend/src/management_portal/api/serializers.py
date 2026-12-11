@@ -91,8 +91,8 @@ class PartnerPlanSerializer(serializers.ModelSerializer):
     class Meta:
         model = PartnerPlan
         fields = (
-            "id", "name", "audience", "price", "billing_period_months", "monthly_event_limit",
-            "monthly_quote_limit", "category_limit", "listing_placement", "is_published",
+            "id", "name", "audience", "price", "billing_period_months",
+            "monthly_quote_limit", "listing_placement", "is_published",
         )
 
 
@@ -118,7 +118,7 @@ class PartnerSubscriptionSerializer(serializers.ModelSerializer):
         model = PartnerSubscription
         fields = (
             "id", "plan_id", "plan_name", "price", "billing_period_months", "status", "checkout_url", "is_recurring",
-            "billing_cycles", "paid_cycles", "current_period_end", "cancel_at_period_end", "is_test",
+            "billing_cycles", "paid_cycles", "created_at", "current_period_end", "cancel_at_period_end", "is_test",
         )
 
     def get_checkout_url(self, subscription):

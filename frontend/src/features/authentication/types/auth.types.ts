@@ -44,7 +44,7 @@ export interface User {
   is_staff?: boolean;
   customer_profile?: CustomerProfile | null;
   vendor_profile?: VendorProfile | null;
-  event_manager_profile?: { business_name: string; city: string } | null;
+  event_manager_profile?: { business_name: string; city: string; categories: PartnerCategory[] } | null;
   created_at?: string;
 }
 

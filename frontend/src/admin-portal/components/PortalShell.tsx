@@ -20,7 +20,7 @@ import s from '../styles/portal.module.css';
 const PortalIdentity = createContext('');
 const accountIcons = { users: Shield, customers: Users, 'event-managers': Calendar, vendors: Store };
 const marketplaceNavigation = [
-  { title: 'Host Pricing', href: APP_ROUTES.ADMIN_PORTAL_HOST_PRICING, Icon: TicketPercent },
+  { title: 'Event Host Pricing', href: APP_ROUTES.ADMIN_PORTAL_HOST_PRICING, Icon: TicketPercent },
   { title: 'Partner Plans', href: APP_ROUTES.ADMIN_PORTAL_PARTNER_PLANS, Icon: CreditCard },
   { title: 'Services & Specialties', href: APP_ROUTES.ADMIN_PORTAL_SERVICES_AND_SPECIALTIES, Icon: Tags },
 ];

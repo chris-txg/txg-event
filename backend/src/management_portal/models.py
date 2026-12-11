@@ -78,9 +78,7 @@ class PartnerPlan(PortalIdentifiedModel):
         validators=[MinValueValidator(Decimal("0"))],
     )
     billing_period_months = models.PositiveIntegerField(default=1, validators=[MinValueValidator(1)])
-    monthly_event_limit = models.PositiveIntegerField(null=True, blank=True)
     monthly_quote_limit = models.PositiveIntegerField(null=True, blank=True)
-    category_limit = models.PositiveIntegerField(null=True, blank=True)
     listing_placement = models.CharField(
         max_length=10, choices=ListingPlacement.choices, default=ListingPlacement.STANDARD,
     )

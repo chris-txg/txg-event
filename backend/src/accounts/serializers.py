@@ -10,6 +10,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from accounts.models import (
     AuditLog,
     CustomerProfile,
+    EventManagerProfile,
     InquiryStatus,
     RoleChoices,
     UserType,
@@ -167,9 +168,28 @@ class UserSummarySerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
-class EventManagerProfileSerializer(serializers.Serializer):
-    business_name = serializers.CharField(max_length=255)
-    city = serializers.CharField(max_length=100)
+class EventManagerProfileSerializer(serializers.ModelSerializer):
+    categories = PartnerCategoryLabelSerializer(source="user.partner_categories", many=True, read_only=True)
+
+    class Meta:
+        model = EventManagerProfile
+        fields = ("business_name", "city", "categories")
+
+
+class EventManagerProfileUpdateSerializer(EventManagerProfileSerializer):
+    category_ids = serializers.ListField(child=PortalIDField(), allow_empty=False, required=False, write_only=True)
+
+    class Meta(EventManagerProfileSerializer.Meta):
+        fields = (*EventManagerProfileSerializer.Meta.fields, "category_ids")
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        ids = validated_data.pop("category_ids", None)
+        categories = resolve_partner_categories(UserType.EVENT_MANAGER, ids) if ids is not None else None
+        profile = super().update(instance, validated_data)
+        if categories is not None:
+            profile.user.partner_categories.set(categories)
+        return profile
 
 
 class UserProfileSerializer(serializers.ModelSerializer):

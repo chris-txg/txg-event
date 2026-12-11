@@ -7,6 +7,7 @@ import requests
 from dateutil.relativedelta import relativedelta
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.exceptions import APIException, PermissionDenied, ValidationError
@@ -84,9 +85,15 @@ def checkout_link(data):
     return link
 
 
+def expired_subscriptions():
+    return Q(current_period_end__lte=timezone.now()) & (
+        Q(cancel_at_period_end=True) | Q(razorpay_subscription_id__isnull=True)
+    )
+
+
 def open_subscriptions(user):
     subscriptions = PartnerSubscription.objects.filter(user=user, status__in=OPEN_STATUSES).exclude(
-        cancel_at_period_end=True, current_period_end__lte=timezone.now(),
+        expired_subscriptions(),
     ).order_by("-created_at", "-pk")
     return subscriptions if test_activation_available() else subscriptions.filter(is_test=False)
 
@@ -95,7 +102,7 @@ def is_valid_subscription(subscription):
     if subscription.status != PartnerSubscription.Status.ACTIVE:
         return False
     if not subscription.razorpay_subscription_id:
-        return True
+        return subscription.current_period_end is None or subscription.current_period_end > timezone.now()
     return bool(subscription.paid_cycles > 0 and subscription.current_period_end and subscription.current_period_end > timezone.now())
 
 
@@ -113,7 +120,7 @@ def choose_plan(user, plan_id, *, test_activation=False):
         PartnerPlan.objects.select_for_update(), audience=audience, is_published=True, **portal_id_lookup(plan_id),
     )
     PartnerSubscription.objects.filter(
-        user=user, status__in=OPEN_STATUSES, cancel_at_period_end=True, current_period_end__lte=timezone.now(),
+        expired_subscriptions(), user=user, status__in=OPEN_STATUSES,
     ).update(status=PartnerSubscription.Status.ENDED, cancel_at_period_end=False)
     if not allow_test:
         PartnerSubscription.objects.filter(user=user, is_test=True, status=PartnerSubscription.Status.ACTIVE).update(
@@ -122,19 +129,16 @@ def choose_plan(user, plan_id, *, test_activation=False):
     subscriptions = open_subscriptions(user)
     existing = subscriptions.filter(razorpay_subscription_id__isnull=False).first()
     if existing:
-        if existing.plan_id != plan.pk:
+        if existing.plan_id != plan.pk or test_activation:
             raise SubscriptionConflict()
-        if not test_activation:
-            return existing
-        if existing.status != PartnerSubscription.Status.PENDING or existing.paid_cycles:
-            raise SubscriptionConflict()
+        return existing
 
     snapshot = {
         "user": user, "plan": plan, "plan_name": plan.name,
         "price": plan.price, "billing_period_months": plan.billing_period_months,
     }
     direct = subscriptions.filter(razorpay_subscription_id__isnull=True)
-    if not plan.price or test_activation or (allow_test and not checkout_available()):
+    if not plan.price or test_activation:
         is_test = bool(plan.price)
         current = direct.filter(plan=plan, is_test=is_test).first()
         if current:

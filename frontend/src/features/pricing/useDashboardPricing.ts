@@ -13,9 +13,7 @@ type PartnerPlan = {
   name: string;
   price: string;
   billing_period_months: number;
-  monthly_event_limit: number | null;
   monthly_quote_limit: number | null;
-  category_limit: number | null;
   listing_placement: 'standard' | 'featured' | 'top';
 };
 
@@ -31,6 +29,7 @@ export type PartnerSubscription = {
   is_test: boolean;
   billing_cycles: number;
   paid_cycles: number;
+  created_at: string;
   current_period_end: string | null;
   cancel_at_period_end: boolean;
 };
@@ -40,6 +39,7 @@ export type PartnerPricing = {
   plans: PartnerPlan[];
   current_subscription: PartnerSubscription | null;
   pending_subscription: PartnerSubscription | null;
+  recent_subscriptions: PartnerSubscription[];
   has_valid_subscription: boolean;
   checkout_available: boolean;
   test_activation_available: boolean;
@@ -78,9 +78,9 @@ export function useDashboardPricing(enabled = true) {
       if (!pricing || pricing.kind === 'host') return false;
       if (pricing.pending_subscription) return 10_000;
       const subscription = pricing.current_subscription;
-      if (!subscription?.is_recurring) return false;
+      if (!subscription) return false;
       const expiry = subscription.current_period_end;
-      if (!pricing.has_valid_subscription || !expiry) return 30_000;
+      if (!pricing.has_valid_subscription || !expiry) return subscription.is_recurring ? 30_000 : false;
       return Math.min(30_000, Math.max(1000, Date.parse(expiry) - Date.now() + 100));
     },
   });

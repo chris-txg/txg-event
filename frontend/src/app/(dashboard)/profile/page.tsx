@@ -6,6 +6,7 @@ import { useAuth } from '@/features/authentication/context/AuthContext';
 import { ProfileHeader } from '@/features/profile/components/ProfileHeader';
 import { CustomerProfileCard } from '@/features/profile/components/CustomerProfileCard';
 import { VendorProfileCard } from '@/features/profile/components/VendorProfileCard';
+import { PartnerBusinessProfileEditor } from '@/features/profile/components/PartnerBusinessProfileEditor';
 import { ChangePasswordForm } from '@/features/profile/components/ChangePasswordForm';
 import { Spinner } from '@/components/ui/Spinner';
 import { Button } from '@/components/ui/Button';
@@ -83,16 +84,13 @@ export default function ProfilePage() {
         )}
 
         {user.event_manager_profile && (
-          <section className="rounded-2xl border border-[#E9DDE1] bg-white p-6">
-            <h2 className="text-sm font-bold text-[#30232A]">Event Manager Profile</h2>
-            <p className="mt-2 font-semibold">{user.event_manager_profile.business_name}</p>
-            <p className="text-sm text-stone-600">{user.event_manager_profile.city}</p>
-          </section>
+          <PartnerBusinessProfileEditor profile={user.event_manager_profile} audience="event_managers" onProfileUpdated={refreshSession} />
         )}
 
         {user.vendor_profile && (
           <>
             <VendorProfileCard profile={user.vendor_profile} />
+            <PartnerBusinessProfileEditor profile={user.vendor_profile} audience="service_providers" onProfileUpdated={refreshSession} />
             <div className="bg-white rounded-2xl border border-[#E9DDE1] p-6 shadow-xs space-y-4 text-left">
               <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#F8EFF2]">
                 <div className="flex items-center gap-2">
