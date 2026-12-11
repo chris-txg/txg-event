@@ -4,9 +4,10 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.http import HttpRequest
 
-from accounts.models import AuditLog, CustomerProfile, VendorInquiry, VendorProfile
+from accounts.models import AuditLog, CustomerProfile, EventManagerProfile, VendorInquiry, VendorProfile
 
 User = get_user_model()
+admin.site.register(EventManagerProfile)
 
 
 class CustomerProfileInline(admin.StackedInline):
@@ -87,32 +88,34 @@ class UserAdmin(BaseUserAdmin):
 class CustomerProfileAdmin(admin.ModelAdmin):
     list_display = (
         "user",
-        "customer_type",
         "company_name",
         "gst_number",
         "city",
         "created_at",
     )
-    list_filter = ("customer_type", "city")
+    list_filter = ("city",)
     search_fields = ("user__username", "user__email", "company_name", "gst_number", "city")
     ordering = ("-created_at",)
-    readonly_fields = ("id", "created_at", "updated_at")
+    readonly_fields = ("id", "customer_type", "created_at", "updated_at")
 
 
 @admin.register(VendorProfile)
 class VendorProfileAdmin(admin.ModelAdmin):
     list_display = (
         "business_name",
-        "business_category",
+        "service_category_names",
         "user",
         "city",
         "is_verified_vendor",
         "created_at",
     )
-    list_filter = ("business_category", "is_verified_vendor", "city")
+    list_filter = ("is_verified_vendor", "city")
     search_fields = ("business_name", "user__username", "user__email", "gst_number", "city")
     ordering = ("-created_at",)
-    readonly_fields = ("id", "created_at", "updated_at")
+    readonly_fields = ("id", "business_category", "created_at", "updated_at")
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related("user").prefetch_related("user__partner_categories")
 
 
 @admin.register(AuditLog)

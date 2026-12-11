@@ -1,0 +1,87 @@
+import { useQuery } from '@tanstack/react-query';
+import { BFF_ENDPOINTS } from '@/config/endpoints';
+import { useAuth } from '@/features/authentication/context/AuthContext';
+import { bffFetch } from '@/lib/api/bff-client';
+import { isPartnerAccount } from './plan-routing';
+
+export type HostPricing = { event_price: string; signup_credits: number };
+const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0 });
+export const formatPricingAmount = (amount: string) => rupees.format(Number(amount));
+
+type PartnerPlan = {
+  id: string;
+  name: string;
+  price: string;
+  billing_period_months: number;
+  monthly_event_limit: number | null;
+  monthly_quote_limit: number | null;
+  category_limit: number | null;
+  listing_placement: 'standard' | 'featured' | 'top';
+};
+
+export type PartnerSubscription = {
+  id: string;
+  plan_id: string;
+  plan_name: string;
+  price: string;
+  billing_period_months: number;
+  status: 'pending' | 'active' | 'past_due' | 'ended';
+  checkout_url: string;
+  is_recurring: boolean;
+  is_test: boolean;
+  billing_cycles: number;
+  paid_cycles: number;
+  current_period_end: string | null;
+  cancel_at_period_end: boolean;
+};
+
+export type PartnerPricing = {
+  kind: 'service_provider' | 'event_manager';
+  plans: PartnerPlan[];
+  current_subscription: PartnerSubscription | null;
+  pending_subscription: PartnerSubscription | null;
+  has_valid_subscription: boolean;
+  checkout_available: boolean;
+  test_activation_available: boolean;
+};
+
+type DashboardPricing = { kind: 'host'; pricing: HostPricing } | PartnerPricing;
+
+export const dashboardPricingKey = (user?: { id: string; user_type: string } | null) => ['dashboard-pricing', user?.id, user?.user_type] as const;
+
+export function hasValidPartnerPlan(pricing?: DashboardPricing) {
+  return Boolean(pricing && pricing.kind !== 'host' && pricing.has_valid_subscription);
+}
+
+export async function fetchDashboardPricing(signal?: AbortSignal) {
+  const timeout = AbortSignal.timeout(10_000);
+  const result = await bffFetch<DashboardPricing>(BFF_ENDPOINTS.PRICING, {
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    cache: 'no-store',
+  });
+  if (!result.ok || !result.data) throw new Error('Unable to load pricing. Please try again.');
+  return result.data;
+}
+
+export function useDashboardPricing(enabled = true) {
+  const { user } = useAuth();
+  return useQuery({
+    queryKey: dashboardPricingKey(user),
+    enabled: enabled && (user?.user_type === 'CUSTOMER' || isPartnerAccount(user)),
+    queryFn: ({ signal }) => fetchDashboardPricing(signal),
+    staleTime: 15_000,
+    retry: false,
+    networkMode: 'always',
+    refetchOnWindowFocus: true,
+    refetchInterval: query => {
+      const pricing = query.state.data;
+      if (!pricing || pricing.kind === 'host') return false;
+      if (pricing.pending_subscription) return 10_000;
+      const subscription = pricing.current_subscription;
+      if (!subscription?.is_recurring) return false;
+      const expiry = subscription.current_period_end;
+      if (!pricing.has_valid_subscription || !expiry) return 30_000;
+      return Math.min(30_000, Math.max(1000, Date.parse(expiry) - Date.now() + 100));
+    },
+  });
+}

@@ -1,7 +1,9 @@
+import type { PartnerCategory } from '@/features/authentication/types/auth.types';
+
 export interface VendorDirectoryItem {
   id: string;
   business_name: string;
-  business_category: string;
+  categories: PartnerCategory[];
   category_display: string;
   description: string;
   city: string;
@@ -150,16 +152,3 @@ export interface VendorProjectDetail extends VendorProjectAssignment {
   target_audience?: string;
   required_services?: string[];
 }
-
-export const VENDOR_CATEGORY_LABELS: Record<string, string> = {
-  VENUE: 'Venue & Spaces',
-  CATERING: 'Catering & Hospitality',
-  AV_TECH: 'Audio-Visual & Tech',
-  DECOR: 'Decor & Styling',
-  PHOTOGRAPHY: 'Photography & Media',
-  ENTERTAINMENT: 'Entertainment & Talent',
-  LOGISTICS: 'Logistics & Transport',
-  SECURITY: 'Security & Crowd Mgmt',
-  MARKETING: 'Marketing & PR',
-  OTHER: 'Other Services',
-};

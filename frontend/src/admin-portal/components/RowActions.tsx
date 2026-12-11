@@ -1,11 +1,15 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { ChevronDown, Eye, KeyRound, Pencil, UserRoundCheck, UserRoundX } from 'lucide-react';
 import { resourceEditUrl, resourceUrl } from '../config';
 import type { ResourceKey, ResourceRow } from '../types';
 import s from '../styles/portal.module.css';
 
-export function RowActions({ resource, row, pending, changeStatus }: { resource: ResourceKey; row: ResourceRow; pending: boolean; changeStatus: () => void }) {
+export function RowActionsMenu({ name, disabled, children }: {
+  name: string;
+  disabled?: boolean;
+  children: ReactNode;
+}) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -31,11 +35,12 @@ export function RowActions({ resource, row, pending, changeStatus }: { resource:
     return () => { window.removeEventListener('scroll', dismiss, true); window.removeEventListener('resize', dismiss); };
   }, [open]);
   return <>
-    <button ref={trigger} type="button" className={s.actionsTrigger} aria-label={`Actions for ${row.name}`} aria-haspopup="menu" aria-expanded={open} aria-controls={id} popoverTarget={id}
+    <button ref={trigger} type="button" className={s.actionsTrigger} disabled={disabled} aria-label={`Actions for ${name}`} aria-haspopup="menu" aria-expanded={open} aria-controls={id} popoverTarget={id}
       onClick={() => { focusLast.current = false; place(); }}
       onKeyDown={event => { if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); focusLast.current = event.key === 'ArrowUp'; place(); menu.current?.showPopover(); } }}>Actions<ChevronDown size={14} /></button>
-    <div ref={menu} id={id} popover="auto" role="menu" aria-label={`Actions for ${row.name}`} className={s.actionMenu} style={position}
+    <div ref={menu} id={id} popover="auto" role="menu" aria-label={`Actions for ${name}`} className={s.actionMenu} style={position}
       onToggle={event => { const expanded = event.newState === 'open'; setOpen(expanded); if (expanded) { place(); const items = menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)'); if (items?.length) items[focusLast.current ? items.length - 1 : 0].focus({ preventScroll: true }); } }}
+      onClickCapture={event => { if (event.target instanceof Element && event.target.closest('[role="menuitem"]')) close(); }}
       onKeyDown={event => {
         if (event.key === 'Tab') { close(); return; }
         if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
@@ -45,9 +50,15 @@ export function RowActions({ resource, row, pending, changeStatus }: { resource:
         const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : (current + (event.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length;
         items[next]?.focus();
       }}>
-      <Link role="menuitem" tabIndex={-1} href={resourceUrl(resource, row.id)} onClick={close}><Eye size={15} />View</Link>
-      {row.editable && <><Link role="menuitem" tabIndex={-1} href={resourceEditUrl(resource, row.id)} onClick={close}><Pencil size={15} />Edit</Link><Link role="menuitem" tabIndex={-1} href={`${resourceUrl(resource, row.id)}/password`} onClick={close}><KeyRound size={15} />Change password</Link></>}
-      {row.can_change_status && <button role="menuitem" tabIndex={-1} type="button" className={row.is_active ? s.actionMenuDanger : undefined} disabled={pending} onClick={() => { close(); changeStatus(); }}>{row.is_active ? <UserRoundX size={15} /> : <UserRoundCheck size={15} />}{row.is_active ? 'Deactivate' : 'Activate'}</button>}
+      {children}
     </div>
   </>;
+}
+
+export function RowActions({ resource, row, pending, changeStatus }: { resource: ResourceKey; row: ResourceRow; pending: boolean; changeStatus: () => void }) {
+  return <RowActionsMenu name={row.name}>
+    <Link role="menuitem" tabIndex={-1} href={resourceUrl(resource, row.id)}><Eye size={15} />View</Link>
+    {row.editable && <><Link role="menuitem" tabIndex={-1} href={resourceEditUrl(resource, row.id)}><Pencil size={15} />Edit</Link><Link role="menuitem" tabIndex={-1} href={`${resourceUrl(resource, row.id)}/password`}><KeyRound size={15} />Change password</Link></>}
+    {row.can_change_status && <button role="menuitem" tabIndex={-1} type="button" className={row.is_active ? s.actionMenuDanger : undefined} disabled={pending} onClick={changeStatus}>{row.is_active ? <UserRoundX size={15} /> : <UserRoundCheck size={15} />}{row.is_active ? 'Deactivate' : 'Activate'}</button>}
+  </RowActionsMenu>;
 }

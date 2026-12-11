@@ -99,6 +99,7 @@ export const vendorClientService = {
     projectId: string,
     payload: {
       vendor_id: string;
+      category_id?: string;
       service_type?: string;
       status?: EventVendorStatus;
       agreed_budget?: number | string | null;

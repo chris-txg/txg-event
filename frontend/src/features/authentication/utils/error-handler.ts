@@ -26,12 +26,12 @@ export function handleFormApiErrors<T extends FieldValues>(
         genericMessage = val.join(' ');
       } else if (Array.isArray(val) && val.length > 0) {
         // Direct field error (e.g. username, email, password)
-        setError(key as Path<T>, {
+        setError((key === 'phone_number' ? 'phone' : key) as Path<T>, {
           type: 'server',
           message: String(val[0]),
         });
       } else if (typeof val === 'string') {
-        setError(key as Path<T>, {
+        setError((key === 'phone_number' ? 'phone' : key) as Path<T>, {
           type: 'server',
           message: val,
         });

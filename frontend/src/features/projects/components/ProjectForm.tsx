@@ -32,6 +32,8 @@ import {
 } from 'lucide-react';
 import { Spinner } from '@/components/ui/Spinner';
 import { PhoneInput } from '@/components/ui/PhoneInput';
+import { useAuth } from '@/features/authentication/context/AuthContext';
+import { HostPricingNotice } from '@/features/pricing/DashboardPricing';
 import { scrollToFirstFormError, preventNonNumericInput, getTodayDateString } from '@/lib/utils/formValidation';
 import { getFieldClass } from '@/lib/utils/formStyles';
 
@@ -54,8 +56,10 @@ export function ProjectForm({
   existingDocuments = [],
   onDeleteDocument,
 }: ProjectFormProps) {
+  const { user } = useAuth();
   const isDraftMode = mode === 'edit' && initialData?.status === 'draft';
   const isCreatedMode = mode === 'edit' && initialData?.status === 'created';
+  const canSubmitCreated = isCreatedMode || user?.user_type !== 'VENDOR';
 
   const [minDate, setMinDate] = useState<string | undefined>(undefined);
 
@@ -293,6 +297,7 @@ export function ProjectForm({
   };
 
   const onSubmitCreated = async (data: ProjectFormData) => {
+    if (!canSubmitCreated) return;
     setLocalSubmitError(null);
     const formData = buildFormData(data, 'created');
     await onSubmit(formData, 'created');
@@ -382,7 +387,7 @@ export function ProjectForm({
           )}
           <button
             type="button"
-            disabled={isSubmitting}
+            disabled={isSubmitting || !canSubmitCreated}
             onClick={handleSubmit(onSubmitCreated, handleInvalidSubmit)}
             className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-[#762D46] hover:bg-[#542037] text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer disabled:opacity-50"
           >
@@ -399,6 +404,8 @@ export function ProjectForm({
           </button>
         </div>
       </div>
+
+      {mode === 'create' && user?.user_type === 'CUSTOMER' && <HostPricingNotice />}
 
       {/* 4-Tab Bar */}
       <div className="bg-white rounded-2xl border border-[#E9DDE1] p-1.5 shadow-xs grid grid-cols-2 sm:grid-cols-4 gap-1.5">
@@ -1178,7 +1185,7 @@ export function ProjectForm({
             )}
             <button
               type="button"
-              disabled={isSubmitting}
+              disabled={isSubmitting || !canSubmitCreated}
               onClick={handleSubmit(onSubmitCreated, handleInvalidSubmit)}
               className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-[#762D46] hover:bg-[#542037] text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer disabled:opacity-50"
             >

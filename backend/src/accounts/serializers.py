@@ -10,18 +10,18 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from accounts.models import (
     AuditLog,
     CustomerProfile,
-    CustomerType,
     InquiryStatus,
     RoleChoices,
     UserType,
-    VendorCategory,
     VendorInquiry,
     VendorInquiryReply,
     VendorProfile,
 )
+from accounts.partner_categories import resolve_partner_categories
 from accounts.services import AuthService
 from accounts.validators import validate_gst_number, validate_pan_number
 from core.utils.images import validate_image_file
+from management_portal.api.identifiers import PortalIDField
 
 User = get_user_model()
 
@@ -40,22 +40,6 @@ def _validate_alpha_name(value: str, label: str, *, required: bool = False) -> s
     if cleaned and not cleaned.isalpha():
         raise serializers.ValidationError(f"{label} must contain only alphabets.")
     return cleaned
-
-
-def _validate_b2b_customer_requirements(customer_data: Optional[dict[str, Any]]) -> None:
-    if not customer_data:
-        return
-    cust_type = customer_data.get("customer_type", CustomerType.B2C)
-    if cust_type == CustomerType.B2B:
-        if not customer_data.get("gst_number"):
-            raise serializers.ValidationError(
-                {"customer_profile": {"gst_number": "GST Number is required for B2B corporate customers."}}
-            )
-        if not customer_data.get("company_name"):
-            raise serializers.ValidationError(
-                {"customer_profile": {"company_name": "Company Name is required for B2B corporate customers."}}
-            )
-        validate_gst_number(customer_data["gst_number"])
 
 
 def _validate_vendor_requirements(vendor_data: Optional[dict[str, Any]]) -> None:
@@ -88,7 +72,7 @@ class CustomerProfileSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
-        read_only_fields = ["id", "created_at", "updated_at"]
+        read_only_fields = ["id", "customer_type", "created_at", "updated_at"]
 
     def validate_gst_number(self, value: Optional[str]) -> Optional[str]:
         if value:
@@ -100,26 +84,25 @@ class CustomerProfileSerializer(serializers.ModelSerializer):
             return validate_pan_number(value)
         return value
 
-    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
-        customer_type = attrs.get("customer_type", getattr(self.instance, "customer_type", CustomerType.B2C))
-        gst_number = attrs.get("gst_number", getattr(self.instance, "gst_number", None))
-        company_name = attrs.get("company_name", getattr(self.instance, "company_name", None))
 
-        if customer_type == CustomerType.B2B:
-            if not gst_number:
-                raise serializers.ValidationError({"gst_number": "GST Number is mandatory for B2B corporate customers."})
-            if not company_name:
-                raise serializers.ValidationError({"company_name": "Company Name is mandatory for B2B corporate customers."})
-        return attrs
+class PartnerCategoryLabelSerializer(serializers.Serializer):
+    id = serializers.UUIDField(read_only=True)
+    name = serializers.CharField(read_only=True)
 
 
 class VendorProfileSerializer(serializers.ModelSerializer):
+    categories = PartnerCategoryLabelSerializer(source="service_categories", many=True, read_only=True)
+    category_ids = serializers.ListField(child=PortalIDField(), allow_empty=False, required=False, write_only=True)
+    business_category = serializers.CharField(max_length=120, required=False, allow_blank=True)
+
     class Meta:
         model = VendorProfile
         fields = [
             "id",
             "business_name",
             "business_category",
+            "categories",
+            "category_ids",
             "description",
             "gst_number",
             "pan_number",
@@ -136,6 +119,21 @@ class VendorProfileSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
         read_only_fields = ["id", "is_verified_vendor", "created_at", "updated_at"]
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data["business_category"] = instance.service_category_code()
+        return data
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        ids = validated_data.pop("category_ids", None)
+        legacy_code = validated_data.pop("business_category", None)
+        categories = resolve_partner_categories(UserType.VENDOR, ids, legacy_code) if ids is not None or legacy_code else None
+        profile = super().update(instance, validated_data)
+        if categories is not None:
+            profile.user.partner_categories.set(categories)
+        return profile
 
     def validate_gst_number(self, value: Optional[str]) -> Optional[str]:
         if value:
@@ -169,10 +167,16 @@ class UserSummarySerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+class EventManagerProfileSerializer(serializers.Serializer):
+    business_name = serializers.CharField(max_length=255)
+    city = serializers.CharField(max_length=100)
+
+
 class UserProfileSerializer(serializers.ModelSerializer):
     """Detailed serializer for current user profile view and updates."""
     customer_profile = CustomerProfileSerializer(read_only=True)
     vendor_profile = VendorProfileSerializer(read_only=True)
+    event_manager_profile = EventManagerProfileSerializer(read_only=True)
     avatar = serializers.ImageField(required=False, allow_null=True)
 
     class Meta:
@@ -193,6 +197,7 @@ class UserProfileSerializer(serializers.ModelSerializer):
             "is_staff",
             "customer_profile",
             "vendor_profile",
+            "event_manager_profile",
             "created_at",
             "updated_at",
         ]
@@ -240,6 +245,11 @@ class RegisterSerializer(serializers.ModelSerializer):
     password_confirm = serializers.CharField(write_only=True, required=True, style={"input_type": "password"})
     customer_profile = CustomerProfileSerializer(required=False)
     vendor_profile = VendorProfileSerializer(required=False)
+    event_manager_profile = EventManagerProfileSerializer(required=False, write_only=True)
+    category_ids = serializers.ListField(
+        child=PortalIDField(),
+        allow_empty=False, required=False, write_only=True,
+    )
     avatar = serializers.ImageField(required=False, allow_null=True)
 
     class Meta:
@@ -257,6 +267,8 @@ class RegisterSerializer(serializers.ModelSerializer):
             "phone_number",
             "customer_profile",
             "vendor_profile",
+            "event_manager_profile",
+            "category_ids",
         ]
 
     def validate_avatar(self, value: Any) -> Any:
@@ -285,20 +297,28 @@ class RegisterSerializer(serializers.ModelSerializer):
         validate_password(attrs["password"], user=user_instance)
 
         user_type = attrs.get("user_type", UserType.CUSTOMER)
-        customer_data = attrs.get("customer_profile")
         vendor_data = attrs.get("vendor_profile")
+        category_ids = attrs.get("category_ids")
 
-        if user_type == UserType.ADMIN:
+        if user_type in (UserType.ADMIN, UserType.ADMIN_STAFF):
             raise serializers.ValidationError({"user_type": "Cannot self-register as an Admin account."})
 
-        if user_type == UserType.CUSTOMER:
-            _validate_b2b_customer_requirements(customer_data)
-        elif user_type == UserType.VENDOR:
+        if user_type == UserType.VENDOR:
             _validate_vendor_requirements(vendor_data)
+            if category_ids is None:
+                category_ids = vendor_data.get("category_ids")
+            attrs["partner_categories"] = resolve_partner_categories(user_type, category_ids, vendor_data.get("business_category"))
+        elif user_type == UserType.EVENT_MANAGER:
+            if "event_manager_profile" not in attrs:
+                raise serializers.ValidationError({"event_manager_profile": {"business_name": "Provide your studio or business details."}})
+            attrs["partner_categories"] = resolve_partner_categories(user_type, category_ids)
         elif user_type == UserType.PARTICIPANT:
             attrs.pop("customer_profile", None)
             attrs.pop("vendor_profile", None)
             attrs["role"] = RoleChoices.ATTENDEE
+
+        if category_ids is not None and user_type not in (UserType.VENDOR, UserType.EVENT_MANAGER):
+            raise serializers.ValidationError({"category_ids": "Categories are only available to partner accounts."})
 
         return attrs
 
@@ -370,8 +390,8 @@ class RoleUpgradeSerializer(serializers.Serializer):
 
     target_user_type = serializers.ChoiceField(
         choices=[
-            (UserType.CUSTOMER, "Event Organizer (Customer)"),
-            (UserType.VENDOR, "Service Vendor"),
+            (UserType.CUSTOMER, "Event Host"),
+            (UserType.VENDOR, "Service Provider"),
         ],
         required=True,
     )
@@ -379,11 +399,12 @@ class RoleUpgradeSerializer(serializers.Serializer):
     vendor_profile = VendorProfileSerializer(required=False)
 
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
-        target_type = attrs["target_user_type"]
-        if target_type == UserType.CUSTOMER:
-            _validate_b2b_customer_requirements(attrs.get("customer_profile"))
-        elif target_type == UserType.VENDOR:
-            _validate_vendor_requirements(attrs.get("vendor_profile"))
+        if attrs["target_user_type"] == UserType.VENDOR:
+            vendor_data = attrs.get("vendor_profile")
+            _validate_vendor_requirements(vendor_data)
+            attrs["partner_categories"] = resolve_partner_categories(
+                UserType.VENDOR, vendor_data.get("category_ids"), vendor_data.get("business_category"),
+            )
         return attrs
 
 
@@ -498,7 +519,9 @@ class VendorDirectorySerializer(serializers.ModelSerializer):
     """Public serializer for listing and exploring vendors in the directory."""
     avatar = serializers.ImageField(source="user.avatar", read_only=True)
     phone_number = serializers.CharField(source="user.phone_number", read_only=True, default="")
-    category_display = serializers.CharField(source="get_business_category_display", read_only=True)
+    categories = PartnerCategoryLabelSerializer(source="service_categories", many=True, read_only=True)
+    business_category = serializers.CharField(source="service_category_code", read_only=True)
+    category_display = serializers.CharField(source="service_category_names", read_only=True)
 
     class Meta:
         model = VendorProfile
@@ -507,6 +530,7 @@ class VendorDirectorySerializer(serializers.ModelSerializer):
             "business_name",
             "business_category",
             "category_display",
+            "categories",
             "description",
             "city",
             "state",
@@ -613,7 +637,7 @@ class VendorInquiryReplyCreateSerializer(serializers.Serializer):
 
 class VendorInquirySerializer(serializers.ModelSerializer):
     vendor_business_name = serializers.CharField(source="vendor.business_name", read_only=True)
-    vendor_category = serializers.CharField(source="vendor.business_category", read_only=True)
+    vendor_category = serializers.CharField(source="vendor.service_category_names", read_only=True)
     vendor_phone = serializers.CharField(source="vendor.user.phone_number", read_only=True, default="")
     project_name = serializers.CharField(source="project.project_name", read_only=True, default=None)
     status_display = serializers.CharField(source="get_status_display", read_only=True)

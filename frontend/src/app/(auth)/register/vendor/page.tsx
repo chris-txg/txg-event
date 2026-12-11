@@ -1,12 +1,12 @@
 import React from 'react';
 import { Metadata } from 'next';
-import { VendorRegisterForm } from '@/features/authentication/forms/VendorRegisterForm';
+import { PartnerRegisterForm } from '@/features/authentication/forms/VendorRegisterForm';
 
 export const metadata: Metadata = {
-  title: 'Vendor Registration — Event Manager',
-  description: 'Join Event Manager as a verified service vendor.',
+  title: 'Service Provider Registration',
+  description: 'Register as an event service provider.',
 };
 
 export default function VendorRegisterPage() {
-  return <VendorRegisterForm />;
+  return <PartnerRegisterForm userType="VENDOR" />;
 }

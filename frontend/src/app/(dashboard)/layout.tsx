@@ -1,27 +1,40 @@
 'use client';
 
 import React, { useState, useEffect, Suspense } from 'react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
+import { Spinner } from '@/components/ui/Spinner';
 import { useAuth } from '@/features/authentication/context/AuthContext';
 import { isAdminPortalUser } from '@/admin-portal/login-routing';
 import { APP_ROUTES } from '@/config/endpoints';
 import { DashboardHeader } from '@/components/layout/DashboardHeader';
 import { DashboardSidebar } from '@/components/layout/DashboardSidebar';
+import { choosePlanPath, isPartnerAccount } from '@/features/pricing/plan-routing';
+import { hasValidPartnerPlan, useDashboardPricing } from '@/features/pricing/useDashboardPricing';
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const { user, isLoading } = useAuth();
   const router = useRouter();
+  const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const isAdmin = isAdminPortalUser(user);
+  const needsSubscription = !isAdmin && isPartnerAccount(user);
+  const pricing = useDashboardPricing(needsSubscription);
+  const subscriptionBlocked = needsSubscription && !(pricing.isSuccess && hasValidPartnerPlan(pricing.data));
 
   useEffect(() => {
-    if (!isLoading && !user) {
+    if (isLoading) return;
+    if (!user) {
       router.replace(APP_ROUTES.LOGIN);
-    } else if (!isLoading && user && isAdminPortalUser(user)) {
+    } else if (isAdmin) {
       router.replace(APP_ROUTES.ADMIN_PORTAL);
+    } else if (subscriptionBlocked && !pricing.isPending) {
+      router.replace(choosePlanPath(`${pathname}${window.location.search}`));
     }
-  }, [user, isLoading, router]);
+  }, [user, isLoading, isAdmin, subscriptionBlocked, pricing.isPending, pathname, router]);
 
-  if (isLoading || !user || isAdminPortalUser(user)) return <div role="status">Loading your account?</div>;
+  if (isLoading || !user || isAdmin || subscriptionBlocked) {
+    return <div className="grid min-h-screen place-items-center"><Spinner aria-label="Loading your workspace" /></div>;
+  }
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FBF7F8]">

@@ -21,6 +21,8 @@ class IsNotParticipant(permissions.BasePermission):
         user = request.user
         if not user or not user.is_authenticated:
             return False
+        if user.is_portal_staff:
+            return False
         if user.is_staff or user.is_superuser:
             return True
         return getattr(user, "user_type", None) != UserType.PARTICIPANT

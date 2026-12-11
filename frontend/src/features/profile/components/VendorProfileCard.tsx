@@ -65,10 +65,10 @@ export function VendorProfileCard({ profile }: VendorProfileCardProps) {
           <div>
             <span className="text-xs font-semibold text-stone-500 uppercase tracking-wider block flex items-center gap-1.5">
               <Tag className="h-3.5 w-3.5 text-[#762D46]" />
-              Service Category
+              Service Categories
             </span>
             <span className="text-sm font-bold text-[#762D46] mt-1 block">
-              {profile.business_category}
+              {profile.categories.map(category => category.name).join(', ') || 'None listed'}
             </span>
           </div>
 

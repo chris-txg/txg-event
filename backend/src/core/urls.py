@@ -20,6 +20,13 @@ from django.urls import include, path
 from django.conf import settings
 from django.conf.urls.static import static
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
+from management_portal.views import (
+    DashboardPricingView,
+    PartnerRazorpayWebhookView,
+    PartnerSubscriptionActionView,
+    PartnerSubscriptionView,
+    SignupOptionsView,
+)
 
 urlpatterns = [
     path("admin/dj-control-room-base/", include("dj_control_room_base.urls")),  # for base
@@ -31,6 +38,14 @@ urlpatterns = [
     path("admin/dj_signals_panel/", include("dj_signals_panel.urls")),
     path('admin/', admin.site.urls),
     path('api/admin-portal/', include('management_portal.urls')),
+    path('api/pricing/', DashboardPricingView.as_view(), name='dashboard-pricing'),
+    path('api/signup-options/', SignupOptionsView.as_view(), name='signup-options'),
+    path('api/partner-subscriptions/', PartnerSubscriptionView.as_view(), name='choose-partner-plan'),
+    path('api/partner-subscriptions/<uuid:pk>/sync/', PartnerSubscriptionActionView.as_view(), name='sync-partner-subscription'),
+    path('api/partner-subscriptions/<uuid:pk>/cancel/', PartnerSubscriptionActionView.as_view(cancel=True), name='cancel-partner-subscription'),
+    path('api/partner-subscriptions/<int:pk>/sync/', PartnerSubscriptionActionView.as_view(), name='sync-partner-subscription'),
+    path('api/partner-subscriptions/<int:pk>/cancel/', PartnerSubscriptionActionView.as_view(cancel=True), name='cancel-partner-subscription'),
+    path('api/partner-subscriptions/razorpay-webhook/', PartnerRazorpayWebhookView.as_view(), name='partner-razorpay-webhook'),
     path("__reload__/", include("django_browser_reload.urls")),
     path('', include('accounts.urls')),
     path('', include('projects.urls')),

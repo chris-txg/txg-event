@@ -15,7 +15,7 @@ from accounts.models import (
     AuditAction,
     AuditLog,
     CustomerProfile,
-    CustomerType,
+    EventManagerProfile,
     RoleChoices,
     UserType,
     VendorProfile,
@@ -112,20 +112,31 @@ class AuthService:
         validated_data.pop("password_confirm", None)
         customer_data = validated_data.pop("customer_profile", None)
         vendor_data = validated_data.pop("vendor_profile", None)
+        manager_data = validated_data.pop("event_manager_profile", None)
+        validated_data.pop("category_ids", None)
+        categories = validated_data.pop("partner_categories", [])
 
         with transaction.atomic():
             user = User(**validated_data)
+            if user.user_type in (UserType.CUSTOMER, UserType.EVENT_MANAGER):
+                user.role = RoleChoices.ORGANIZER
             user.set_password(password)
             user.save()
 
             if user.user_type == UserType.CUSTOMER:
                 CustomerProfile.objects.create(user=user, **(customer_data or {}))
             elif user.user_type == UserType.VENDOR:
-                VendorProfile.objects.create(user=user, **(vendor_data or {}))
+                profile = {key: value for key, value in (vendor_data or {}).items() if key not in ("category_ids", "business_category")}
+                VendorProfile.objects.create(user=user, **profile)
+            elif user.user_type == UserType.EVENT_MANAGER:
+                EventManagerProfile.objects.create(user=user, **manager_data)
             elif user.user_type == UserType.PARTICIPANT:
                 if user.role != RoleChoices.ATTENDEE:
                     user.role = RoleChoices.ATTENDEE
                     user.save(update_fields=["role"])
+
+            if categories:
+                user.partner_categories.set(categories)
 
             record_audit_log(
                 action=AuditAction.REGISTER,
@@ -139,13 +150,19 @@ class AuthService:
                 },
             )
 
-            # Enterprise Celery trigger: dispatch email verification task only after commit
+            # Signup does not consume task results or wait for publish retries.
             from accounts.tasks import process_user_avatar_to_webp, send_verification_email
             user_id = str(user.id)
-            transaction.on_commit(lambda: send_verification_email.delay(user_id))
+            transaction.on_commit(
+                lambda: send_verification_email.apply_async(args=(user_id,), retry=False, ignore_result=True),
+                robust=True,
+            )
 
             if user.avatar:
-                transaction.on_commit(lambda: process_user_avatar_to_webp.delay(user_id))
+                transaction.on_commit(
+                    lambda: process_user_avatar_to_webp.apply_async(args=(user_id,), retry=False, ignore_result=True),
+                    robust=True,
+                )
 
         return user
 
@@ -362,16 +379,16 @@ class AuthService:
             if target_type == UserType.CUSTOMER:
                 cust_payload = dict(customer_data or {})
                 CustomerProfile.objects.update_or_create(user=locked_user, defaults=cust_payload)
-                cust_type = cust_payload.get("customer_type", CustomerType.B2C)
                 locked_user.user_type = UserType.CUSTOMER
-                locked_user.role = RoleChoices.COOPERATE if cust_type == CustomerType.B2B else RoleChoices.ORGANIZER
+                locked_user.role = RoleChoices.ORGANIZER
                 locked_user.save(update_fields=["user_type", "role", "updated_at"])
             elif target_type == UserType.VENDOR:
-                vend_payload = dict(vendor_data or {})
+                vend_payload = {key: value for key, value in (vendor_data or {}).items() if key not in ("category_ids", "business_category")}
                 VendorProfile.objects.update_or_create(user=locked_user, defaults=vend_payload)
                 locked_user.user_type = UserType.VENDOR
                 locked_user.role = RoleChoices.ATTENDEE
                 locked_user.save(update_fields=["user_type", "role", "updated_at"])
+                locked_user.partner_categories.set(validated_data["partner_categories"])
             else:
                 raise ValidationError({"target_user_type": "Invalid upgrade target role."})
 

@@ -83,6 +83,7 @@ class EventProjectListCreateView(generics.ListCreateAPIView):
         responses={
             status.HTTP_201_CREATED: EventProjectDetailSerializer,
             status.HTTP_400_BAD_REQUEST: OpenApiResponse(description="Validation error."),
+            status.HTTP_403_FORBIDDEN: OpenApiResponse(description="This account type cannot create events."),
         },
     )
     def post(self, request: Request, *args: Any, **kwargs: Any) -> Response:
@@ -250,7 +251,7 @@ class EventVendorListCreateView(generics.ListCreateAPIView):
     )
     def get_queryset(self) -> Any:
         project = self.get_project()
-        qs = EventVendor.objects.filter(project=project).select_related("vendor__user")
+        qs = EventVendor.objects.filter(project=project).select_related("vendor__user").prefetch_related("vendor__user__partner_categories")
 
         category = self.request.query_params.get("category") or self.request.query_params.get("service_type")
         if category:

@@ -7,6 +7,7 @@ from django.db import models
 from django.utils import timezone
 
 from accounts.validators import validate_gst_number, validate_pan_number
+from core.model_identifiers import PortalIdentifiedModel
 
 
 def avatar_upload_path(instance: Any, filename: str) -> str:
@@ -16,27 +17,17 @@ def avatar_upload_path(instance: Any, filename: str) -> str:
 
 
 class UserType(models.TextChoices):
-    VENDOR = 'VENDOR', 'Vendor'
-    CUSTOMER = 'CUSTOMER', 'Customer'
+    VENDOR = 'VENDOR', 'Service Provider'
+    CUSTOMER = 'CUSTOMER', 'Event Host'
+    EVENT_MANAGER = 'EVENT_MANAGER', 'Event Manager'
     PARTICIPANT = 'PARTICIPANT', 'Participant'
     ADMIN = 'ADMIN', 'Admin'
+    ADMIN_STAFF = 'ADMIN_STAFF', 'Admin Staff'
 
 
 class CustomerType(models.TextChoices):
     B2C = 'B2C', 'Business to Consumer (Individual)'
     B2B = 'B2B', 'Business to Business (Corporate)'
-
-
-class VendorCategory(models.TextChoices):
-    VENUE = 'VENUE', 'Venue & Event Spaces'
-    CATERING = 'CATERING', 'Catering & Beverages'
-    PHOTOGRAPHY = 'PHOTOGRAPHY', 'Photography & Videography'
-    AUDIO_VISUAL = 'AUDIO_VISUAL', 'Audio, Visual & Lighting'
-    DECORATION = 'DECORATION', 'Decoration, Stage & Fabrication'
-    SECURITY = 'SECURITY', 'Security & Crowd Management'
-    ENTERTAINMENT = 'ENTERTAINMENT', 'Music, DJ & Entertainment'
-    TRANSPORT = 'TRANSPORT', 'Transport & Logistics'
-    OTHER = 'OTHER', 'Other Services'
 
 
 class RoleChoices(models.TextChoices):
@@ -50,6 +41,10 @@ class RoleChoices(models.TextChoices):
 class User(AbstractUser):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     email = models.EmailField(unique=True, db_index=True)
+    # Frontend signup types:
+    # Event Host uses CUSTOMER. The stored value is used by existing workflows.
+    # Event Manager uses EVENT_MANAGER.
+    # Service Provider uses VENDOR.
     user_type = models.CharField(
         max_length=20,
         choices=UserType.choices,
@@ -94,6 +89,10 @@ class User(AbstractUser):
     def __str__(self) -> str:
         return f"{self.username} ({self.email}) - {self.user_type}"
 
+    @property
+    def is_portal_staff(self) -> bool:
+        return not self.is_superuser and self.user_type in (UserType.ADMIN, UserType.ADMIN_STAFF)
+
 
 class CustomerProfile(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -102,6 +101,7 @@ class CustomerProfile(models.Model):
         on_delete=models.CASCADE,
         related_name='customer_profile',
     )
+    # Historical classification accepted by older clients. Host signup uses one account type.
     customer_type = models.CharField(
         max_length=10,
         choices=CustomerType.choices,
@@ -148,8 +148,17 @@ class CustomerProfile(models.Model):
         ]
 
     def __str__(self) -> str:
-        name = self.company_name if self.customer_type == CustomerType.B2B and self.company_name else self.user.username
+        name = self.company_name or self.user.username
         return f"{name} ({self.customer_type})"
+
+
+class EventManagerProfile(PortalIdentifiedModel):
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="event_manager_profile")
+    business_name = models.CharField(max_length=255)
+    city = models.CharField(max_length=100)
+
+    class Meta:
+        db_table = "management_portal_eventmanagerprofile"
 
 
 class VendorProfile(models.Model):
@@ -160,12 +169,10 @@ class VendorProfile(models.Model):
         related_name='vendor_profile',
     )
     business_name = models.CharField(max_length=255, db_index=True)
-    business_category = models.CharField(
-        max_length=30,
-        choices=VendorCategory.choices,
-        default=VendorCategory.OTHER,
-        db_index=True,
-    )
+    # Retained for databases that already store partner type on vendor profiles.
+    partner_type = models.CharField(max_length=20, default='SERVICE_PROVIDER', db_index=True)
+    # Historical category code retained for existing records. Account categories are the source of truth.
+    business_category = models.CharField(max_length=30, default='OTHER', db_index=True)
     description = models.TextField(blank=True, null=True)
     gst_number = models.CharField(
         max_length=15,
@@ -208,7 +215,21 @@ class VendorProfile(models.Model):
         ]
 
     def __str__(self) -> str:
-        return f"{self.business_name} ({self.business_category})"
+        return self.business_name
+
+    def service_categories(self):
+        return [category for category in self.user.partner_categories.all()
+                if category.is_active and category.for_service_providers]
+
+    def service_category_names(self):
+        return ", ".join(category.name for category in self.service_categories())
+
+    def primary_service_category(self):
+        return next(iter(self.service_categories()), None)
+
+    def service_category_code(self):
+        category = self.primary_service_category()
+        return (category.legacy_vendor_code or category.name) if category else ""
 
 
 class AuditAction(models.TextChoices):

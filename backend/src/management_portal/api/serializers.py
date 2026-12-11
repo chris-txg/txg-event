@@ -1,10 +1,14 @@
 """Explicit JSON representations for portal sessions and server-validated forms."""
 from django import forms
 from django.utils.html import strip_tags
+from rest_framework import serializers
 
+from management_portal.models import HostPricing, PartnerCategory, PartnerPlan, PartnerSubscription
 from management_portal.policy import can_manage_account
-from .details import record_details
 from management_portal.services import build_forms, display_value, record_account
+
+from .details import record_details
+from .identifiers import PortalIDField
 
 
 def session_data(user):
@@ -60,7 +64,7 @@ def form_fields(form):
     return result
 
 
-def     editor_data(actor, resource, obj=None):
+def editor_data(actor, resource, obj=None):
     account = record_account(resource, obj) if obj else None
     editable = account is None or can_manage_account(actor, account)
     sections = []
@@ -75,3 +79,55 @@ def     editor_data(actor, resource, obj=None):
             "account": session_data(account) | {"is_active": account.is_active} if account else None,
             "can_change_status": obj is not None and editable and account.pk != actor.pk,
             "details": [] if obj is None else [{"label": label, "value": display_value(obj, name)} for name, label in resource.columns]}
+
+
+class HostPricingSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = HostPricing
+        fields = ("event_price", "signup_credits")
+
+
+class PartnerPlanSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = PartnerPlan
+        fields = (
+            "id", "name", "audience", "price", "billing_period_months", "monthly_event_limit",
+            "monthly_quote_limit", "category_limit", "listing_placement", "is_published",
+        )
+
+
+class PartnerCategorySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = PartnerCategory
+        fields = ("id", "name", "for_event_managers", "for_service_providers", "is_active")
+
+    def validate(self, attrs):
+        event_managers = attrs.get("for_event_managers", getattr(self.instance, "for_event_managers", False))
+        service_providers = attrs.get("for_service_providers", getattr(self.instance, "for_service_providers", False))
+        if not (event_managers or service_providers):
+            raise serializers.ValidationError("Select at least one partner type.")
+        return attrs
+
+
+class PartnerSubscriptionSerializer(serializers.ModelSerializer):
+    plan_id = serializers.UUIDField(read_only=True)
+    checkout_url = serializers.SerializerMethodField()
+    is_recurring = serializers.SerializerMethodField()
+
+    class Meta:
+        model = PartnerSubscription
+        fields = (
+            "id", "plan_id", "plan_name", "price", "billing_period_months", "status", "checkout_url", "is_recurring",
+            "billing_cycles", "paid_cycles", "current_period_end", "cancel_at_period_end", "is_test",
+        )
+
+    def get_checkout_url(self, subscription):
+        return subscription.checkout_url if subscription.status == PartnerSubscription.Status.PENDING else ""
+
+    def get_is_recurring(self, subscription):
+        return bool(subscription.razorpay_subscription_id)
+
+
+class SelectPlanSerializer(serializers.Serializer):
+    plan_id = PortalIDField()
+    test_activation = serializers.BooleanField(default=False)

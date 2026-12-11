@@ -18,7 +18,12 @@ import type { PortalUser } from '../types';
 import s from '../styles/portal.module.css';
 
 const PortalIdentity = createContext('');
-const accountIcons = { users: Shield, customers: Users, vendors: Store };
+const accountIcons = { users: Shield, customers: Users, 'event-managers': Calendar, vendors: Store };
+const marketplaceNavigation = [
+  { title: 'Host Pricing', href: APP_ROUTES.ADMIN_PORTAL_HOST_PRICING, Icon: TicketPercent },
+  { title: 'Partner Plans', href: APP_ROUTES.ADMIN_PORTAL_PARTNER_PLANS, Icon: CreditCard },
+  { title: 'Services & Specialties', href: APP_ROUTES.ADMIN_PORTAL_SERVICES_AND_SPECIALTIES, Icon: Tags },
+];
 const plannedNavigation = [
   { title: 'Event management', items: [
     { title: 'Event Projects', Icon: CalendarRange },
@@ -92,7 +97,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
   const user = session.data.user;
   return <div className={`${s.portal} ${s.fixedShell}`}>
     <a href="#portal-content" className={s.skip}>Skip to content</a>
-    <DashboardHeader menuExpanded={menuOpen} menuControls="portal-navigation" brandHref={portalRoot} accountHref={`${portalRoot}/password`} accountLabel="Change password" account={user} roleLabel={user.is_superuser ? 'Superuser' : 'Administrator'} onToggleMobileMenu={() => setMenuOpen(!menuOpen)} onLogout={() => { void signOut(); }} isSigningOut={signingOut} />
+    <DashboardHeader menuExpanded={menuOpen} menuControls="portal-navigation" brandHref={portalRoot} accountHref={`${portalRoot}/password`} accountLabel="Change password" account={user} roleLabel={user.is_superuser ? 'Superadmin' : 'Admin staff'} onToggleMobileMenu={() => setMenuOpen(!menuOpen)} onLogout={() => { void signOut(); }} isSigningOut={signingOut} />
     <div className={s.workspace}>
     {menuOpen && <button className={s.backdrop} type="button" onClick={() => setMenuOpen(false)} aria-label="Close navigation" />}
     <aside id="portal-navigation" inert={mobile && !menuOpen} className={`${s.sidebar} ${menuOpen ? s.sidebarOpen : ''}`}>
@@ -102,11 +107,16 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
         <p className={`${s.navHeading} ${s.navGroupHeading}`}>My account</p>
         <Link className={`${s.navLink} ${path === resourceUrl('users', user.id) ? s.active : ''}`} aria-current={path === resourceUrl('users', user.id) ? 'page' : undefined} href={resourceUrl('users', user.id)} onClick={() => setMenuOpen(false)}><UserRound size={18} />My profile</Link>
         <p className={`${s.navHeading} ${s.navGroupHeading}`}>Accounts</p>
-        {modules.map(module => {
+        {modules.filter(module => user.is_superuser || module.key !== 'users').map(module => {
           const Icon = accountIcons[module.key];
           const active = path === resourceUrl(module.key) || path.startsWith(`${resourceUrl(module.key)}/`);
           return <Link key={module.key} className={`${s.navLink} ${active ? s.active : ''}`} aria-current={active ? 'page' : undefined} href={resourceUrl(module.key)} onClick={() => setMenuOpen(false)}><Icon size={18} />{module.title}</Link>;
         })}
+        {user.is_superuser && <><p className={`${s.navHeading} ${s.navGroupHeading}`}>Marketplace Setup</p>
+        {marketplaceNavigation.map(({ title, href, Icon }) => {
+          const active = path === href;
+          return <Link key={href} className={`${s.navLink} ${active ? s.active : ''}`} aria-current={active ? 'page' : undefined} href={href} onClick={() => setMenuOpen(false)}><Icon size={18} />{title}</Link>;
+        })}</>}
         {plannedNavigation.map(group => <div key={group.title}>
           <p className={`${s.navHeading} ${s.navGroupHeading}`}>{group.title}</p>
           {group.items.map(({ title, Icon }) => <span key={title} role="link" aria-disabled="true" className={`${s.navLink} ${s.navPlanned}`} title={`${title} — coming soon`}><Icon size={18} aria-hidden="true" /><span>{title}</span><span className={s.navSoon}>Soon</span></span>)}
@@ -114,6 +124,6 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
       </nav>
       <p className={s.sidebarNote}>Items marked Soon will be available in a later update.</p>
     </aside>
-    <main id="portal-content" className={s.main}>{signOutError && <PortalErrorMessage error={signOutError} />}<PortalIdentity.Provider value={user.id}><div key={user.id}>{children}</div></PortalIdentity.Provider><footer className={s.footer}><span>Event Manager</span><span>Administration workspace</span></footer></main></div>
+    <main id="portal-content" className={s.main}>{signOutError && <PortalErrorMessage error={signOutError} />}<PortalIdentity.Provider value={user.id}><div key={`${user.id}:${path}`}>{children}</div></PortalIdentity.Provider><footer className={s.footer}><span>Event Manager</span><span>Administration workspace</span></footer></main></div>
   </div>;
 }

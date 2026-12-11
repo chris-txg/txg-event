@@ -3,10 +3,13 @@
 import React, { useState } from 'react';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
+import { resetSessionQueries } from '@/admin-portal/session-cache';
+import { APP_ROUTES } from '@/config/endpoints';
 import {
-  b2bRegisterSchema,
-  B2BRegisterFormData,
+  hostRegisterSchema,
+  HostRegisterFormData,
 } from '@/features/authentication/schemas/customer-register.schema';
 import { authClientService } from '@/features/authentication/services/authClientService';
 import { useAuth } from '@/features/authentication/context/AuthContext';
@@ -15,11 +18,12 @@ import { Input } from '@/components/ui/Input';
 import { PhoneInput } from '@/components/ui/PhoneInput';
 import { Button } from '@/components/ui/Button';
 import { Alert } from '@/components/ui/Alert';
-import { Building2, FileText, User, Mail, Lock, MapPin, ArrowRight } from 'lucide-react';
+import { User, Mail, Lock, MapPin, ArrowRight } from 'lucide-react';
 import { scrollToFirstFormError } from '@/lib/utils/formValidation';
 
-export function B2BRegisterForm() {
+export function HostRegisterForm() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { setUser } = useAuth();
   const [generalError, setGeneralError] = useState<string | null>(null);
 
@@ -27,14 +31,12 @@ export function B2BRegisterForm() {
     register,
     control,
     handleSubmit,
+    reset,
     setError,
     formState: { errors, isSubmitting },
-  } = useForm<B2BRegisterFormData>({
-    resolver: zodResolver(b2bRegisterSchema),
+  } = useForm<HostRegisterFormData>({
+    resolver: zodResolver(hostRegisterSchema),
     defaultValues: {
-      customer_type: 'B2B',
-      company_name: '',
-      gst_number: '',
       first_name: '',
       last_name: '',
       username: '',
@@ -46,22 +48,21 @@ export function B2BRegisterForm() {
     },
   });
 
-  const onSubmit = async (data: B2BRegisterFormData) => {
+  const onSubmit = async (data: HostRegisterFormData) => {
     setGeneralError(null);
     try {
-      const res = await authClientService.registerB2B({
-        ...data,
-        gst_number: data.gst_number.toUpperCase(),
-      });
+      const res = await authClientService.registerHost(data);
 
       if (!res.ok) {
-        handleFormApiErrors<B2BRegisterFormData>(res.error, setError, setGeneralError);
+        handleFormApiErrors<HostRegisterFormData>(res.error, setError, setGeneralError);
         return;
       }
 
       if (res.data?.user) {
+        await resetSessionQueries(queryClient);
         setUser(res.data.user);
-        router.push('/services');
+        reset();
+        router.replace(APP_ROUTES.SERVICES);
         router.refresh();
       }
     } catch (err) {
@@ -73,6 +74,7 @@ export function B2BRegisterForm() {
     <form
       onSubmit={handleSubmit(onSubmit, (errs) => scrollToFirstFormError(errs))}
       className="space-y-4"
+      autoComplete="off"
       noValidate
     >
       {generalError && (
@@ -81,33 +83,6 @@ export function B2BRegisterForm() {
         </Alert>
       )}
 
-      {/* Corporate Identity */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <Input
-          label="Registered Company Name"
-          required
-          placeholder="Acme Global Events Ltd"
-          startIcon={<Building2 className="h-4 w-4" />}
-          error={errors.company_name?.message}
-          {...register('company_name')}
-        />
-        <Input
-          label="GSTIN (15 Digits)"
-          required
-          placeholder="29ABCDE1234F1Z5"
-          startIcon={<FileText className="h-4 w-4" />}
-          className="uppercase"
-          error={errors.gst_number?.message}
-          helperText="Format: 2 digits + 10-char PAN + 1 entity + Z + 1 checksum"
-          {...register('gst_number', {
-            onChange: (e) => {
-              e.target.value = e.target.value.toUpperCase();
-            },
-          })}
-        />
-      </div>
-
-      {/* Contact Person Details */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <Input
           label="First Name"
@@ -131,17 +106,15 @@ export function B2BRegisterForm() {
         <Input
           label="Username"
           required
-          placeholder="janedoe_corp"
-          autoComplete="username"
+          placeholder="janedoe"
           error={errors.username?.message}
           {...register('username')}
         />
         <Input
-          label="Corporate Email Address"
+          label="Email Address"
           required
           type="email"
-          placeholder="jane@company.com"
-          autoComplete="email"
+          placeholder="jane@example.com"
           startIcon={<Mail className="h-4 w-4" />}
           error={errors.email?.message}
           {...register('email')}
@@ -163,8 +136,8 @@ export function B2BRegisterForm() {
           )}
         />
         <Input
-          label="Headquarters City"
-          placeholder="Bengaluru"
+          label="City"
+          placeholder="Mumbai"
           startIcon={<MapPin className="h-4 w-4" />}
           error={errors.city?.message}
           {...register('city')}
@@ -204,7 +177,7 @@ export function B2BRegisterForm() {
         className="w-full mt-2"
         isLoading={isSubmitting}
       >
-        <span>Create Corporate Account</span>
+        <span>Create Event Host Account</span>
         <ArrowRight className="h-4 w-4 ml-1" />
       </Button>
     </form>

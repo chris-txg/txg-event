@@ -1,4 +1,5 @@
 from typing import Any
+from uuid import UUID
 from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
@@ -17,6 +18,7 @@ from accounts.models import (
     AuditLog,
     CustomerProfile,
     InquiryStatus,
+    UserType,
     VendorInquiry,
     VendorInquiryReply,
     VendorProfile,
@@ -202,7 +204,7 @@ class CurrentUserProfileView(generics.RetrieveUpdateAPIView):
 
     def get_object(self) -> Any:
         from django.contrib.auth import get_user_model
-        return get_user_model().objects.select_related("customer_profile", "vendor_profile").get(pk=self.request.user.pk)
+        return get_user_model().objects.select_related("customer_profile", "vendor_profile", "event_manager_profile").prefetch_related("partner_categories").get(pk=self.request.user.pk)
 
     def perform_update(self, serializer: UserProfileSerializer) -> None:
         user = serializer.save()
@@ -220,7 +222,7 @@ class CustomerProfileDetailView(generics.RetrieveUpdateAPIView):
 
     @extend_schema(
         tags=["Accounts"],
-        summary="Retrieve or update customer profile (B2C / B2B corporate details)",
+        summary="Retrieve or update Event Host profile and optional billing details",
     )
     def get_object(self) -> Any:
         profile, _ = CustomerProfile.objects.get_or_create(user=self.request.user)
@@ -236,6 +238,8 @@ class VendorProfileDetailView(generics.RetrieveUpdateAPIView):
         summary="Retrieve or update vendor business profile",
     )
     def get_object(self) -> Any:
+        if self.request.user.user_type != UserType.VENDOR:
+            self.permission_denied(self.request, message="Only Service Providers have a vendor profile.")
         profile, _ = VendorProfile.objects.get_or_create(user=self.request.user)
         return profile
 
@@ -482,7 +486,7 @@ class AuditLogListView(generics.ListAPIView):
 class VendorDirectoryListView(generics.ListAPIView):
     """
     Public directory of vendors with query parameter filtering:
-    - ?category=CATERING (or VENUE, PHOTOGRAPHY, AUDIO_VISUAL, etc.)
+    - ?category=<PartnerCategory UUID>
     - ?city=Chennai
     - ?state=Tamil Nadu
     - ?is_verified=true
@@ -497,7 +501,7 @@ class VendorDirectoryListView(generics.ListAPIView):
         tags=["Vendors Directory"],
         summary="Browse and filter public vendor directory",
         parameters=[
-            OpenApiParameter("category", str, description="Filter by business category (e.g. CATERING, VENUE, PHOTOGRAPHY)"),
+            OpenApiParameter("category", str, description="Filter by a service category UUID"),
             OpenApiParameter("city", str, description="Filter by city (case-insensitive contains)"),
             OpenApiParameter("state", str, description="Filter by state (case-insensitive contains)"),
             OpenApiParameter("is_verified", bool, description="Filter by verified vendor status"),
@@ -507,11 +511,16 @@ class VendorDirectoryListView(generics.ListAPIView):
         ],
     )
     def get_queryset(self) -> Any:
-        qs = VendorProfile.objects.select_related("user").all()
+        qs = VendorProfile.objects.select_related("user").prefetch_related("user__partner_categories")
 
         category = self.request.query_params.get("category")
         if category:
-            qs = qs.filter(business_category__iexact=category.strip())
+            value = category.strip()
+            try:
+                matching = Q(user__partner_categories__pk=UUID(value))
+            except ValueError:
+                matching = Q(user__partner_categories__legacy_vendor_code__iexact=value) | Q(user__partner_categories__name__iexact=value)
+            qs = qs.filter(matching, user__partner_categories__is_active=True, user__partner_categories__for_service_providers=True).distinct()
 
         city = self.request.query_params.get("city")
         if city:
@@ -561,7 +570,7 @@ class VendorPublicDetailView(generics.RetrieveAPIView):
     serializer_class = VendorDirectorySerializer
     lookup_field = "id"
     lookup_url_kwarg = "id"
-    queryset = VendorProfile.objects.select_related("user").all()
+    queryset = VendorProfile.objects.select_related("user").prefetch_related("user__partner_categories")
 
     @extend_schema(
         tags=["Vendors Directory"],
@@ -651,7 +660,7 @@ class VendorInquiryListView(generics.ListAPIView):
     )
     def get_queryset(self) -> Any:
         user = self.request.user
-        qs = VendorInquiry.objects.select_related("vendor__user", "project").prefetch_related("replies")
+        qs = VendorInquiry.objects.select_related("vendor__user", "project").prefetch_related("replies", "vendor__user__partner_categories")
 
         if hasattr(user, "vendor_profile"):
             qs = qs.filter(vendor=user.vendor_profile)
@@ -684,7 +693,7 @@ class VendorInquiryDetailView(generics.RetrieveUpdateAPIView):
 
     def get_queryset(self) -> Any:
         user = self.request.user
-        qs = VendorInquiry.objects.select_related("vendor__user", "project").prefetch_related("replies")
+        qs = VendorInquiry.objects.select_related("vendor__user", "project").prefetch_related("replies", "vendor__user__partner_categories")
         if hasattr(user, "vendor_profile"):
             return qs.filter(vendor=user.vendor_profile)
         return qs.filter(Q(sender=user) | Q(sender__isnull=True, sender_email__iexact=user.email))

@@ -11,6 +11,8 @@ export function proxy(request: NextRequest) {
     request.cookies.has(COOKIE_NAMES.REFRESH_TOKEN);
 
   const isProtectedPath =
+    pathname === APP_ROUTES.PRICING ||
+    pathname === APP_ROUTES.CHOOSE_PLAN ||
     pathname.startsWith('/profile') ||
     pathname.startsWith('/services') ||
     pathname.startsWith('/projects') ||
@@ -33,7 +35,8 @@ export function proxy(request: NextRequest) {
   if (isProtectedPath && !hasSession) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = APP_ROUTES.LOGIN;
-    loginUrl.searchParams.set('redirect', pathname);
+    loginUrl.search = '';
+    loginUrl.searchParams.set('redirect', `${pathname}${request.nextUrl.search}`);
     return NextResponse.redirect(loginUrl);
   }
 
@@ -53,6 +56,8 @@ export { proxy as middleware };
 export const config = {
   matcher: [
     '/',
+    '/pricing',
+    '/choose-plan',
     '/profile/:path*',
     '/services/:path*',
     '/projects/:path*',

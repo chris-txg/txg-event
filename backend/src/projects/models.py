@@ -141,9 +141,9 @@ class EventVendor(models.Model):
         db_index=True,
     )
     service_type = models.CharField(
-        max_length=50,
+        max_length=120,
         db_index=True,
-        help_text="Service category (e.g. VENUE, CATERING, PHOTOGRAPHY)",
+        help_text="Service label recorded for this assignment.",
     )
     status = models.CharField(
         max_length=25,

@@ -18,8 +18,11 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { Spinner } from '@/components/ui/Spinner';
+import { useAuth } from '@/features/authentication/context/AuthContext';
 
 export default function ProjectsPage() {
+  const { user, isLoading: isAuthLoading } = useAuth();
+  const canCreateEvent = !isAuthLoading && user?.user_type !== 'VENDOR';
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [page, setPage] = useState(1);
@@ -95,7 +98,7 @@ export default function ProjectsPage() {
           </p>
         </div>
 
-        <div>
+        {canCreateEvent && <div>
           <Link
             href="/projects/new"
             className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#762D46] hover:bg-[#542037] text-white font-semibold text-sm shadow-sm transition-all"
@@ -103,7 +106,7 @@ export default function ProjectsPage() {
             <Plus className="w-4 h-4" />
             <span>Create New Event</span>
           </Link>
-        </div>
+        </div>}
       </div>
 
       {/* Filter and Search Bar */}
@@ -175,7 +178,7 @@ export default function ProjectsPage() {
           <p className="text-sm text-[#75666D] mb-6">
             {searchTerm || statusFilter !== 'all'
               ? 'Try adjusting your search criteria or clear the filters to see more projects.'
-              : 'Start your event management journey by creating your first event project.'}
+              : canCreateEvent ? 'Start by creating your first event.' : 'Your existing events will appear here.'}
           </p>
           {searchTerm || statusFilter !== 'all' ? (
             <button
@@ -188,7 +191,7 @@ export default function ProjectsPage() {
             >
               Clear Filters
             </button>
-          ) : (
+          ) : canCreateEvent && (
             <Link
               href="/projects/new"
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#762D46] hover:bg-[#542037] text-white text-xs font-semibold shadow-sm transition-colors"

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, Suspense } from 'react';
+import React, { useState, Suspense } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -23,7 +23,6 @@ import { vendorClientService } from '@/features/vendors/services/vendorClientSer
 import { projectClientService } from '@/features/projects/services/projectClientService';
 import { useAuth } from '@/features/authentication/context/AuthContext';
 import { APP_ROUTES } from '@/config/endpoints';
-import { VENDOR_CATEGORY_LABELS } from '@/features/vendors/types/vendor.types';
 import { vendorInquirySchema } from '@/features/vendors/schemas/inquiry.schema';
 import { getTodayDateString } from '@/lib/utils/formValidation';
 import { Spinner } from '@/components/ui/Spinner';
@@ -48,11 +47,12 @@ function VendorDetailContent() {
 
   // Inquiry form state
   const [projectId, setProjectId] = useState('');
-  const [senderName, setSenderName] = useState(
-    user ? `${user.first_name} ${user.last_name}`.trim() || user.username : ''
-  );
-  const [senderEmail, setSenderEmail] = useState(user?.email || '');
-  const [senderPhone, setSenderPhone] = useState(user?.phone_number || user?.phone || '');
+  const [senderNameInput, setSenderName] = useState<string | null>(null);
+  const [senderEmailInput, setSenderEmail] = useState<string | null>(null);
+  const [senderPhoneInput, setSenderPhone] = useState<string | null>(null);
+  const senderName = senderNameInput ?? (user ? `${user.first_name || ''} ${user.last_name || ''}`.trim() || user.username : '');
+  const senderEmail = senderEmailInput ?? user?.email ?? '';
+  const senderPhone = senderPhoneInput ?? (user?.phone_number || user?.phone || '');
   const [eventDate, setEventDate] = useState('');
   const [estimatedGuests, setEstimatedGuests] = useState('');
   const [estimatedBudget, setEstimatedBudget] = useState('');
@@ -64,19 +64,11 @@ function VendorDetailContent() {
 
   // Shortlist form state
   const [shortlistProjectId, setShortlistProjectId] = useState('');
-  const [shortlistServiceType, setShortlistServiceType] = useState('');
+  const [shortlistCategoryId, setShortlistCategoryId] = useState('');
   const [shortlistNotes, setShortlistNotes] = useState('');
   const [shortlistFieldError, setShortlistFieldError] = useState<string | null>(null);
   const [shortlistModalError, setShortlistModalError] = useState<string | null>(null);
   const [isShortlisting, setIsShortlisting] = useState(false);
-
-  useEffect(() => {
-    if (!user) return;
-    const fullName = `${user.first_name || ''} ${user.last_name || ''}`.trim() || user.username;
-    setSenderName((prev) => prev || fullName || '');
-    setSenderEmail((prev) => prev || user.email || '');
-    setSenderPhone((prev) => prev || user.phone_number || user.phone || '');
-  }, [user]);
 
   const { data: vendor, isLoading, isError } = useQuery({
     queryKey: ['vendor-detail', vendorId],
@@ -129,7 +121,7 @@ function VendorDetailContent() {
   const handleFieldChange = (
     field: InquiryFieldKey,
     value: string,
-    setter: React.Dispatch<React.SetStateAction<string>>
+    setter: (value: string) => void
   ) => {
     setter(value);
     setInquiryModalError(null);
@@ -276,7 +268,7 @@ function VendorDetailContent() {
     try {
       const res = await vendorClientService.assignVendorToProject(shortlistProjectId, {
         vendor_id: vendorId,
-        service_type: shortlistServiceType || vendor?.business_category,
+        category_id: shortlistCategoryId || vendor?.categories[0]?.id,
         status: 'INQUIRY_SENT',
         notes: shortlistNotes,
       });
@@ -356,9 +348,7 @@ function VendorDetailContent() {
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-5 border-b border-[#F8EFF2]">
           <div className="space-y-2">
             <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#FAF0F4] text-[#762D46] border border-[#E9DDE1]">
-              {vendor.category_display ||
-                VENDOR_CATEGORY_LABELS[vendor.business_category] ||
-                vendor.business_category}
+              {vendor.category_display || 'No service categories listed'}
             </span>
             <h1 className="text-2xl font-bold text-[#30232A] flex items-center gap-2">
               <span>{vendor.business_name}</span>
@@ -688,20 +678,22 @@ function VendorDetailContent() {
               </div>
 
               <div>
-                <label className="block font-semibold text-[#30232A] mb-1">
+                <label htmlFor="assignment-service-category" className="block font-semibold text-[#30232A] mb-1">
                   Service Category
                 </label>
-                <input
-                  type="text"
-                  maxLength={100}
-                  value={shortlistServiceType}
+                <select
+                  id="assignment-service-category"
+                  disabled={!vendor.categories.length}
+                  value={shortlistCategoryId || vendor.categories[0]?.id || ''}
                   onChange={(e) => {
-                    setShortlistServiceType(e.target.value);
+                    setShortlistCategoryId(e.target.value);
                     setShortlistModalError(null);
                   }}
-                  placeholder={vendor.business_category}
                   className="w-full px-3 py-2 rounded-xl border border-[#E9DDE1]"
-                />
+                >
+                  {!vendor.categories.length && <option value="">No service category available</option>}
+                  {vendor.categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
+                </select>
               </div>
 
               <div>

@@ -1,5 +1,7 @@
 from django.urls import path
-from .api import views
+
+from . import views
+from .api.serializers import PartnerCategorySerializer, PartnerPlanSerializer
 
 app_name = "admin_portal"
 urlpatterns = [
@@ -8,6 +10,15 @@ urlpatterns = [
     path("session/", views.SessionView.as_view(), name="session"),
     path("dashboard/", views.DashboardView.as_view(), name="dashboard"),
     path("password/", views.PasswordView.as_view(), name="password"),
+
+    path("marketplace-setup/", views.MarketplaceSettingsView.as_view(), name="marketplace-setup"),
+    path("marketplace-setup/host-pricing/", views.HostPricingView.as_view(), name="host-pricing"),
+    path("marketplace-setup/partner-plans/", views.MarketplaceSettingsItemView.as_view(serializer_class=PartnerPlanSerializer, http_method_names=["post", "options"]), name="plan-create"),
+    path("marketplace-setup/partner-plans/<uuid:pk>/", views.PartnerPlanDetailView.as_view(), name="plan-update"),
+    path("marketplace-setup/partner-plans/<int:pk>/", views.PartnerPlanDetailView.as_view(), name="plan-update"),
+    path("marketplace-setup/services-and-specialties/", views.MarketplaceSettingsItemView.as_view(serializer_class=PartnerCategorySerializer, http_method_names=["post", "options"]), name="category-create"),
+    path("marketplace-setup/services-and-specialties/<uuid:pk>/", views.MarketplaceSettingsItemView.as_view(serializer_class=PartnerCategorySerializer, http_method_names=["patch", "options"]), name="category-update"),
+    path("marketplace-setup/services-and-specialties/<int:pk>/", views.MarketplaceSettingsItemView.as_view(serializer_class=PartnerCategorySerializer, http_method_names=["patch", "options"]), name="category-update"),
 
     # Administrative users.
     path("users/", views.ResourceListView.as_view(), {"key": "users"}, name="user-list"),
@@ -22,6 +33,12 @@ urlpatterns = [
     path("customers/<uuid:pk>/", views.ResourceDetailView.as_view(), {"key": "customers"}, name="customer-detail"),
     path("customers/<uuid:pk>/status/", views.ResourceStatusView.as_view(), {"key": "customers"}, name="customer-status"),
     path("customers/<uuid:pk>/password/", views.PasswordView.as_view(), {"key": "customers"}, name="customer-password"),
+
+    path("event-managers/", views.ResourceListView.as_view(), {"key": "event-managers"}, name="event-manager-list"),
+    path("event-managers/schema/", views.ResourceSchemaView.as_view(), {"key": "event-managers"}, name="event-manager-schema"),
+    path("event-managers/<uuid:pk>/", views.ResourceDetailView.as_view(), {"key": "event-managers"}, name="event-manager-detail"),
+    path("event-managers/<uuid:pk>/status/", views.ResourceStatusView.as_view(), {"key": "event-managers"}, name="event-manager-status"),
+    path("event-managers/<uuid:pk>/password/", views.PasswordView.as_view(), {"key": "event-managers"}, name="event-manager-password"),
 
     # Vendor accounts and businesses.
     path("vendors/", views.ResourceListView.as_view(), {"key": "vendors"}, name="vendor-list"),

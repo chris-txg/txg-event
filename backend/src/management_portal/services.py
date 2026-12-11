@@ -2,16 +2,23 @@
 import json
 from datetime import date, datetime
 
-from django.db import transaction
+from django.core.paginator import Paginator
+from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from accounts.models import AuditLog
-from .forms import AccountCreateForm, AccountUpdateForm, AdminCreateForm, AdminUpdateForm, profile_form
+from accounts.partner_categories import CATEGORY_AUDIENCES
+
+from .api.identifiers import portal_id_lookup
+from .forms import AccountCreateForm, AccountUpdateForm, profile_form
+from .models import PartnerCategory, PartnerPlan
 from .policy import can_manage_account
 from .resources import RESOURCES
+from .subscriptions import choose_plan
 
 
 def get_resource(key):
@@ -26,17 +33,87 @@ def get_record(key, pk):
     return resource, get_object_or_404(resource.queryset(), pk=pk)
 
 
+def dashboard_summary(user):
+    counts = [
+        {"resource": resource.key, "title": resource.title, "count": resource.queryset().count()}
+        for resource in RESOURCES.values() if resource.key != "users" or user.is_superuser
+    ]
+    recent = {}
+    for key in ("customers", "event-managers", "vendors"):
+        records = RESOURCES[key].queryset().order_by("-user__created_at")[:6]
+        recent[key] = [
+            {
+                "id": str(obj.pk),
+                "name": (obj.user.get_full_name() or obj.user.username) if key == "customers" else obj.business_name,
+                "email": obj.user.email,
+                "is_active": obj.user.is_active,
+            }
+            for obj in records
+        ]
+    return {"counts": counts, "recent": recent}
+
+
+def list_records(resource, params):
+    queryset = resource.queryset()
+    query = params.get("q", "").strip()[:200]
+    if query:
+        match = Q()
+        for field in resource.search:
+            match |= Q(**{field + "__icontains": query})
+        queryset = queryset.filter(match)
+
+    value = params.get("filter", "")
+    filters = []
+    if resource.key == "users":
+        filters = [("superuser", "Superadmins"), ("staff", "Admin staff")]
+        if value == "superuser":
+            queryset = queryset.filter(is_superuser=True)
+        elif value in ("staff", "admin"):
+            queryset = queryset.filter(is_superuser=False)
+    elif audience := CATEGORY_AUDIENCES.get(resource.account_type):
+        categories = PartnerCategory.objects.filter(is_active=True, **{audience: True})
+        filters = [(str(identifier), name) for identifier, name in categories.values_list("pk", "name")]
+        if value in dict(filters):
+            queryset = queryset.filter(user__partner_categories=value)
+
+    active = params.get("active")
+    if active in ("true", "false"):
+        active_field = "is_active" if resource.key == "users" else "user__is_active"
+        queryset = queryset.filter(**{active_field: active == "true"})
+    created_at = "-created_at" if resource.key == "users" else "-user__created_at"
+    page = Paginator(queryset.order_by(created_at, "-pk"), 20).get_page(params.get("page"))
+    return page, filters
+
+
+def delete_partner_plan(pk):
+    try:
+        with transaction.atomic():
+            plan = get_object_or_404(PartnerPlan.objects.select_for_update(), **portal_id_lookup(pk))
+            # Preserve all records linked to a plan, including past subscriptions.
+            for relation in plan._meta.get_fields(include_hidden=True):
+                if relation.auto_created and not relation.concrete and (relation.one_to_many or relation.one_to_one):
+                    records = relation.related_model._base_manager.db_manager(plan._state.db)
+                    if records.filter(**{relation.field.name: plan}).exists():
+                        return False
+            plan.delete()
+    except IntegrityError:
+        return False
+    return True
+
+
 def record_account(resource, obj):
     return obj if resource.key == "users" else obj.user
 
 
 def display_value(obj, path):
     if path == "account_kind":
-        return "Superuser" if obj.is_superuser else "Admin" if obj.user_type == "ADMIN" or obj.role == "ADMIN" else "Admin staff"
+        return "Superadmin" if obj.is_superuser else "Admin staff"
     if "__" in path:
         name, rest = path.split("__", 1)
         return display_value(getattr(obj, name), rest)
     value = getattr(obj, path)
+    if callable(value):
+        value = value()
     display = getattr(obj, f"get_{path}_display", None)
     if callable(display):
         return display()
@@ -66,8 +143,8 @@ def build_forms(actor, resource, obj=None, data=None):
         raise PermissionDenied("Only superusers can edit privileged accounts.")
     if data is not None and (not isinstance(data, dict) or not isinstance(data.get("account"), dict) or (resource.key != "users" and not isinstance(data.get("profile"), dict))):
         raise ValidationError({"detail": "Provide account and profile objects."})
-    create, update = (AdminCreateForm, AdminUpdateForm) if resource.key == "users" else (AccountCreateForm, AccountUpdateForm)
-    account_form = (update if obj else create)(actor=actor, account_type=resource.account_type, instance=account, data=None if data is None else data["account"])
+    form = AccountUpdateForm if obj else AccountCreateForm
+    account_form = form(actor=actor, account_type=resource.account_type, instance=account, data=None if data is None else data["account"])
     profile = None if resource.key == "users" else profile_form(resource)(instance=obj, data=None if data is None else data["profile"])
     return account_form, profile
 
@@ -85,8 +162,15 @@ def save_record(actor, resource, obj, data):
             obj.user = account
             obj.save()
             profile.save_m2m()
+            if "category_ids" in profile.cleaned_data:
+                account.partner_categories.set(profile.cleaned_data["category_ids"])
         else:
             obj = account
+        if plan := account_form.cleaned_data.get("plan_id"):
+            try:
+                choose_plan(account, plan.pk)
+            except Http404 as error:
+                raise ValidationError({"errors": {"account": {"plan_id": ["This plan is no longer available."]}}}) from error
         record_change(actor, resource, obj, account_form.changed_data + (profile.changed_data if profile else []))
     return obj
 

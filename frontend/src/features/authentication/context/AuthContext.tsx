@@ -3,10 +3,8 @@
 import React, { createContext, useContext, useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { User } from '@/features/authentication/types/auth.types';
-import { bffFetch } from '@/lib/api/bff-client';
+import { bffFetch, resolveBffUrl } from '@/lib/api/bff-client';
 import { BFF_ENDPOINTS, APP_ROUTES } from '@/config/endpoints';
-import { useRouter } from 'next/navigation';
-import { resetSessionQueries } from '@/admin-portal/session-cache';
 
 interface AuthContextValue {
   user: User | null;
@@ -22,19 +20,20 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
-  const router = useRouter();
 
   const { data: user, isLoading, isError } = useQuery<User | null>({
     queryKey: ['auth', 'me'],
     queryFn: async ({ signal }) => {
-      const res = await bffFetch<{ user: User }>(BFF_ENDPOINTS.AUTH.ME, { signal });
-      if (res.ok && res.data?.user) {
-        return res.data.user;
-      }
-      return null;
+      const res = await bffFetch<{ user: User | null }>(BFF_ENDPOINTS.AUTH.ME, {
+        signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+      });
+      if (res.status === 401) return null;
+      if (!res.ok || !res.data) throw new Error('Unable to load your session.');
+      return res.data.user;
     },
     staleTime: 5 * 60 * 1000,
     retry: false,
+    networkMode: 'always',
   });
 
   const setUser = useCallback(
@@ -51,11 +50,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logout = useCallback(async () => {
     await queryClient.cancelQueries();
     await bffFetch(BFF_ENDPOINTS.AUTH.LOGOUT, { method: 'POST', body: '{}' });
-    await resetSessionQueries(queryClient);
-    setUser(null);
-    router.push(APP_ROUTES.LOGIN);
-    router.refresh();
-  }, [queryClient, router, setUser]);
+    window.location.replace(resolveBffUrl(APP_ROUTES.LOGIN));
+  }, [queryClient]);
 
   return (
     <AuthContext.Provider

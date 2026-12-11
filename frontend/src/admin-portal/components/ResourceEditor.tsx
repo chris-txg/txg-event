@@ -18,7 +18,6 @@ const READ_ONLY_USER_EDIT_FIELDS = new Set(['username', 'email']);
 
 function initialValues(data: EditorData): FormValues {
   const values: FormValues = Object.fromEntries(data.sections.map(section => [section.key, Object.fromEntries(section.fields.map(field => [field.name, field.value]))]));
-  if (!data.id && data.resource === 'vendors') values.profile.business_category = 'VENUE';
   return values;
 }
 function errorsFor(error: Error | null, section: string, name: string): string | null {

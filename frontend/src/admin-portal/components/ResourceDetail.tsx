@@ -7,7 +7,7 @@ import { ArrowLeft, KeyRound, Mail, MapPin, Pencil, ShieldCheck, Store, UserRoun
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { portalFetch, portalKeys } from '../client';
-import { resourceApi, resourceEditUrl, resourceUrl } from '../config';
+import { portalRoot, resourceApi, resourceEditUrl, resourceUrl } from '../config';
 import type { DetailField, EditorData, ResourceKey } from '../types';
 import { DeactivateDialog } from './DeactivateDialog';
 import { PortalErrorMessage, PortalLoading, usePortalIdentity } from './PortalShell';
@@ -51,12 +51,13 @@ export function ResourceDetail({ resource, id }: { resource: ResourceKey; id: st
   if (query.isError) return <PortalErrorMessage error={query.error} retry={() => { void query.refetch(); }} />;
   const data = query.data, account = data.account, record = data.record;
   if (!account || !record) return <PortalErrorMessage error={new Error('Account details are unavailable.')} />;
-  const title = resource === 'users' ? 'User' : resource === 'customers' ? 'Customer' : 'Vendor';
+  const title = resource === 'users' ? 'Administrator' : data.singular.charAt(0).toUpperCase() + data.singular.slice(1);
+  const backToDashboard = resource === 'users' && !data.editable;
   const Icon = resource === 'users' ? ShieldCheck : resource === 'vendors' ? Store : UserRound;
   const location = record.sections.flatMap(section => section.fields).filter(field => ['City', 'State', 'Country'].includes(field.label) && field.value !== 'Not provided').map(field => field.value).join(', ');
   return <>
-    <div className={s.pageHeading}><h1>{title} details</h1><p>View {resource === 'users' ? 'administrative access and account information' : resource === 'customers' ? 'customer contact, profile and billing information' : 'business, contact and service information'}.</p></div>
-    <p className={s.backLink}><Link href={resourceUrl(resource)}><ArrowLeft size={15} />Back to {data.title.toLowerCase()}</Link></p>
+    <div className={s.pageHeading}><h1>{title} details</h1></div>
+    <p className={s.backLink}><Link href={backToDashboard ? portalRoot : resourceUrl(resource)}><ArrowLeft size={15} />Back to {backToDashboard ? 'dashboard' : data.title.toLowerCase()}</Link></p>
     {notice && <div className={s.success} role="status">{notice}</div>}
     {!confirming && status.error && <PortalErrorMessage error={status.error} />}
     <Card className={s.card}>
@@ -68,7 +69,7 @@ export function ResourceDetail({ resource, id }: { resource: ResourceKey; id: st
       <Link className={s.primaryButton} href={resourceEditUrl(resource, id)}><Pencil size={15} />Edit {resource === 'users' ? 'user' : data.singular}</Link>
       <Link className={s.secondaryButton} href={`${resourceUrl(resource, id)}/password`}><KeyRound size={15} />Change password</Link>
       {data.can_change_status && <Button variant={account.is_active ? 'outline' : 'secondary'} disabled={status.isPending} onClick={() => { status.reset(); if (account.is_active) setConfirming(true); else status.mutate(true); }}>{account.is_active ? 'Deactivate account' : 'Activate account'}</Button>}
-    </div> : <p className={s.recordReadOnly}>This account is read-only. Only a superuser can manage privileged accounts.</p>}
+    </div> : <p className={s.recordReadOnly}>Only superadmins can edit account records.</p>}
     <div className={s.recordSections}>{record.sections.map(section => <section className={s.recordSection} aria-label={section.title} key={section.title}><h2 className={s.recordSectionTitle}>{section.title}</h2><dl className={s.recordFields}>{section.fields.map(field => <div className={field.kind === 'multiline' ? s.recordFieldWide : undefined} key={field.label}><dt>{field.label}</dt><dd><Value field={field} /></dd></div>)}</dl></section>)}</div>
     </Card>
     {confirming && <DeactivateDialog name={account.username} pending={status.isPending} error={status.error} cancel={() => setConfirming(false)} confirm={() => status.mutate(false)} />}

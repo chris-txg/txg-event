@@ -71,6 +71,7 @@ MIDDLEWARE = [
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'accounts.middleware.RequestCorrelationMiddleware',
+    'management_portal.middleware.PartnerSubscriptionMiddleware',
     'silk.middleware.SilkyMiddleware',
 ]
 

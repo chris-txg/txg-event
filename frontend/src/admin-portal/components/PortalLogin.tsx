@@ -38,12 +38,12 @@ export function PortalLogin() {
   });
   return <Card className={s.loginCard}>
     <Link href={portalLogin} className={s.loginBrand}><span className={s.brandMark}><Calendar size={20} /></span><strong>Event Manager</strong></Link>
-    <CardHeader><h1>Admin sign in</h1><CardDescription>Access your administration workspace to manage users, customers, and vendors.</CardDescription></CardHeader>
+    <CardHeader><h1>Admin sign in</h1><CardDescription>Sign in with your superadmin or admin staff account.</CardDescription></CardHeader>
     <form className={s.form} onSubmit={event => { event.preventDefault(); login.mutate(); }}>
       {login.error && <Alert variant="error" title="Sign in failed">{login.error.message}</Alert>}
       <div className={s.loginField}><Input id="admin-username" label="Username" name="username" autoComplete="username" required value={username} onChange={event => setUsername(event.target.value)} startIcon={<User size={16} />} /></div>
       <div className={s.loginField}><Input id="admin-password" label="Password" name="password" type="password" autoComplete="current-password" required value={password} onChange={event => setPassword(event.target.value)} showPasswordToggle startIcon={<Lock size={16} />} /></div>
       <Button className="w-full" size="lg" type="submit" isLoading={login.isPending}>Sign in<ArrowRight size={16} /></Button>
-    </form><p className={s.loginNote}>For administrators and superusers. <Link href={portalLogin}>Back to account sign in</Link></p>
+    </form><p className={s.loginNote}><Link href={portalLogin}>Back to account sign in</Link></p>
   </Card>;
 }

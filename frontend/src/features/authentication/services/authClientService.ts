@@ -2,11 +2,8 @@ import { bffFetch, BffResponse } from '@/lib/api/bff-client';
 import { BFF_ENDPOINTS } from '@/config/endpoints';
 import { User, AuthResponse } from '@/features/authentication/types/auth.types';
 import { LoginFormData } from '@/features/authentication/schemas/login.schema';
-import {
-  B2CRegisterFormData,
-  B2BRegisterFormData,
-} from '@/features/authentication/schemas/customer-register.schema';
-import { VendorRegisterFormData } from '@/features/authentication/schemas/vendor-register.schema';
+import { HostRegisterFormData } from '@/features/authentication/schemas/customer-register.schema';
+import { PartnerSignupData } from '@/features/authentication/schemas/vendor-register.schema';
 import {
   ForgotPasswordFormData,
   ResetPasswordConfirmFormData,
@@ -21,19 +18,18 @@ export const authClientService = {
     });
   },
 
-  async registerB2C(data: B2CRegisterFormData): Promise<BffResponse<AuthResponse>> {
+  async registerHost(data: HostRegisterFormData): Promise<BffResponse<AuthResponse>> {
     const { email, username, first_name, last_name, phone, password, password_confirm, city } = data;
     const payload = {
       email,
       username,
       first_name,
       last_name,
-      phone: phone || null,
+      phone_number: phone || null,
       password,
       password_confirm,
       user_type: 'CUSTOMER',
       customer_profile: {
-        customer_type: 'B2C',
         ...(city ? { city } : {}),
       },
     };
@@ -43,42 +39,7 @@ export const authClientService = {
     });
   },
 
-  async registerB2B(data: B2BRegisterFormData): Promise<BffResponse<AuthResponse>> {
-    const {
-      email,
-      username,
-      first_name,
-      last_name,
-      phone,
-      password,
-      password_confirm,
-      company_name,
-      gst_number,
-      city,
-    } = data;
-    const payload = {
-      email,
-      username,
-      first_name,
-      last_name,
-      phone: phone || null,
-      password,
-      password_confirm,
-      user_type: 'CUSTOMER',
-      customer_profile: {
-        customer_type: 'B2B',
-        company_name,
-        gst_number,
-        ...(city ? { city } : {}),
-      },
-    };
-    return bffFetch<AuthResponse>(BFF_ENDPOINTS.AUTH.REGISTER, {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
-  },
-
-  async registerVendor(data: VendorRegisterFormData): Promise<BffResponse<AuthResponse>> {
+  async registerPartner(data: PartnerSignupData, userType: 'VENDOR' | 'EVENT_MANAGER'): Promise<BffResponse<AuthResponse>> {
     const {
       email,
       username,
@@ -88,7 +49,7 @@ export const authClientService = {
       password,
       password_confirm,
       business_name,
-      business_category,
+      category_ids,
       city,
     } = data;
     const payload = {
@@ -96,15 +57,12 @@ export const authClientService = {
       username,
       first_name,
       last_name,
-      phone: phone || null,
+      phone_number: phone || null,
       password,
       password_confirm,
-      user_type: 'VENDOR',
-      vendor_profile: {
-        business_name,
-        business_category,
-        city,
-      },
+      user_type: userType,
+      category_ids,
+      [userType === 'VENDOR' ? 'vendor_profile' : 'event_manager_profile']: { business_name, city },
     };
     return bffFetch<AuthResponse>(BFF_ENDPOINTS.AUTH.REGISTER, {
       method: 'POST',

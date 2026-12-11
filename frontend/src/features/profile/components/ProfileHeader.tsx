@@ -3,7 +3,7 @@
 import React from 'react';
 import { User } from '@/features/authentication/types/auth.types';
 import { Button } from '@/components/ui/Button';
-import { LogOut, ShieldCheck, Clock, Building2, UserCheck, Store } from 'lucide-react';
+import { LogOut, ShieldCheck, Clock, UserCheck, Store } from 'lucide-react';
 
 interface ProfileHeaderProps {
   user: User;
@@ -19,16 +19,7 @@ export function ProfileHeader({ user, onLogout, isLoggingOut }: ProfileHeaderPro
       return (
         <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[#762D46] text-white">
           <Store className="h-3.5 w-3.5" />
-          <span>Vendor Provider</span>
-        </span>
-      );
-    }
-
-    if (user.customer_profile?.customer_type === 'B2B') {
-      return (
-        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[#421827] text-white">
-          <Building2 className="h-3.5 w-3.5" />
-          <span>Corporate (B2B) Organizer</span>
+          <span>Service Provider</span>
         </span>
       );
     }
@@ -36,7 +27,7 @@ export function ProfileHeader({ user, onLogout, isLoggingOut }: ProfileHeaderPro
     return (
       <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[#F4E5EA] text-[#762D46]">
         <UserCheck className="h-3.5 w-3.5" />
-        <span>Individual (B2C) Organizer</span>
+        <span>{user.user_type === 'EVENT_MANAGER' ? 'Event Manager' : user.user_type === 'PARTICIPANT' ? 'Participant' : 'Event Host'}</span>
       </span>
     );
   };

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
@@ -10,6 +10,7 @@ import {
   FolderKanban,
   Settings,
   ChevronDown,
+  CreditCard,
   Info,
   X,
   Store,
@@ -17,25 +18,27 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/features/authentication/context/AuthContext';
 import { vendorClientService } from '@/features/vendors/services/vendorClientService';
+import { APP_ROUTES } from '@/config/endpoints';
 
 export interface DashboardSidebarProps {
   isOpen?: boolean;
   onClose?: () => void;
 }
 
+const subscribeToHydration = () => () => {};
+const clientSnapshot = () => true;
+const serverSnapshot = () => false;
+
 export function DashboardSidebar({ isOpen = false, onClose }: DashboardSidebarProps = {}) {
   const pathname = usePathname();
   const { user } = useAuth();
-  const [mounted, setMounted] = useState(false);
+  const mounted = useSyncExternalStore(subscribeToHydration, clientSnapshot, serverSnapshot);
   const isVendor = mounted && user?.user_type === 'VENDOR';
+  const isManager = mounted && user?.user_type === 'EVENT_MANAGER';
 
   const [servicesExpanded, setServicesExpanded] = useState(true);
   const [modalFeature, setModalFeature] = useState<string | null>(null);
   const [currentYear, setCurrentYear] = useState<string>('');
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
 
   const { data: newInquiryCount = 0 } = useQuery({
     queryKey: ['vendor-inquiries-new-count', user?.id],
@@ -92,6 +95,7 @@ export function DashboardSidebar({ isOpen = false, onClose }: DashboardSidebarPr
   const isVendorsActive = activePath.startsWith('/vendors');
   const isInquiriesActive = activePath.startsWith('/inquiries');
   const isProfileActive = activePath.startsWith('/profile');
+  const isPricingActive = activePath === APP_ROUTES.PRICING;
 
   const openPlaceholderModal = (featureName: string) => {
     setModalFeature(featureName);
@@ -121,6 +125,7 @@ export function DashboardSidebar({ isOpen = false, onClose }: DashboardSidebarPr
             )}
           </div>
 
+          <div className="space-y-1">
           {isVendor ? (
             <>
               <Link
@@ -260,6 +265,7 @@ export function DashboardSidebar({ isOpen = false, onClose }: DashboardSidebarPr
               </>
             )}
           </div>
+          </div>
 
           {/* Insights & Config */}
           <div className="space-y-1">
@@ -267,6 +273,18 @@ export function DashboardSidebar({ isOpen = false, onClose }: DashboardSidebarPr
               Insights & Config
             </p>
 
+            {mounted && (user?.user_type === 'CUSTOMER' || isVendor || isManager) && <Link
+              href={APP_ROUTES.PRICING}
+              aria-current={isPricingActive ? 'page' : undefined}
+              className={`flex items-center gap-2.5 px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
+                isPricingActive ? 'bg-[#5C2337] text-white shadow-sm' : 'text-stone-300 hover:bg-[#5C2337]/50 hover:text-white'
+              }`}
+            >
+              <CreditCard className="w-4 h-4 text-[#A84A63]" />
+              <span>{isVendor || isManager ? 'Plans' : 'Event Pricing'}</span>
+            </Link>}
+
+            <div>
             <Link
               href="/profile"
               className={`flex items-center gap-2.5 px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
@@ -278,6 +296,7 @@ export function DashboardSidebar({ isOpen = false, onClose }: DashboardSidebarPr
               <Settings className="w-4 h-4 text-[#A84A63]" />
               <span>Profile Settings</span>
             </Link>
+            </div>
           </div>
         </div>
 

@@ -82,6 +82,14 @@ export default function ProfilePage() {
           />
         )}
 
+        {user.event_manager_profile && (
+          <section className="rounded-2xl border border-[#E9DDE1] bg-white p-6">
+            <h2 className="text-sm font-bold text-[#30232A]">Event Manager Profile</h2>
+            <p className="mt-2 font-semibold">{user.event_manager_profile.business_name}</p>
+            <p className="text-sm text-stone-600">{user.event_manager_profile.city}</p>
+          </section>
+        )}
+
         {user.vendor_profile && (
           <>
             <VendorProfileCard profile={user.vendor_profile} />
@@ -104,7 +112,7 @@ export default function ProfilePage() {
               <div className="p-4 rounded-xl bg-[#FBF7F8] border border-[#E9DDE1] space-y-2">
                 <div className="flex items-center gap-2">
                   <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#FAF0F4] text-[#762D46] border border-[#E9DDE1]">
-                    {user.vendor_profile.business_category}
+                    {user.vendor_profile.categories.map(category => category.name).join(', ') || 'No service categories listed'}
                   </span>
                   {user.vendor_profile.is_verified_vendor && (
                     <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">

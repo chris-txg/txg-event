@@ -15,8 +15,11 @@ import { Alert } from '@/components/ui/Alert';
 import { Card, CardHeader, CardTitle, CardDescription } from '@/components/ui/Card';
 import { Mail, Lock, ArrowRight } from 'lucide-react';
 import { scrollToFirstFormError } from '@/lib/utils/formValidation';
-import { postLoginDestination } from '@/admin-portal/login-routing';
+import { isAdminPortalUser, postLoginDestination } from '@/admin-portal/login-routing';
 import { resetSessionQueries } from '@/admin-portal/session-cache';
+import { choosePlanPath, isPartnerAccount, partnerWorkspaceDestination } from '@/features/pricing/plan-routing';
+import { dashboardPricingKey, fetchDashboardPricing, hasValidPartnerPlan } from '@/features/pricing/useDashboardPricing';
+import { APP_ROUTES } from '@/config/endpoints';
 
 export function LoginForm() {
   const router = useRouter();
@@ -66,8 +69,20 @@ export function LoginForm() {
 
       if (res.data?.user) {
         await resetSessionQueries(queryClient);
-        setUser(res.data.user);
-        router.push(postLoginDestination(res.data.user, redirectPath));
+        const user = res.data.user;
+        let destination = postLoginDestination(user, redirectPath);
+        if (isPartnerAccount(user) && !isAdminPortalUser(user)) {
+          const requestedPlanPage = redirectPath?.split('?')[0] === APP_ROUTES.CHOOSE_PLAN;
+          const returnTo = requestedPlanPage ? new URLSearchParams(redirectPath.slice(APP_ROUTES.CHOOSE_PLAN.length)).get('returnTo') : destination;
+          const pricing = await queryClient.fetchQuery({
+            queryKey: dashboardPricingKey(user),
+            queryFn: ({ signal }) => fetchDashboardPricing(signal),
+            retry: false,
+          }).catch(() => undefined);
+          destination = hasValidPartnerPlan(pricing) ? partnerWorkspaceDestination(returnTo) : choosePlanPath(returnTo);
+        }
+        setUser(user);
+        router.replace(destination);
         router.refresh();
       }
     } catch (err) {

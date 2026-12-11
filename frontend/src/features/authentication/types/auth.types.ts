@@ -1,24 +1,12 @@
-export type UserRole = 'ADMIN' | 'CUSTOMER' | 'VENDOR';
+export type UserType = 'ADMIN' | 'ADMIN_STAFF' | 'CUSTOMER' | 'VENDOR' | 'EVENT_MANAGER' | 'PARTICIPANT';
 
-export type CustomerType = 'B2C' | 'B2B';
-
-export type VendorCategory =
-  | 'VENUE'
-  | 'CATERING'
-  | 'PHOTOGRAPHY'
-  | 'AUDIO_VISUAL'
-  | 'DECORATION'
-  | 'SECURITY'
-  | 'ENTERTAINMENT'
-  | 'TRANSPORT'
-  | 'OTHER';
+export type PartnerCategory = { id: string; name: string };
 
 export type VerificationStatus = 'PENDING' | 'VERIFIED' | 'REJECTED';
 
 export interface CustomerProfile {
   id: string;
   user: string;
-  customer_type: CustomerType;
   company_name?: string | null;
   gst_number?: string | null;
   city?: string | null;
@@ -30,7 +18,7 @@ export interface VendorProfile {
   id: string;
   user: string;
   business_name: string;
-  business_category: VendorCategory;
+  categories: PartnerCategory[];
   city: string;
   verification_status: VerificationStatus;
   is_verified_vendor?: boolean;
@@ -48,7 +36,7 @@ export interface User {
   username: string;
   first_name: string;
   last_name: string;
-  user_type: UserRole;
+  user_type: UserType;
   phone?: string | null;
   phone_number?: string | null;
   is_verified: boolean;
@@ -56,6 +44,7 @@ export interface User {
   is_staff?: boolean;
   customer_profile?: CustomerProfile | null;
   vendor_profile?: VendorProfile | null;
+  event_manager_profile?: { business_name: string; city: string } | null;
   created_at?: string;
 }
 

@@ -1,12 +1,12 @@
-import type { UserRole } from '@/features/authentication/types/auth.types';
+import type { UserType } from '@/features/authentication/types/auth.types';
 
-export type ResourceKey = 'users' | 'customers' | 'vendors';
+export type ResourceKey = 'users' | 'customers' | 'event-managers' | 'vendors';
 export type FieldValue = string | boolean | string[];
 export type FormValues = Record<string, Record<string, FieldValue>>;
 export interface PortalUser {
   id: string; username: string; name: string; email: string;
   first_name: string; last_name: string; is_verified: boolean;
-  user_type: UserRole; is_staff: boolean; is_superuser: boolean;
+  user_type: UserType; is_staff: boolean; is_superuser: boolean;
 }
 export interface Choice { value: string; label: string }
 export interface PortalField {
@@ -23,6 +23,7 @@ export interface EditorData {
 }
 export interface ListData {
   resource: ResourceKey; title: string; singular: string; headers: string[];
+  can_create: boolean;
   rows: ResourceRow[]; filters: Choice[];
   page: number; pages: number; total: number;
 }
@@ -32,7 +33,7 @@ export interface ResourceRow {
 }
 export interface DashboardData {
   counts: { resource: ResourceKey; title: string; count: number }[];
-  recent: Record<'customers' | 'vendors', { id: string; name: string; email: string; is_active: boolean }[]>;
+  recent: Record<Exclude<ResourceKey, 'users'>, { id: string; name: string; email: string; is_active: boolean }[]>;
 }
 
 

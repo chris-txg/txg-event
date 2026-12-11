@@ -18,6 +18,7 @@ import {
   DuplicateRule,
 } from '@/features/surveys/types/survey.types';
 import { projectClientService } from '@/features/projects/services/projectClientService';
+import { useAuth } from '@/features/authentication/context/AuthContext';
 import { SurveyApiError } from '@/features/surveys/hooks/useSurveys';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
@@ -94,6 +95,8 @@ export function SurveyForm({
   isSubmitting,
   submitError: externalSubmitError,
 }: SurveyFormProps) {
+  const { user, isLoading: isAuthLoading } = useAuth();
+  const canCreateEvent = !isAuthLoading && user?.user_type !== 'VENDOR';
   const [generalError, setGeneralError] = useState<string | null>(null);
 
   // Fetch organiser projects if not pre-locked
@@ -284,11 +287,11 @@ export function SurveyForm({
                 )}
                 {(!projects || projects.length === 0) && (
                   <p className="text-xs text-stone-500">
-                    No Events yet — you can create this survey standalone now or{' '}
-                    <Link href="/projects/new" className="text-[#762D46] font-semibold hover:underline">
-                      create an event
-                    </Link>{' '}
-                    and link it later.
+                    You can create this survey as a standalone survey.
+                    {canCreateEvent && <> You can also{' '}
+                      <Link href="/projects/new" className="text-[#762D46] font-semibold hover:underline">create an event</Link>{' '}
+                      and link it later.
+                    </>}
                   </p>
                 )}
               </div>

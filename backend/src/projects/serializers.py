@@ -3,8 +3,9 @@ import os
 from typing import Any
 from django.db import transaction
 from rest_framework import serializers
+from rest_framework.exceptions import PermissionDenied
 
-from accounts.models import VendorProfile
+from accounts.models import UserType, VendorProfile
 from projects.models import EventProject, EventProjectDocument, EventVendor
 
 MAX_DOCUMENT_SIZE_BYTES = 10 * 1024 * 1024  # 10 MB
@@ -211,6 +212,18 @@ class EventProjectCreateUpdateSerializer(serializers.ModelSerializer):
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
         import re
 
+        request = self.context.get("request")
+        publishing_draft = (
+            self.instance is not None
+            and self.instance.status == EventProject.Status.DRAFT
+            and attrs.get("status") == EventProject.Status.CREATED
+        )
+        if (
+            request is not None and getattr(request.user, "user_type", None) == UserType.VENDOR
+            and (self.instance is None or publishing_draft)
+        ):
+            raise PermissionDenied("Service Providers can join events through project assignments.")
+
         person_pattern = re.compile(r"^[A-Za-z][A-Za-z\s.'-]*$")
         place_pattern = re.compile(r"^[A-Za-z][A-Za-z\s.-]*$")
 
@@ -285,7 +298,7 @@ class EventProjectCreateUpdateSerializer(serializers.ModelSerializer):
 class EventVendorListSerializer(serializers.ModelSerializer):
     vendor_id = serializers.UUIDField(source="vendor.id", read_only=True)
     vendor_name = serializers.CharField(source="vendor.business_name", read_only=True)
-    vendor_category = serializers.CharField(source="vendor.business_category", read_only=True)
+    vendor_category = serializers.CharField(source="vendor.service_category_names", read_only=True)
     vendor_city = serializers.CharField(source="vendor.city", read_only=True)
     is_verified_vendor = serializers.BooleanField(source="vendor.is_verified_vendor", read_only=True)
     vendor_phone = serializers.CharField(source="vendor.user.phone_number", read_only=True, default="")
@@ -317,9 +330,10 @@ class EventVendorListSerializer(serializers.ModelSerializer):
 
 class EventVendorCreateSerializer(serializers.ModelSerializer):
     vendor_id = serializers.UUIDField(required=True, write_only=True)
-    service_type = serializers.CharField(required=False, allow_blank=True, default="")
+    category_id = serializers.UUIDField(required=False, write_only=True)
+    service_type = serializers.CharField(required=False, allow_blank=True, default="", max_length=120)
     vendor_name = serializers.CharField(source="vendor.business_name", read_only=True)
-    vendor_category = serializers.CharField(source="vendor.business_category", read_only=True)
+    vendor_category = serializers.CharField(source="vendor.service_category_names", read_only=True)
 
     class Meta:
         model = EventVendor
@@ -328,6 +342,7 @@ class EventVendorCreateSerializer(serializers.ModelSerializer):
             "vendor_id",
             "vendor_name",
             "vendor_category",
+            "category_id",
             "service_type",
             "status",
             "agreed_budget",
@@ -352,9 +367,16 @@ class EventVendorCreateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {"vendor_id": "This vendor is already added to this event project."}
             )
-        if not attrs.get("service_type"):
-            vendor = VendorProfile.objects.only("business_category").get(id=vendor_id)
-            attrs["service_type"] = vendor.business_category
+        category_id = attrs.pop("category_id", None)
+        if category_id or not attrs.get("service_type"):
+            vendor = VendorProfile.objects.select_related("user").get(id=vendor_id)
+            if category_id:
+                category = next((category for category in vendor.service_categories() if category.pk == category_id), None)
+                if not category:
+                    raise serializers.ValidationError({"category_id": "Choose an active category offered by this Service Provider."})
+                attrs["service_type"] = category.name
+            else:
+                attrs["service_type"] = vendor.service_category_code() or "Uncategorized"
         return attrs
 
     def create(self, validated_data: dict[str, Any]) -> EventVendor:

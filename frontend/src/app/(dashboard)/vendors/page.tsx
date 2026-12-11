@@ -18,10 +18,8 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { vendorClientService } from '@/features/vendors/services/vendorClientService';
-import {
-  VENDOR_CATEGORY_LABELS,
-  VendorDirectoryItem,
-} from '@/features/vendors/types/vendor.types';
+import type { VendorDirectoryItem } from '@/features/vendors/types/vendor.types';
+import { useSignupOptions } from '@/features/authentication/services/useSignupOptions';
 import { APP_ROUTES } from '@/config/endpoints';
 import { Spinner } from '@/components/ui/Spinner';
 import { Button } from '@/components/ui/Button';
@@ -37,6 +35,8 @@ function VendorsMarketplaceContent() {
   const [verifiedOnly, setVerifiedOnly] = useState(false);
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [isCompareOpen, setIsCompareOpen] = useState(false);
+  const { data: signupOptions } = useSignupOptions();
+  const categoryOptions = signupOptions?.partners.service_providers.categories ?? [];
 
   const filters = useMemo(
     () => ({
@@ -117,9 +117,10 @@ function VendorsMarketplaceContent() {
           className="w-full px-3 py-2 text-xs rounded-xl border border-[#E9DDE1] bg-[#FBF7F8] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#762D46]/20"
         >
           <option value="">All Categories</option>
-          {Object.entries(VENDOR_CATEGORY_LABELS).map(([key, label]) => (
-            <option key={key} value={key}>
-              {label}
+          {category && !categoryOptions.some(option => option.id === category) && <option value={category}>{category}</option>}
+          {categoryOptions.map(option => (
+            <option key={option.id} value={option.id}>
+              {option.name}
             </option>
           ))}
         </select>
@@ -184,9 +185,7 @@ function VendorsMarketplaceContent() {
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#FAF0F4] text-[#762D46] border border-[#E9DDE1]">
-                        {vendor.category_display ||
-                          VENDOR_CATEGORY_LABELS[vendor.business_category] ||
-                          vendor.business_category}
+                        {vendor.category_display || 'No service categories listed'}
                       </span>
                       <h3 className="text-base font-bold text-[#30232A] mt-2 flex items-center gap-1.5">
                         <span>{vendor.business_name}</span>
@@ -307,7 +306,7 @@ function VendorsMarketplaceContent() {
                     )}
                   </div>
                   <p>
-                    <strong>Category:</strong> {v.category_display || v.business_category}
+                    <strong>Categories:</strong> {v.category_display || 'None listed'}
                   </p>
                   <p>
                     <strong>Location:</strong> {[v.city, v.state, v.country].filter(Boolean).join(', ') || 'N/A'}

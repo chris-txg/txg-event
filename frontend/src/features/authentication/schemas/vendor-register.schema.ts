@@ -1,31 +1,7 @@
 import { z } from 'zod';
 import { validateCountryPhone } from '@/lib/utils/phoneValidation';
 
-export const VENDOR_CATEGORIES = [
-  { value: 'VENUE', label: 'Venue & Banquet' },
-  { value: 'CATERING', label: 'Catering & Food' },
-  { value: 'PHOTOGRAPHY', label: 'Photography & Videography' },
-  { value: 'AUDIO_VISUAL', label: 'Audio / Visual & Lighting' },
-  { value: 'DECORATION', label: 'Decoration & Florals' },
-  { value: 'ENTERTAINMENT', label: 'Entertainment & Music' },
-  { value: 'SECURITY', label: 'Security & Bouncers' },
-  { value: 'TRANSPORT', label: 'Transport & Logistics' },
-  { value: 'OTHER', label: 'Other Services' },
-] as const;
-
-export const vendorCategoryEnum = z.enum([
-  'VENUE',
-  'CATERING',
-  'PHOTOGRAPHY',
-  'AUDIO_VISUAL',
-  'DECORATION',
-  'SECURITY',
-  'ENTERTAINMENT',
-  'TRANSPORT',
-  'OTHER',
-]);
-
-export const vendorRegisterSchema = z
+const partnerRegistrationFields = z
   .object({
     email: z
       .string()
@@ -70,7 +46,6 @@ export const vendorRegisterSchema = z
       .trim()
       .min(2, 'Business name is required (at least 2 characters)')
       .max(255),
-    business_category: vendorCategoryEnum,
     city: z
       .string()
       .trim()
@@ -78,10 +53,16 @@ export const vendorRegisterSchema = z
       .max(100),
     password: z.string().min(8, 'Password must be at least 8 characters'),
     password_confirm: z.string().min(1, 'Please confirm your password'),
-  })
-  .refine((data) => data.password === data.password_confirm, {
-    message: 'Passwords do not match',
-    path: ['password_confirm'],
   });
 
-export type VendorRegisterFormData = z.infer<typeof vendorRegisterSchema>;
+const matchingPasswords = (data: { password: string; password_confirm: string }) => data.password === data.password_confirm;
+const passwordMismatch = {
+  message: 'Passwords do not match',
+  path: ['password_confirm'],
+};
+
+export const partnerSignupSchema = partnerRegistrationFields.extend({
+  category_ids: z.array(z.string().uuid()).min(1, 'Choose at least one category.'),
+}).refine(matchingPasswords, passwordMismatch);
+
+export type PartnerSignupData = z.infer<typeof partnerSignupSchema>;

@@ -1,7 +1,7 @@
 import { APP_ROUTES } from '@/config/endpoints';
 
 export function isAdminPortalUser(user: { user_type?: string; is_superuser?: boolean } | null | undefined): boolean {
-  return user?.is_superuser === true || user?.user_type === 'ADMIN';
+  return user?.is_superuser === true || user?.user_type === 'ADMIN' || user?.user_type === 'ADMIN_STAFF';
 }
 
 export function postLoginDestination(user: { user_type?: string; is_superuser?: boolean }, redirect?: string | null): string {

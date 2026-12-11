@@ -19,6 +19,12 @@ export const DJANGO_BASE_URL =
 // =================================================================
 
 export const DJANGO_ENDPOINTS = {
+  PRICING: '/api/pricing/',
+  SIGNUP_OPTIONS: '/api/signup-options/',
+  PARTNER_SUBSCRIPTIONS: {
+    SELECT: '/api/partner-subscriptions/',
+    ACTION: (id: string, action: 'sync' | 'cancel') => `/api/partner-subscriptions/${id}/${action}/`,
+  },
   ADMIN_PORTAL: {
     ROOT: '/api/admin-portal/',
   },
@@ -113,7 +119,25 @@ export const DJANGO_ENDPOINTS = {
 // Client requests to /api/* routes handled by Next.js app router.
 // =================================================================
 
+const MARKETPLACE_SETUP = 'marketplace-setup';
+export const PORTAL_RECORD_ID_PATTERN = '(?:[1-9][0-9]{0,18}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})';
+
+export const ADMIN_MARKETPLACE_SETUP_API = {
+  ROOT: MARKETPLACE_SETUP,
+  HOST_PRICING: `${MARKETPLACE_SETUP}/host-pricing`,
+  PARTNER_PLANS: `${MARKETPLACE_SETUP}/partner-plans`,
+  PARTNER_PLAN: (id: string) => `${MARKETPLACE_SETUP}/partner-plans/${id}`,
+  SERVICES_AND_SPECIALTIES: `${MARKETPLACE_SETUP}/services-and-specialties`,
+  SERVICE_OR_SPECIALTY: (id: string) => `${MARKETPLACE_SETUP}/services-and-specialties/${id}`,
+} as const;
+
 export const BFF_ENDPOINTS = {
+  PRICING: '/api/pricing',
+  SIGNUP_OPTIONS: '/api/signup-options',
+  PARTNER_SUBSCRIPTIONS: {
+    SELECT: '/api/partner-subscriptions',
+    ACTION: (id: string, action: 'sync' | 'cancel') => `/api/partner-subscriptions/${id}/${action}`,
+  },
   ADMIN_PORTAL: {
     ROOT: '/api/admin-portal',
   },
@@ -209,9 +233,15 @@ export const BFF_ENDPOINTS = {
 export const APP_ROUTES = {
   ADMIN_PORTAL: '/portal',
   ADMIN_PORTAL_LOGIN: '/portal/login',
+  ADMIN_PORTAL_HOST_PRICING: '/portal/host-pricing',
+  ADMIN_PORTAL_PARTNER_PLANS: '/portal/partner-plans',
+  ADMIN_PORTAL_SERVICES_AND_SPECIALTIES: '/portal/services-and-specialties',
   HOME: '/',
   LOGIN: '/login',
   REGISTER: '/register',
+  REGISTER_HOST: '/register/customer',
+  REGISTER_EVENT_MANAGER: '/register/event-manager',
+  REGISTER_SERVICE_PROVIDER: '/register/vendor',
   REGISTER_CUSTOMER: '/register/customer',
   REGISTER_VENDOR: '/register/vendor',
   FORGOT_PASSWORD: '/forgot-password',
@@ -221,6 +251,8 @@ export const APP_ROUTES = {
   SERVICES: '/services',
   RESEARCH_SURVEYS: '/services/research-surveys',
   PROJECTS: '/projects',
+  PRICING: '/pricing',
+  CHOOSE_PLAN: '/choose-plan',
   PROJECT_NEW: '/projects/new',
   PROJECT_DETAIL: (id: string) => `/projects/${encodeURIComponent(id.trim())}`,
   PROJECT_EDIT: (id: string) => `/projects/${encodeURIComponent(id.trim())}/edit`,
