@@ -3,9 +3,37 @@ import { DJANGO_BASE_URL, DJANGO_ENDPOINTS } from '@/config/endpoints';
 import { clearAuthCookies, getServerAuthTokens } from './cookies';
 import { forgetAuthRefresh, refreshAuthTokens } from './token-refresh';
 
+function isAllowedOrigin(origin: string, request: Request): boolean {
+  const configured = (process.env.ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (configured.includes(origin)) {
+    return true;
+  }
+
+  const url = new URL(request.url);
+  if (origin === url.origin) {
+    return true;
+  }
+
+  // Only trust forwarded host/proto fallback when ALLOWED_ORIGINS is not explicitly configured
+  if (configured.length === 0) {
+    const forwardedHost = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim();
+    const host = forwardedHost || request.headers.get('host')?.split(',')[0]?.trim();
+    const forwardedProto = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim();
+    const proto = forwardedProto || url.protocol.replace(/:$/, '');
+    if (host && origin === `${proto}://${host}`) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 export function validateAuthWrite(request: Request): NextResponse | null {
   const origin = request.headers.get('origin');
-  if ((origin && origin !== new URL(request.url).origin) || request.headers.get('sec-fetch-site') === 'cross-site') {
+  if ((origin && !isAllowedOrigin(origin, request)) || request.headers.get('sec-fetch-site') === 'cross-site') {
     return NextResponse.json({ detail: 'Cross-origin requests are not allowed.' }, { status: 403 });
   }
   if (!request.headers.get('content-type')?.includes('application/json')) {
