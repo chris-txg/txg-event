@@ -130,6 +130,7 @@ class PartnerSubscription(PortalIdentifiedModel):
     is_test = models.BooleanField(default=False)
     razorpay_plan_id = models.CharField(max_length=64, blank=True)
     razorpay_subscription_id = models.CharField(max_length=64, null=True, blank=True, unique=True)
+    razorpay_payment_link_id = models.CharField(max_length=64, null=True, blank=True, unique=True)
     razorpay_key_id = models.CharField(max_length=64, blank=True)
     checkout_url = models.URLField(max_length=300, blank=True)
     billing_cycles = models.PositiveIntegerField(default=0)
@@ -141,7 +142,9 @@ class PartnerSubscription(PortalIdentifiedModel):
     class Meta:
         constraints = [
             models.CheckConstraint(
-                condition=models.Q(is_test=False) | models.Q(razorpay_subscription_id__isnull=True, paid_cycles=0),
+                condition=models.Q(is_test=False) | models.Q(
+                    razorpay_subscription_id__isnull=True, razorpay_payment_link_id__isnull=True, paid_cycles=0,
+                ),
                 name="partner_test_activation_without_payment",
             ),
             models.UniqueConstraint(
@@ -150,7 +153,9 @@ class PartnerSubscription(PortalIdentifiedModel):
             ),
             models.UniqueConstraint(
                 fields=["user"],
-                condition=models.Q(razorpay_subscription_id__isnull=False, status__in=["pending", "active", "past_due"]),
+                condition=(
+                    models.Q(razorpay_subscription_id__isnull=False) | models.Q(razorpay_payment_link_id__isnull=False)
+                ) & models.Q(status__in=["pending", "active", "past_due"]),
                 name="one_open_paid_partner_subscription",
             ),
         ]

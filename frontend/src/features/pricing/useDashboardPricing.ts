@@ -26,6 +26,7 @@ export type PartnerSubscription = {
   status: 'pending' | 'active' | 'past_due' | 'ended';
   checkout_url: string;
   is_recurring: boolean;
+  is_one_time: boolean;
   is_test: boolean;
   billing_cycles: number;
   paid_cycles: number;
@@ -37,10 +38,11 @@ export type PartnerSubscription = {
 export type PartnerPricing = {
   kind: 'service_provider' | 'event_manager';
   plans: PartnerPlan[];
-  current_subscription: PartnerSubscription | null;
+  current_subscription: (PartnerSubscription & { monthly_quote_limit?: number | null }) | null;
   pending_subscription: PartnerSubscription | null;
   recent_subscriptions: PartnerSubscription[];
   has_valid_subscription: boolean;
+  has_used_free_plan: boolean;
   checkout_available: boolean;
   test_activation_available: boolean;
 };

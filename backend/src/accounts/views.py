@@ -1,7 +1,7 @@
 from typing import Any
 from uuid import UUID
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Prefetch, Q
 from django.shortcuts import get_object_or_404
 from django.core.exceptions import ValidationError as DjangoValidationError
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
@@ -24,11 +24,13 @@ from accounts.models import (
     VendorInquiryReply,
     VendorProfile,
 )
+from accounts.partner_categories import CATEGORY_AUDIENCES
 from accounts.permissions import IsNotParticipant
 from accounts.serializers import (
     AuditLogSerializer,
     ChangePasswordSerializer,
     CustomerProfileSerializer,
+    EventManagerDirectorySerializer,
     EventManagerProfileUpdateSerializer,
     LoginSerializer,
     LogoutSerializer,
@@ -51,6 +53,7 @@ from accounts.serializers import (
 )
 from accounts.services import AuthService, record_audit_log
 from accounts.tasks import send_vendor_inquiry_notification
+from management_portal.models import PartnerCategory
 
 
 def _issue_auth_tokens(user: Any) -> dict[str, str]:
@@ -496,6 +499,22 @@ class AuditLogListView(generics.ListAPIView):
         )
 
 
+def _filter_directory_category(queryset, category, user_type):
+    value = category.strip()
+    try:
+        matching = Q(user__partner_categories__pk=UUID(value))
+    except ValueError:
+        matching = (
+            Q(user__partner_categories__legacy_vendor_code__iexact=value)
+            | Q(user__partner_categories__name__iexact=value)
+        )
+    return queryset.filter(
+        matching,
+        user__partner_categories__is_active=True,
+        **{f"user__partner_categories__{CATEGORY_AUDIENCES[user_type]}": True},
+    ).distinct()
+
+
 class VendorDirectoryListView(generics.ListAPIView):
     """
     Public directory of vendors with query parameter filtering:
@@ -528,12 +547,7 @@ class VendorDirectoryListView(generics.ListAPIView):
 
         category = self.request.query_params.get("category")
         if category:
-            value = category.strip()
-            try:
-                matching = Q(user__partner_categories__pk=UUID(value))
-            except ValueError:
-                matching = Q(user__partner_categories__legacy_vendor_code__iexact=value) | Q(user__partner_categories__name__iexact=value)
-            qs = qs.filter(matching, user__partner_categories__is_active=True, user__partner_categories__for_service_providers=True).distinct()
+            qs = _filter_directory_category(qs, category, UserType.VENDOR)
 
         city = self.request.query_params.get("city")
         if city:
@@ -568,11 +582,53 @@ class VendorDirectoryListView(generics.ListAPIView):
         ordering = self.request.query_params.get("ordering")
         allowed_orderings = ["years_in_business", "-years_in_business", "business_name", "-business_name", "created_at", "-created_at"]
         if ordering in allowed_orderings:
-            qs = qs.order_by(ordering)
+            qs = qs.order_by(ordering, "id")
         else:
-            qs = qs.order_by("-is_verified_vendor", "-years_in_business", "-created_at")
+            qs = qs.order_by("-is_verified_vendor", "-years_in_business", "-created_at", "id")
 
         return qs
+
+
+class EventManagerDirectoryListView(generics.ListAPIView):
+    permission_classes = [AllowAny]
+    serializer_class = EventManagerDirectorySerializer
+
+    @extend_schema(
+        tags=["Vendors Directory"],
+        summary="Browse public event manager profiles",
+        parameters=[
+            OpenApiParameter("category", str, description="Filter by an event manager category UUID"),
+            OpenApiParameter("city", str, description="Filter by city (case-insensitive contains)"),
+            OpenApiParameter("search", str, description="Search term for business name or city"),
+        ],
+    )
+    def get(self, request: Request, *args: Any, **kwargs: Any) -> Response:
+        return super().get(request, *args, **kwargs)
+
+    def get_queryset(self) -> Any:
+        qs = EventManagerProfile.objects.filter(
+            user__user_type=UserType.EVENT_MANAGER, user__is_active=True,
+        ).select_related("user").prefetch_related(
+            Prefetch(
+                "user__partner_categories",
+                queryset=PartnerCategory.objects.filter(is_active=True, for_event_managers=True),
+                to_attr="marketplace_categories",
+            )
+        )
+
+        category = self.request.query_params.get("category", "").strip()
+        if category:
+            qs = _filter_directory_category(qs, category, UserType.EVENT_MANAGER)
+
+        city = self.request.query_params.get("city", "").strip()
+        if city:
+            qs = qs.filter(city__icontains=city)
+
+        search = self.request.query_params.get("search", "").strip()
+        if search:
+            qs = qs.filter(Q(business_name__icontains=search) | Q(city__icontains=search))
+
+        return qs.order_by("business_name", "id")
 
 
 class VendorPublicDetailView(generics.RetrieveAPIView):

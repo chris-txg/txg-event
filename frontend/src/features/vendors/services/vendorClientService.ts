@@ -3,6 +3,8 @@ import { BFF_ENDPOINTS } from '@/config/endpoints';
 import { PaginatedResponse } from '@/features/surveys/types/survey.types';
 import {
   CreateVendorInquiryPayload,
+  DirectoryFilters,
+  EventManagerDirectoryItem,
   EventVendorAssignment,
   EventVendorBudgetSummary,
   EventVendorStatus,
@@ -15,20 +17,32 @@ import {
   VendorProjectDetail,
 } from '@/features/vendors/types/vendor.types';
 
+function directoryParams(filters?: DirectoryFilters) {
+  const params = new URLSearchParams();
+  if (filters?.search) params.set('search', filters.search);
+  if (filters?.category) params.set('category', filters.category);
+  if (filters?.city) params.set('city', filters.city);
+  if (filters?.page) params.set('page', String(filters.page));
+  if (filters?.page_size) params.set('page_size', String(filters.page_size));
+  return params;
+}
+
 export const vendorClientService = {
   async getVendors(
     filters?: VendorDirectoryFilters
   ): Promise<BffResponse<PaginatedResponse<VendorDirectoryItem> | VendorDirectoryItem[]>> {
-    const params = new URLSearchParams();
-    if (filters?.search) params.set('search', filters.search);
-    if (filters?.category) params.set('category', filters.category);
-    if (filters?.city) params.set('city', filters.city);
+    const params = directoryParams(filters);
     if (filters?.is_verified) params.set('is_verified', filters.is_verified);
-    if (filters?.page) params.set('page', String(filters.page));
-    if (filters?.page_size) params.set('page_size', String(filters.page_size));
 
     return bffFetch<PaginatedResponse<VendorDirectoryItem> | VendorDirectoryItem[]>(
       BFF_ENDPOINTS.VENDORS.LIST(params.toString()),
+      { method: 'GET' }
+    );
+  },
+
+  async getEventManagers(filters?: DirectoryFilters): Promise<BffResponse<PaginatedResponse<EventManagerDirectoryItem>>> {
+    return bffFetch<PaginatedResponse<EventManagerDirectoryItem>>(
+      BFF_ENDPOINTS.VENDORS.EVENT_MANAGERS(directoryParams(filters).toString()),
       { method: 'GET' }
     );
   },

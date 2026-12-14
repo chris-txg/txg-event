@@ -18,13 +18,23 @@ export interface VendorDirectoryItem {
   created_at: string;
 }
 
-export interface VendorDirectoryFilters {
+export interface EventManagerDirectoryItem {
+  id: string;
+  business_name: string;
+  city: string;
+  categories: PartnerCategory[];
+}
+
+export interface DirectoryFilters {
   search?: string;
   category?: string;
   city?: string;
-  is_verified?: string;
   page?: number;
   page_size?: number;
+}
+
+export interface VendorDirectoryFilters extends DirectoryFilters {
+  is_verified?: string;
 }
 
 export type InquiryStatus = 'NEW' | 'VIEWED' | 'RESPONDED' | 'DECLINED' | 'CLOSED';

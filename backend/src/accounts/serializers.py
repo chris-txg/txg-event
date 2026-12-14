@@ -566,6 +566,15 @@ class VendorDirectorySerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+class EventManagerDirectorySerializer(serializers.ModelSerializer):
+    categories = PartnerCategoryLabelSerializer(source="user.marketplace_categories", many=True, read_only=True)
+
+    class Meta:
+        model = EventManagerProfile
+        fields = ("id", "business_name", "city", "categories")
+        read_only_fields = fields
+
+
 class VendorInquiryCreateSerializer(serializers.ModelSerializer):
     project_id = serializers.UUIDField(required=False, allow_null=True)
 

@@ -42,6 +42,7 @@ from .services import (
 )
 from .subscriptions import (
     AUDIENCES,
+    GATEWAY_CHECKOUT,
     BillingUnavailable,
     choose_plan,
     refresh_subscription,
@@ -251,7 +252,7 @@ class PartnerSubscriptionActionView(APIView):
         if request.user.user_type not in AUDIENCES:
             raise PermissionDenied()
         subscription = get_object_or_404(
-            PartnerSubscription, user=request.user, razorpay_subscription_id__isnull=False, **portal_id_lookup(pk),
+            PartnerSubscription.objects.filter(GATEWAY_CHECKOUT), user=request.user, **portal_id_lookup(pk),
         )
         subscription = refresh_subscription(subscription, cancel=self.cancel)
         return Response(PartnerSubscriptionSerializer(subscription).data, headers={"Cache-Control": "private, no-store"})

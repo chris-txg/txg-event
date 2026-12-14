@@ -7,6 +7,7 @@ from management_portal.subscriptions import (
     AUDIENCES,
     checkout_available,
     expired_subscriptions,
+    has_used_free_plan,
     is_valid_subscription,
     open_subscriptions,
     test_activation_available,
@@ -23,7 +24,7 @@ def dashboard_pricing_data(user):
         raise PermissionDenied("Pricing is available for Host and partner accounts.")
 
     plans = PartnerPlan.objects.filter(audience=AUDIENCES[user.user_type], is_published=True)
-    subscriptions = list(open_subscriptions(user))
+    subscriptions = list(open_subscriptions(user).select_related("plan"))
     current = next((item for item in subscriptions if item.status != PartnerSubscription.Status.PENDING), None)
     pending = next((item for item in subscriptions if item.status == PartnerSubscription.Status.PENDING), None)
     recent = list(PartnerSubscription.objects.filter(user=user).order_by("-created_at", "-pk")[:25])
@@ -36,10 +37,14 @@ def dashboard_pricing_data(user):
     return {
         "kind": "event_manager" if user.user_type == UserType.EVENT_MANAGER else "service_provider",
         "plans": PartnerPlanSerializer(plans, many=True).data,
-        "current_subscription": PartnerSubscriptionSerializer(current).data if current else None,
+        "current_subscription": {
+            **PartnerSubscriptionSerializer(current).data,
+            "monthly_quote_limit": current.plan.monthly_quote_limit,
+        } if current else None,
         "pending_subscription": PartnerSubscriptionSerializer(pending).data if pending else None,
         "recent_subscriptions": PartnerSubscriptionSerializer(recent, many=True).data,
         "has_valid_subscription": any(is_valid_subscription(item) for item in subscriptions),
+        "has_used_free_plan": has_used_free_plan(user),
         "checkout_available": checkout_available(),
         "test_activation_available": test_activation_available(),
     }

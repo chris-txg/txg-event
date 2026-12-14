@@ -113,11 +113,12 @@ class PartnerSubscriptionSerializer(serializers.ModelSerializer):
     plan_id = serializers.UUIDField(read_only=True)
     checkout_url = serializers.SerializerMethodField()
     is_recurring = serializers.SerializerMethodField()
+    is_one_time = serializers.SerializerMethodField()
 
     class Meta:
         model = PartnerSubscription
         fields = (
-            "id", "plan_id", "plan_name", "price", "billing_period_months", "status", "checkout_url", "is_recurring",
+            "id", "plan_id", "plan_name", "price", "billing_period_months", "status", "checkout_url", "is_recurring", "is_one_time",
             "billing_cycles", "paid_cycles", "created_at", "current_period_end", "cancel_at_period_end", "is_test",
         )
 
@@ -126,6 +127,9 @@ class PartnerSubscriptionSerializer(serializers.ModelSerializer):
 
     def get_is_recurring(self, subscription):
         return bool(subscription.razorpay_subscription_id)
+
+    def get_is_one_time(self, subscription):
+        return bool(subscription.razorpay_payment_link_id)
 
 
 class SelectPlanSerializer(serializers.Serializer):

@@ -34,7 +34,7 @@ export function DashboardPricing() {
     <header>
       <h1 className="text-2xl font-bold tracking-tight text-[#30232A] sm:text-3xl">{title}</h1>
       {isHost && <p className="mt-1 text-sm text-[#75666D]">Free signup credits and pay-per-event pricing for Event Hosts.</p>}
-      {isPartner && <p className="mt-1 text-sm text-[#75666D]">Compare prices, allowances, and marketplace placement for active plans.</p>}
+      {isPartner && <p className="mt-1 text-sm text-[#75666D]">New paid plans cover one plan period. Renew manually when your plan expires.</p>}
     </header>
 
     {!isHost && !isPartner && <Card>Pricing is available for Host and partner accounts.</Card>}
@@ -60,6 +60,6 @@ export function DashboardPricing() {
       <Link href={APP_ROUTES.PROJECT_NEW} className="inline-flex rounded-xl bg-[#762D46] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#542037]">Create an event</Link>
     </>}
 
-    {pricing && pricing.kind !== 'host' && <PartnerPlanPicker pricing={pricing} />}
+    {pricing && pricing.kind !== 'host' && <PartnerPlanPicker pricing={pricing} variant="pricing" />}
   </div>;
 }

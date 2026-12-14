@@ -14,11 +14,20 @@ import { AccountProfileFields, prepareAccountProfile } from './AccountProfileFie
 import s from '../styles/portal.module.css';
 
 const USER_EDIT_FIELDS = new Set(['username', 'email', 'first_name', 'last_name', 'is_active']);
+const USER_CREATE_FIELDS = new Set(['username', 'email', 'first_name', 'last_name', 'phone_number', 'password1', 'password2']);
 const READ_ONLY_USER_EDIT_FIELDS = new Set(['username', 'email']);
 
 function initialValues(data: EditorData): FormValues {
   const values: FormValues = Object.fromEntries(data.sections.map(section => [section.key, Object.fromEntries(section.fields.map(field => [field.name, field.value]))]));
   return values;
+}
+function valuesForSave(data: EditorData, values: FormValues): FormValues {
+  const prepared = prepareAccountProfile(data, values);
+  if (data.resource !== 'users' || data.id) return prepared;
+  return {
+    ...prepared,
+    account: Object.fromEntries(Object.entries(prepared.account ?? {}).filter(([name]) => USER_CREATE_FIELDS.has(name))),
+  };
 }
 function errorsFor(error: Error | null, section: string, name: string): string | null {
   if (!(error instanceof PortalError) || !error.payload || typeof error.payload !== 'object') return null;
@@ -35,7 +44,7 @@ function Field({ field, section, value, change, error, disabled }: { field: Port
   else if (field.type === 'select' || field.type === 'multiselect') input = <select {...props} multiple={field.type === 'multiselect'} value={value as string | string[]} onChange={event => change(field.type === 'multiselect' ? Array.from(event.target.selectedOptions).map(option => option.value) : event.target.value)}>{field.choices.map(choice => <option key={choice.value} value={choice.value}>{choice.label}</option>)}</select>;
   else if (field.type === 'textarea') input = <textarea {...props} rows={4} value={String(value)} onChange={event => change(event.target.value)} />;
   else input = <input {...props} type={field.type} step={field.type === 'number' ? 'any' : undefined} value={String(value)} autoComplete={field.type === 'password' ? 'new-password' : undefined} onChange={event => change(event.target.value)} />;
-  return <div className={`${s.formField} ${error ? s.invalidField : ''}`}><label htmlFor={id} className={field.type === 'checkbox' ? s.checkboxLabel : undefined}>{field.type === 'checkbox' && input}<span>{field.label}{field.required && field.type !== 'checkbox' ? ' *' : ''}</span></label>{field.type !== 'checkbox' && input}{field.help_text && <p id={help} className={s.help}>{field.help_text}</p>}{error && <p id={issue} className={s.fieldError}>{error}</p>}</div>;
+  return <div className={`${s.formField} ${field.name === 'phone_number' ? s.userPhoneField : ''} ${error ? s.invalidField : ''}`}><label htmlFor={id} className={field.type === 'checkbox' ? s.checkboxLabel : undefined}>{field.type === 'checkbox' && input}<span>{field.label}{field.required && field.type !== 'checkbox' ? ' *' : ''}</span></label>{field.type !== 'checkbox' && input}{field.help_text && <p id={help} className={s.help}>{field.help_text}</p>}{error && <p id={issue} className={s.fieldError}>{error}</p>}</div>;
 }
 
 function EditorForm({ data }: { data: EditorData }) {
@@ -46,7 +55,7 @@ function EditorForm({ data }: { data: EditorData }) {
   const [notice, setNotice] = useState('');
   const formRef = useRef<HTMLFormElement>(null);
   const save = useMutation({
-    mutationFn: () => portalFetch<EditorData>(resourceApi(data.resource, data.id ?? undefined), { method: data.id ? 'PATCH' : 'POST', body: JSON.stringify(prepareAccountProfile(data, values)) }),
+    mutationFn: () => portalFetch<EditorData>(resourceApi(data.resource, data.id ?? undefined), { method: data.id ? 'PATCH' : 'POST', body: JSON.stringify(valuesForSave(data, values)) }),
     onSuccess: result => {
       setValues(initialValues(result)); setNotice('Changes saved successfully.');
       client.setQueryData([...portalKeys.scope(identity), 'editor', result.resource, result.id], result);
@@ -66,7 +75,7 @@ function EditorForm({ data }: { data: EditorData }) {
     {notice && <div className={s.success} role="status">{notice}</div>}
     <Card className={s.card}>{!data.editable ? <><p className={s.muted}>Only a superuser can edit this privileged account.</p><dl className={s.details}>{data.details.map(item => <div key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}</dl></> : <form ref={formRef} className={s.form} noValidate onSubmit={event => { event.preventDefault(); setNotice(''); save.mutate(); }}>
       {save.error && <div className={s.error} role="alert">{save.error instanceof PortalError && save.error.status === 400 ? 'Please correct the highlighted fields.' : save.error.message}</div>}
-      {data.resource === 'users' ? data.sections.map(section => <fieldset className={s.formSection} key={section.key} disabled={busy}><legend>{section.title}</legend>{errorsFor(save.error, section.key, '__all__') && <div className={s.error} role="alert">{errorsFor(save.error, section.key, '__all__')}</div>}{section.fields.filter(field => !data.id || USER_EDIT_FIELDS.has(field.name)).map(field => <Field key={field.name} field={field} section={section.key} value={values[section.key]?.[field.name] ?? field.value} change={value => setValues(current => ({ ...current, [section.key]: { ...current[section.key], [field.name]: value } }))} error={errorsFor(save.error, section.key, field.name)} disabled={busy || (Boolean(data.id) && READ_ONLY_USER_EDIT_FIELDS.has(field.name))} />)}</fieldset>) : <AccountProfileFields data={data} values={values} disabled={busy}
+      {data.resource === 'users' ? data.sections.map(section => <fieldset className={`${s.formSection} ${!data.id ? s.userCreateSection : ''}`} key={section.key} disabled={busy}><legend>{section.title}</legend>{errorsFor(save.error, section.key, '__all__') && <div className={s.error} role="alert">{errorsFor(save.error, section.key, '__all__')}</div>}{section.fields.filter(field => data.id ? USER_EDIT_FIELDS.has(field.name) : USER_CREATE_FIELDS.has(field.name)).map(field => <Field key={field.name} field={field.name === 'phone_number' && !field.required ? { ...field, label: `${field.label} (optional)` } : field} section={section.key} value={values[section.key]?.[field.name] ?? field.value} change={value => setValues(current => ({ ...current, [section.key]: { ...current[section.key], [field.name]: value } }))} error={errorsFor(save.error, section.key, field.name)} disabled={busy || (Boolean(data.id) && READ_ONLY_USER_EDIT_FIELDS.has(field.name))} />)}</fieldset>) : <AccountProfileFields data={data} values={values} disabled={busy}
         change={(section, name, value) => setValues(current => ({ ...current, [section]: { ...current[section], [name]: value } }))}
         errorFor={(section, name) => errorsFor(save.error, section, name)} />}
       <div className={s.formActions}><button className={s.primaryButton} type="submit" disabled={busy}>{save.isPending ? 'Saving...' : data.id ? 'Save changes' : `Add ${data.singular}`}</button><Link className={s.secondaryButton} href={resourceUrl(data.resource, data.id ?? undefined)}>Cancel</Link></div>

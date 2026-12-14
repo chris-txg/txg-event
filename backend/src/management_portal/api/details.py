@@ -3,7 +3,6 @@ from django.utils import timezone
 
 from accounts.models import AuditLog
 from core.model_identifiers import PortalIdentifiedModel
-from management_portal.policy import is_portal_admin
 from management_portal.services import display_value, record_account
 from management_portal.subscriptions import is_valid_subscription, open_subscriptions
 
@@ -31,23 +30,12 @@ def record_details(actor, resource, obj):
         item(account, "username", "Username"), item(account, "email", "Email address", "email"),
         item(account, "phone_number", "Phone number", "phone"),
     ]}
+    if resource.key == "users":
+        contact["fields"].append(item(account, "user_type", "User type"))
     if isinstance(obj, PortalIdentifiedModel) and obj.legacy_id is not None:
         contact["fields"].insert(0, item(obj, "legacy_id", "Profile ID"))
     sections = [contact]
-    if resource.key == "users":
-        access = {"title": "Administrative access", "fields": [
-            {"label": "Access level", "value": kind, "kind": "text"},
-            item(account, "user_type", "Account type"), item(account, "role", "Role"),
-            item(account, "is_staff", "Django admin access"), item(account, "is_superuser", "Superuser"),
-            {"label": "Portal access", "value": "Yes" if is_portal_admin(account) else "No", "kind": "text"},
-        ]}
-        if actor.is_superuser:
-            access["fields"].extend([
-                {"label": "Groups", "value": ", ".join(account.groups.order_by("name").values_list("name", flat=True)) or "None assigned", "kind": "text"},
-                {"label": "Direct permissions", "value": ", ".join(account.user_permissions.order_by("name").values_list("name", flat=True)) or "None assigned", "kind": "multiline"},
-            ])
-        sections.append(access)
-    elif resource.key == "customers":
+    if resource.key == "customers":
         sections.append({"title": "Host profile", "fields": [
             item(obj, "company_name", "Company name"),
             item(obj, "gst_number", "GSTIN"), item(obj, "pan_number", "PAN"),
@@ -61,7 +49,7 @@ def record_details(actor, resource, obj):
         sections.append({"title": "Business information", "fields": [
             item(obj, "business_name", "Business name"), item(obj, "city", "City"),
         ]})
-    else:
+    elif resource.key == "vendors":
         sections.append({"title": "Business information", "fields": [
             item(obj, "business_name", "Business name"), item(obj, "service_category_names", "Service categories"),
             item(obj, "description", "Description", "multiline"), item(obj, "website", "Website", "url"),

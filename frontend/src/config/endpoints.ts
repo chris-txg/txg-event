@@ -98,6 +98,8 @@ export const DJANGO_ENDPOINTS = {
   VENDORS: {
     LIST: (queryString?: string) =>
       `/api/vendors/${queryString ? `?${queryString}` : ''}`,
+    EVENT_MANAGERS: (queryString?: string) =>
+      `/api/vendors/event-managers/${queryString ? `?${queryString}` : ''}`,
     DETAIL: (vendorId: string) =>
       `/api/vendors/${encodeURIComponent(vendorId.trim())}/`,
     INQUIRE: (vendorId: string) =>
@@ -211,6 +213,8 @@ export const BFF_ENDPOINTS = {
   VENDORS: {
     LIST: (queryString?: string) =>
       `/api/vendors${queryString ? `?${queryString}` : ''}`,
+    EVENT_MANAGERS: (queryString?: string) =>
+      `/api/vendors/event-managers${queryString ? `?${queryString}` : ''}`,
     DETAIL: (vendorId: string) =>
       `/api/vendors/${encodeURIComponent(vendorId.trim())}`,
     INQUIRE: (vendorId: string) =>

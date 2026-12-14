@@ -6,6 +6,7 @@ from accounts.views import (
     ChangePasswordView,
     CurrentUserProfileView,
     CustomerProfileDetailView,
+    EventManagerDirectoryListView,
     EventManagerProfileDetailView,
     LoginView,
     LogoutView,
@@ -45,6 +46,7 @@ urlpatterns = [
 
     # Vendor Directory & Inquiries
     path("api/vendors/", VendorDirectoryListView.as_view(), name="vendor_directory"),
+    path("api/vendors/event-managers/", EventManagerDirectoryListView.as_view(), name="event_manager_directory"),
     path("api/vendors/<uuid:id>/", VendorPublicDetailView.as_view(), name="vendor_public_detail"),
     path("api/vendors/<uuid:id>/inquire/", VendorInquiryCreateView.as_view(), name="vendor_inquire"),
     path("api/vendors/inquiries/", VendorInquiryListView.as_view(), name="vendor_inquiries_list"),

@@ -3,7 +3,7 @@
 import React, { useState, useMemo, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import {
   Store,
   Search,
@@ -18,11 +18,87 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { vendorClientService } from '@/features/vendors/services/vendorClientService';
-import type { VendorDirectoryItem } from '@/features/vendors/types/vendor.types';
+import type { VendorDirectoryFilters } from '@/features/vendors/types/vendor.types';
+import type { PaginatedResponse } from '@/features/surveys/types/survey.types';
+import type { BffResponse } from '@/lib/api/bff-client';
 import { useSignupOptions } from '@/features/authentication/services/useSignupOptions';
 import { APP_ROUTES } from '@/config/endpoints';
 import { Spinner } from '@/components/ui/Spinner';
 import { Button } from '@/components/ui/Button';
+
+function useDirectoryProfiles<T>(
+  name: string,
+  filters: VendorDirectoryFilters,
+  loadPage: (filters: VendorDirectoryFilters) => Promise<BffResponse<PaginatedResponse<T> | T[]>>,
+  enabled = true,
+) {
+  return useInfiniteQuery({
+    queryKey: ['marketplace-directory', name, filters],
+    enabled,
+    initialPageParam: 1,
+    queryFn: async ({ pageParam }) => {
+      const res = await loadPage({ ...filters, page: pageParam });
+      if (!res.ok || !res.data) {
+        const detail = res.error && typeof res.error === 'object' && 'detail' in res.error
+          ? String(res.error.detail)
+          : `Request failed (${res.status}).`;
+        throw new Error(detail);
+      }
+      return res.data;
+    },
+    getNextPageParam: (page) => !Array.isArray(page) && page.next ? page.current_page + 1 : undefined,
+  });
+}
+
+function DirectoryResults<T>({
+  title,
+  label,
+  query,
+  children,
+}: {
+  title: string;
+  label: string;
+  query: ReturnType<typeof useDirectoryProfiles<T>>;
+  children: React.ReactNode;
+}) {
+  const hasProfiles = query.data?.pages.some((page) => (Array.isArray(page) ? page : page.results).length > 0);
+
+  return (
+    <section aria-label={title} className="space-y-4">
+      <h2 className="text-lg font-bold text-[#30232A]">{title}</h2>
+      {query.isPending ? (
+        <div className="py-10 flex justify-center" role="status" aria-label={`Loading ${label}`}>
+          <Spinner size="lg" />
+        </div>
+      ) : query.isError && !hasProfiles ? (
+        <div className="bg-red-50 rounded-2xl border border-red-200 p-6 text-center space-y-3">
+          <AlertCircle className="w-6 h-6 text-red-500 mx-auto" />
+          <p className="text-sm font-bold text-red-900">Unable to load {label}</p>
+          <p className="text-xs text-red-700">{query.error.message}</p>
+          <Button variant="outline" size="sm" onClick={() => query.refetch()}>Retry</Button>
+        </div>
+      ) : hasProfiles ? (
+        <>
+          {children}
+          {query.hasNextPage && (
+            <div className="text-center space-y-2">
+              {query.isFetchNextPageError && (
+                <p role="alert" className="text-xs text-red-700">Unable to load more {label}.</p>
+              )}
+              <Button variant="outline" size="sm" disabled={query.isFetching} onClick={() => query.fetchNextPage()}>
+                {query.isFetchingNextPage ? 'Loading…' : `Show more ${label}`}
+              </Button>
+            </div>
+          )}
+        </>
+      ) : (
+        <p className="bg-white rounded-2xl border border-[#E9DDE1] p-6 text-center text-sm text-[#75666D]">
+          No {label} matched your filters.
+        </p>
+      )}
+    </section>
+  );
+}
 
 function VendorsMarketplaceContent() {
   const searchParams = useSearchParams();
@@ -36,33 +112,29 @@ function VendorsMarketplaceContent() {
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [isCompareOpen, setIsCompareOpen] = useState(false);
   const { data: signupOptions } = useSignupOptions();
-  const categoryOptions = signupOptions?.partners.service_providers.categories ?? [];
+  const categoryOptions = Array.from(new Map([
+    ...(signupOptions?.partners.service_providers.categories ?? []),
+    ...(signupOptions?.partners.event_managers.categories ?? []),
+  ].map((option) => [option.id, option])).values()).sort((a, b) => a.name.localeCompare(b.name));
 
   const filters = useMemo(
     () => ({
       search: search.trim() || undefined,
       category: category || undefined,
       city: city.trim() || undefined,
-      is_verified: verifiedOnly ? 'true' : undefined,
-      page_size: 30,
+      page_size: 6,
     }),
-    [search, category, city, verifiedOnly]
+    [search, category, city]
   );
 
-  const { data: vendors = [], isLoading, isError, error, refetch } = useQuery<VendorDirectoryItem[]>({
-    queryKey: ['vendors-directory', filters],
-    queryFn: async () => {
-      const res = await vendorClientService.getVendors(filters);
-      if (!res.ok || !res.data) {
-        const msg =
-          typeof res.error === 'object' && res.error && 'detail' in res.error
-            ? String((res.error as { detail: unknown }).detail)
-            : `Failed to load vendors (${res.status})`;
-        throw new Error(msg);
-      }
-      return Array.isArray(res.data) ? res.data : res.data.results ?? [];
-    },
-  });
+  const vendorFilters = { ...filters, is_verified: verifiedOnly ? 'true' : undefined };
+  const providers = useDirectoryProfiles('service providers', vendorFilters, vendorClientService.getVendors);
+  const managers = useDirectoryProfiles('event managers', filters, vendorClientService.getEventManagers, !verifiedOnly);
+  const vendors = useMemo(
+    () => providers.data?.pages.flatMap((page) => Array.isArray(page) ? page : page.results) ?? [],
+    [providers.data],
+  );
+  const eventManagers = managers.data?.pages.flatMap((page) => Array.isArray(page) ? page : page.results) ?? [];
 
   const comparedVendors = useMemo(
     () => vendors.filter((v) => compareIds.includes(v.id)),
@@ -87,7 +159,7 @@ function VendorsMarketplaceContent() {
             <span>Vendor Marketplace</span>
           </h1>
           <p className="text-xs sm:text-sm text-[#75666D] mt-1">
-            Discover verified venues, caterers, AV teams, and event specialists for your projects.
+            Find service providers and event managers for your events.
           </p>
         </div>
 
@@ -106,13 +178,15 @@ function VendorsMarketplaceContent() {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search vendor or service..."
+            placeholder="Search profiles..."
+            aria-label="Search marketplace profiles"
             className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-[#E9DDE1] bg-[#FBF7F8] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#762D46]/20"
           />
         </div>
 
         <select
           value={category}
+          aria-label="Category"
           onChange={(e) => setCategory(e.target.value)}
           className="w-full px-3 py-2 text-xs rounded-xl border border-[#E9DDE1] bg-[#FBF7F8] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#762D46]/20"
         >
@@ -132,6 +206,7 @@ function VendorsMarketplaceContent() {
             value={city}
             onChange={(e) => setCity(e.target.value)}
             placeholder="Filter by city..."
+            aria-label="City"
             className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-[#E9DDE1] bg-[#FBF7F8] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#762D46]/20"
           />
         </div>
@@ -143,36 +218,11 @@ function VendorsMarketplaceContent() {
             onChange={(e) => setVerifiedOnly(e.target.checked)}
             className="rounded accent-[#762D46]"
           />
-          <span>Verified Vendors Only</span>
+          <span>Verified Providers Only</span>
         </label>
       </div>
 
-      {/* Results Grid */}
-      {isLoading ? (
-        <div className="py-16 flex flex-col items-center justify-center gap-2">
-          <Spinner size="lg" />
-          <p className="text-xs text-[#75666D]">Loading vendor marketplace...</p>
-        </div>
-      ) : isError ? (
-        <div className="bg-red-50 rounded-2xl border border-red-200 p-8 text-center space-y-3">
-          <AlertCircle className="w-8 h-8 text-red-500 mx-auto" />
-          <h3 className="text-sm font-bold text-red-900">Unable to load vendors</h3>
-          <p className="text-xs text-red-700">
-            {error instanceof Error ? error.message : 'Please check that the backend server is running.'}
-          </p>
-          <Button variant="outline" size="sm" onClick={() => refetch()}>
-            Retry
-          </Button>
-        </div>
-      ) : vendors.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-[#E9DDE1] p-12 text-center space-y-2">
-          <Store className="w-8 h-8 text-stone-400 mx-auto" />
-          <h3 className="text-sm font-bold text-[#30232A]">No vendors matched your filters</h3>
-          <p className="text-xs text-[#75666D]">
-            Try clearing the city or category filter to browse all available vendors.
-          </p>
-        </div>
-      ) : (
+      <DirectoryResults title="Service Providers" label="service providers" query={providers}>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {vendors.map((vendor) => {
             const isCompared = compareIds.includes(vendor.id);
@@ -248,6 +298,33 @@ function VendorsMarketplaceContent() {
             );
           })}
         </div>
+      </DirectoryResults>
+
+      {!verifiedOnly && (
+        <DirectoryResults title="Event Managers" label="event managers" query={managers}>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {eventManagers.map((manager) => (
+              <article key={manager.id} className="bg-white rounded-2xl border border-[#E9DDE1] p-5 shadow-xs space-y-3">
+                <h3 className="text-base font-bold text-[#30232A]">{manager.business_name}</h3>
+                {manager.city && (
+                  <p className="flex items-center gap-1 text-xs text-stone-600">
+                    <MapPin className="w-3.5 h-3.5 text-[#A84A63]" />
+                    {manager.city}
+                  </p>
+                )}
+                {manager.categories.length > 0 && (
+                  <ul aria-label="Categories" className="flex flex-wrap gap-1.5">
+                    {manager.categories.map((item) => (
+                      <li key={item.id} className="rounded-full border border-[#E9DDE1] bg-[#FAF0F4] px-2.5 py-0.5 text-[11px] font-semibold text-[#762D46]">
+                        {item.name}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </article>
+            ))}
+          </div>
+        </DirectoryResults>
       )}
 
       {/* Floating Compare Bar */}
