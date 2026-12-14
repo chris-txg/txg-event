@@ -17,6 +17,7 @@ import {
   Mail,
 } from 'lucide-react';
 import { useAuth } from '@/features/authentication/context/AuthContext';
+import { isPartnerAccount } from '@/features/pricing/plan-routing';
 import { vendorClientService } from '@/features/vendors/services/vendorClientService';
 import { APP_ROUTES } from '@/config/endpoints';
 
@@ -34,7 +35,7 @@ export function DashboardSidebar({ isOpen = false, onClose }: DashboardSidebarPr
   const { user } = useAuth();
   const mounted = useSyncExternalStore(subscribeToHydration, clientSnapshot, serverSnapshot);
   const isVendor = mounted && user?.user_type === 'VENDOR';
-  const isManager = mounted && user?.user_type === 'EVENT_MANAGER';
+  const isPartner = mounted && isPartnerAccount(user);
 
   const [servicesExpanded, setServicesExpanded] = useState(true);
   const [modalFeature, setModalFeature] = useState<string | null>(null);
@@ -111,7 +112,7 @@ export function DashboardSidebar({ isOpen = false, onClose }: DashboardSidebarPr
         <div className="space-y-1">
           <div className="flex items-center justify-between px-3">
             <p className="text-[11px] font-semibold tracking-wider uppercase text-stone-400">
-              {isVendor ? 'Vendor Portal' : 'Workspace'}
+              {isPartner ? 'Vendor Portal' : 'Workspace'}
             </p>
             {onClose && (
               <button
@@ -126,7 +127,7 @@ export function DashboardSidebar({ isOpen = false, onClose }: DashboardSidebarPr
           </div>
 
           <div className="space-y-1">
-          {isVendor ? (
+          {isPartner ? (
             <>
               <Link
                 href="/inquiries"
@@ -148,7 +149,7 @@ export function DashboardSidebar({ isOpen = false, onClose }: DashboardSidebarPr
               </Link>
 
               <Link
-                href="/vendor-projects"
+                href={APP_ROUTES.VENDOR_PROJECTS}
                 className={`flex items-center justify-between gap-2.5 px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
                   isVendorProjectsActive
                     ? 'bg-[#5C2337] text-white shadow-sm'
@@ -230,18 +231,19 @@ export function DashboardSidebar({ isOpen = false, onClose }: DashboardSidebarPr
               <span>Events</span>
             </Link>
 
-            {/* Vendor Marketplace */}
-            <Link
-              href="/vendors"
-              className={`flex items-center gap-2.5 px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
-                isVendorsActive
-                  ? 'bg-[#5C2337] text-white shadow-sm'
-                  : 'text-stone-300 hover:bg-[#5C2337]/50 hover:text-white'
-              }`}
-            >
-              <Store className="w-4 h-4 text-[#A84A63]" />
-              <span>Vendor Marketplace</span>
-            </Link>
+            {mounted && (
+              <Link
+                href="/vendors"
+                className={`flex items-center gap-2.5 px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
+                  isVendorsActive
+                    ? 'bg-[#5C2337] text-white shadow-sm'
+                    : 'text-stone-300 hover:bg-[#5C2337]/50 hover:text-white'
+                }`}
+              >
+                <Store className="w-4 h-4 text-[#A84A63]" />
+                <span>Vendor Marketplace</span>
+              </Link>
+            )}
 
                 {/* Inquiries Hub */}
                 <Link
@@ -273,7 +275,7 @@ export function DashboardSidebar({ isOpen = false, onClose }: DashboardSidebarPr
               Insights & Config
             </p>
 
-            {mounted && (user?.user_type === 'CUSTOMER' || isVendor || isManager) && <Link
+            {mounted && (user?.user_type === 'CUSTOMER' || isPartner) && <Link
               href={APP_ROUTES.PRICING}
               aria-current={isPricingActive ? 'page' : undefined}
               className={`flex items-center gap-2.5 px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
@@ -281,7 +283,7 @@ export function DashboardSidebar({ isOpen = false, onClose }: DashboardSidebarPr
               }`}
             >
               <CreditCard className="w-4 h-4 text-[#A84A63]" />
-              <span>{isVendor || isManager ? 'Plans' : 'Event Pricing'}</span>
+              <span>{isPartner ? 'Plans' : 'Event Pricing'}</span>
             </Link>}
 
             <div>

@@ -7,6 +7,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Spinner } from '@/components/ui/Spinner';
 import { APP_ROUTES } from '@/config/endpoints';
 import { useAuth } from '@/features/authentication/context/AuthContext';
+import { isPartnerAccount } from '@/features/pricing/plan-routing';
 import { projectClientService } from '@/features/projects/services/projectClientService';
 import { ProjectForm } from '@/features/projects/components/ProjectForm';
 
@@ -51,10 +52,10 @@ export default function NewProjectPage() {
   };
 
   if (isLoading) return <Spinner />;
-  if (user?.user_type === 'VENDOR') return (
+  if (isPartnerAccount(user)) return (
     <div className="space-y-3">
       <h1 className="text-2xl font-bold">Event creation</h1>
-      <p>Service Providers join events through project assignments.</p>
+      <p>Service Providers and Event Managers join events through project assignments.</p>
       <Link href={APP_ROUTES.VENDOR_PROJECTS} className="font-semibold text-[#762D46] underline">View project assignments</Link>
     </div>
   );
