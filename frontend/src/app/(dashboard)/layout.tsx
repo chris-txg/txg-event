@@ -11,7 +11,7 @@ import { DashboardSidebar } from '@/components/layout/DashboardSidebar';
 import { choosePlanPath, isPartnerAccount } from '@/features/pricing/plan-routing';
 import { hasValidPartnerPlan, useDashboardPricing } from '@/features/pricing/useDashboardPricing';
 
-export default function DashboardLayout({ children }: { children: React.ReactNode }) {
+function DashboardLayoutContent({ children }: { children: React.ReactNode }) {
   const { user, isLoading } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
@@ -48,5 +48,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         </main>
       </div>
     </div>
+  );
+}
+
+export default function DashboardLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <Suspense fallback={<div className="grid min-h-screen place-items-center"><Spinner aria-label="Loading your workspace" /></div>}>
+      <DashboardLayoutContent>{children}</DashboardLayoutContent>
+    </Suspense>
   );
 }
