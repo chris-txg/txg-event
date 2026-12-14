@@ -174,7 +174,7 @@ class MarketplaceSettingsView(PortalAPIView):
 
     def get(self, request):
         return Response({
-            "host_pricing": HostPricingSerializer(get_object_or_404(HostPricing, legacy_id=1)).data,
+            "host_pricing": HostPricingSerializer(HostPricing.get_current()).data,
             "partner_plans": PartnerPlanSerializer(PartnerPlan.objects.all(), many=True).data,
             "categories": PartnerCategorySerializer(PartnerCategory.objects.all(), many=True).data,
         })
@@ -184,7 +184,7 @@ class HostPricingView(PortalAPIView):
     permission_classes = [IsPortalSuperuser]
 
     def patch(self, request):
-        serializer = HostPricingSerializer(get_object_or_404(HostPricing, legacy_id=1), data=request.data, partial=True)
+        serializer = HostPricingSerializer(HostPricing.get_current(), data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         serializer.save()
         return Response(serializer.data)

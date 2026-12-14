@@ -1,4 +1,3 @@
-from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import PermissionDenied
 
 from accounts.models import UserType
@@ -18,7 +17,7 @@ from .serializers import HostPricingSerializer, PartnerPlanSerializer, PartnerSu
 
 def dashboard_pricing_data(user):
     if user.user_type == UserType.CUSTOMER:
-        pricing = get_object_or_404(HostPricing, legacy_id=1)
+        pricing = HostPricing.get_current()
         return {"kind": "host", "pricing": HostPricingSerializer(pricing).data}
     if user.user_type not in AUDIENCES:
         raise PermissionDenied("Pricing is available for Host and partner accounts.")
@@ -51,7 +50,7 @@ def dashboard_pricing_data(user):
 
 
 def signup_options_data():
-    pricing = get_object_or_404(HostPricing, legacy_id=1)
+    pricing = HostPricing.get_current()
     partners = {}
     for audience, category_flag in (
         (PartnerPlan.Audience.EVENT_MANAGERS, "for_event_managers"),
