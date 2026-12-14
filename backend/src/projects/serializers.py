@@ -219,10 +219,11 @@ class EventProjectCreateUpdateSerializer(serializers.ModelSerializer):
             and attrs.get("status") == EventProject.Status.CREATED
         )
         if (
-            request is not None and getattr(request.user, "user_type", None) == UserType.VENDOR
+            request is not None
+            and getattr(request.user, "user_type", None) in (UserType.VENDOR, UserType.EVENT_MANAGER)
             and (self.instance is None or publishing_draft)
         ):
-            raise PermissionDenied("Service Providers can join events through project assignments.")
+            raise PermissionDenied("Service Providers and Event Managers can join events through project assignments.")
 
         person_pattern = re.compile(r"^[A-Za-z][A-Za-z\s.'-]*$")
         place_pattern = re.compile(r"^[A-Za-z][A-Za-z\s.-]*$")

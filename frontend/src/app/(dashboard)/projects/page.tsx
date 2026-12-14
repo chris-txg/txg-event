@@ -2,7 +2,9 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
+import { APP_ROUTES } from '@/config/endpoints';
 import { projectClientService } from '@/features/projects/services/projectClientService';
 import { ProjectStatus } from '@/features/projects/types/project.types';
 import {
@@ -22,7 +24,14 @@ import { useAuth } from '@/features/authentication/context/AuthContext';
 
 export default function ProjectsPage() {
   const { user, isLoading: isAuthLoading } = useAuth();
+
+  if (user?.user_type === 'EVENT_MANAGER') redirect(APP_ROUTES.VENDOR_PROJECTS);
+
   const canCreateEvent = !isAuthLoading && user?.user_type !== 'VENDOR';
+  return <ProjectList canCreateEvent={canCreateEvent} />;
+}
+
+function ProjectList({ canCreateEvent }: { canCreateEvent: boolean }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [page, setPage] = useState(1);

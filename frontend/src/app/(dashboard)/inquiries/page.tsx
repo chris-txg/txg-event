@@ -20,6 +20,7 @@ import {
 import { vendorClientService } from '@/features/vendors/services/vendorClientService';
 import { VendorInquiry } from '@/features/vendors/types/vendor.types';
 import { useAuth } from '@/features/authentication/context/AuthContext';
+import { isPartnerAccount } from '@/features/pricing/plan-routing';
 import { APP_ROUTES } from '@/config/endpoints';
 import { Spinner } from '@/components/ui/Spinner';
 import { Button } from '@/components/ui/Button';
@@ -247,7 +248,7 @@ export default function InquiriesPage() {
         <div className="bg-white rounded-2xl border border-[#E9DDE1] p-12 text-center space-y-3">
           <Mail className="w-8 h-8 text-stone-400 mx-auto" />
           <h3 className="text-sm font-bold text-[#30232A]">No inquiries yet</h3>
-          {!isVendor && (
+          {!isPartnerAccount(user) && (
             <Link href={APP_ROUTES.VENDORS}>
               <Button variant="primary" size="sm">
                 Browse Vendor Marketplace
