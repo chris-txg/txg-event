@@ -22,6 +22,12 @@ class HostPricing(PortalIdentifiedModel):
     class Meta:
         constraints = [models.CheckConstraint(condition=models.Q(legacy_id=1), name="single_host_pricing")]
 
+    @classmethod
+    def get_current(cls):
+        # Restore the original catalog defaults if the singleton is missing.
+        pricing, _ = cls.objects.get_or_create(legacy_id=1, defaults={"signup_credits": 3})
+        return pricing
+
 
 def generate_host_credit_reference():
     return f"HEC-{token_hex(10).upper()}"
