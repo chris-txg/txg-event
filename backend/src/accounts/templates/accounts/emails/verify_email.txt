@@ -3,7 +3,7 @@ Hello {{ display_name }},
 An Event Manager account was created with this email address.
 
 Open the link below and confirm your email to activate the account.
-{{ verification_link }}
+{{ verification_link|safe }}
 
 This verification link will expire in {{ expiry_hours }} hours.
 

@@ -158,6 +158,7 @@ EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
 EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
 EMAIL_TIMEOUT = int(os.environ["EMAIL_TIMEOUT"]) if "EMAIL_TIMEOUT" in os.environ else None
 DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "noreply@eventplatform.com")
+VERIFICATION_EMAIL_SEND_INLINE = os.environ.get("VERIFICATION_EMAIL_SEND_INLINE", "False").lower() in ("true", "1", "t")
 FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:3000")
 frontend_url_parts = urlsplit(FRONTEND_URL)
 frontend_origin = f"{frontend_url_parts.scheme}://{frontend_url_parts.netloc}" if frontend_url_parts.netloc else ""
