@@ -71,7 +71,7 @@ function EditorForm({ data }: { data: EditorData }) {
     field?.focus();
   }, [save.error]);
   const busy = save.isPending;
-  return <><div className={s.pageHeading}><h1>{data.id ? 'Edit' : 'Add'} {data.singular}</h1><p>{data.id ? 'Update account information and profile details.' : 'Create the login account and profile together.'}</p></div><p className={s.backLink}><Link href={resourceUrl(data.resource, data.id ?? undefined)}><ArrowLeft size={15} />{data.id ? 'Back to details' : `Back to ${data.title.toLowerCase()}`}</Link></p>
+  return <><div className={s.pageHeading}><h1>{data.id ? 'Edit' : 'Add'} {data.singular}</h1><p>{data.id ? 'Update account information and profile details.' : 'The account holder must verify their email before signing in.'}</p></div><p className={s.backLink}><Link href={resourceUrl(data.resource, data.id ?? undefined)}><ArrowLeft size={15} />{data.id ? 'Back to details' : `Back to ${data.title.toLowerCase()}`}</Link></p>
     {notice && <div className={s.success} role="status">{notice}</div>}
     <Card className={s.card}>{!data.editable ? <><p className={s.muted}>Only a superuser can edit this privileged account.</p><dl className={s.details}>{data.details.map(item => <div key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}</dl></> : <form ref={formRef} className={s.form} noValidate onSubmit={event => { event.preventDefault(); setNotice(''); save.mutate(); }}>
       {save.error && <div className={s.error} role="alert">{save.error instanceof PortalError && save.error.status === 400 ? 'Please correct the highlighted fields.' : save.error.message}</div>}

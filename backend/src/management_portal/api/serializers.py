@@ -23,7 +23,7 @@ def row_data(actor, resource, obj):
     editable = can_manage_account(actor, account)
     return {"id": str(obj.pk), "name": account.username,
             "values": [display_value(obj, name) for name, label in resource.columns],
-            "editable": editable, "can_change_status": editable and account.pk != actor.pk,
+            "editable": editable, "can_change_status": editable and account.pk != actor.pk and (account.is_superuser or account.is_verified),
             "is_active": account.is_active}
 
 
@@ -77,7 +77,7 @@ def editor_data(actor, resource, obj=None):
             "id": str(obj.pk) if obj else None, "editable": editable, "sections": sections,
             "record": record_details(actor, resource, obj),
             "account": session_data(account) | {"is_active": account.is_active} if account else None,
-            "can_change_status": obj is not None and editable and account.pk != actor.pk,
+            "can_change_status": obj is not None and editable and account.pk != actor.pk and (account.is_superuser or account.is_verified),
             "details": [] if obj is None else [{"label": label, "value": display_value(obj, name)} for name, label in resource.columns]}
 
 

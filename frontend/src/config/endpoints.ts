@@ -31,6 +31,8 @@ export const DJANGO_ENDPOINTS = {
   AUTH: {
     LOGIN: '/api/auth/login/',
     REGISTER: '/api/auth/register/',
+    VERIFY_EMAIL: '/api/auth/verify-email/',
+    RESEND_VERIFICATION: '/api/auth/resend-verification/',
     LOGOUT: '/api/auth/logout/',
     ME: '/api/auth/me/',
     TOKEN_REFRESH: '/api/auth/token/refresh/',
@@ -147,6 +149,8 @@ export const BFF_ENDPOINTS = {
   AUTH: {
     LOGIN: '/api/auth/login',
     REGISTER: '/api/auth/register',
+    VERIFY_EMAIL: '/api/auth/verify-email',
+    RESEND_VERIFICATION: '/api/auth/resend-verification',
     LOGOUT: '/api/auth/logout',
     ME: '/api/auth/me',
     TOKEN_REFRESH: '/api/auth/refresh',

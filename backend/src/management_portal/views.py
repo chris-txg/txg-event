@@ -1,6 +1,7 @@
 from django.contrib.auth.forms import PasswordChangeForm, SetPasswordForm
 from django.db import transaction
 from django.shortcuts import get_object_or_404
+from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework import status
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.parsers import JSONParser
@@ -12,6 +13,7 @@ from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from accounts.models import AuditLog
+from accounts.services import AccountSignInError
 
 from .api.identifiers import portal_id_lookup
 from .api.permissions import IsPortalAdministrator, IsPortalSuperuser
@@ -65,7 +67,11 @@ class LoginView(PortalAPIView):
 
     def post(self, request):
         form = PortalAuthenticationForm(data={"username": request.data.get("username", ""), "password": request.data.get("password", "")})
-        if not form.is_valid():
+        try:
+            valid = form.is_valid()
+        except AccountSignInError as error:
+            return Response({"detail": str(error), "code": error.code}, status=status.HTTP_400_BAD_REQUEST)
+        if not valid:
             raise ValidationError({"errors": dict(form.errors)})
         user = form.get_user()
         refresh = RefreshToken.for_user(user)
@@ -136,6 +142,22 @@ class ResourceDetailView(PortalAPIView):
 
 
 class ResourceStatusView(PortalAPIView):
+    @extend_schema(
+        tags=["Admin Portal"],
+        summary="Set account status",
+        description="Superadmins can activate verified accounts or deactivate accounts. Accounts pending email verification cannot be activated.",
+        request={"application/json": {
+            "type": "object",
+            "required": ["is_active"],
+            "properties": {"is_active": {"type": "boolean"}},
+        }},
+        responses={
+            200: OpenApiResponse(description="Updated record with the current account status."),
+            400: OpenApiResponse(description="Invalid status or email verification required."),
+            403: OpenApiResponse(description="Account status change is forbidden."),
+            404: OpenApiResponse(description="Account record not found."),
+        },
+    )
     def post(self, request, key, pk):
         obj = set_status(request.user, key, pk, request.data.get("is_active"))
         return Response(editor_data(request.user, get_resource(key), obj))

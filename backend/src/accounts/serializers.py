@@ -242,11 +242,13 @@ class UserProfileSerializer(serializers.ModelSerializer):
                 old_avatar_path = None
 
         with transaction.atomic():
-            user = super().update(instance, validated_data)
+            for name, value in validated_data.items():
+                setattr(instance, name, value)
+            instance.save(update_fields=[*validated_data, "updated_at"])
             if avatar_uploaded:
                 if old_avatar_path and os.path.exists(old_avatar_path):
                     try:
-                        new_path = getattr(user.avatar, "path", None)
+                        new_path = getattr(instance.avatar, "path", None)
                         if new_path != old_avatar_path:
                             os.remove(old_avatar_path)
                     except OSError:
@@ -254,10 +256,10 @@ class UserProfileSerializer(serializers.ModelSerializer):
 
                 if new_avatar:
                     from accounts.tasks import process_user_avatar_to_webp
-                    user_id = str(user.id)
+                    user_id = str(instance.id)
                     transaction.on_commit(lambda: process_user_avatar_to_webp.delay(user_id))
 
-        return user
+        return instance
 
 
 class RegisterSerializer(serializers.ModelSerializer):
@@ -446,7 +448,7 @@ class LoginSerializer(serializers.Serializer):
 
         user = AuthService.authenticate_by_credentials(identifier, password, request=request)
         if not user:
-            raise serializers.ValidationError("Invalid credentials or account is deactivated.")
+            raise serializers.ValidationError("Check your credentials and try again.")
 
         refresh = RefreshToken.for_user(user)
         refresh["user_type"] = user.user_type

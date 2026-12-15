@@ -9,6 +9,7 @@ import Link from 'next/link';
 import { loginSchema, LoginFormData } from '@/features/authentication/schemas/login.schema';
 import { authClientService } from '@/features/authentication/services/authClientService';
 import { useAuth } from '@/features/authentication/context/AuthContext';
+import { isEmailVerificationRequired } from '@/features/authentication/utils/error-handler';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { Alert } from '@/components/ui/Alert';
@@ -28,7 +29,7 @@ export function LoginForm() {
   const queryClient = useQueryClient();
   const { setUser } = useAuth();
 
-  const [serverError, setServerError] = useState<string | null>(null);
+  const [serverError, setServerError] = useState<{ message: string; verificationRequired?: boolean } | null>(null);
 
   const {
     register,
@@ -63,7 +64,7 @@ export function LoginForm() {
             msg = errObj.non_field_errors.join(' ');
           }
         }
-        setServerError(msg);
+        setServerError({ message: msg, verificationRequired: isEmailVerificationRequired(res.error) });
         return;
       }
 
@@ -87,7 +88,7 @@ export function LoginForm() {
         router.refresh();
       }
     } catch (err) {
-      setServerError(err instanceof Error ? err.message : 'Network error. Please try again.');
+      setServerError({ message: err instanceof Error ? err.message : 'Network error. Please try again.' });
     }
   };
 
@@ -108,7 +109,10 @@ export function LoginForm() {
       >
         {serverError && (
           <Alert variant="error" title="Sign In Failed">
-            {serverError}
+            {serverError.message}
+            {serverError.verificationRequired && (
+              <> <Link href={APP_ROUTES.VERIFY_EMAIL} className="underline">Resend verification link</Link></>
+            )}
           </Alert>
         )}
 

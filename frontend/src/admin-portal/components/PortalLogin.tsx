@@ -10,11 +10,13 @@ import { Alert } from '@/components/ui/Alert';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { portalLogin, portalRoot } from '../config';
-import { portalFetch, portalKeys } from '../client';
+import { PortalError, portalFetch, portalKeys } from '../client';
 import type { PortalUser } from '../types';
 import { useAuth } from '@/features/authentication/context/AuthContext';
+import { isEmailVerificationRequired } from '@/features/authentication/utils/error-handler';
 import { resetSessionQueries } from '@/admin-portal/session-cache';
 import { usePortalSession } from './PortalShell';
+import { APP_ROUTES } from '@/config/endpoints';
 import s from '../styles/portal.module.css';
 
 export function PortalLogin() {
@@ -36,11 +38,18 @@ export function PortalLogin() {
       router.refresh();
     },
   });
+  const errorPayload = login.error instanceof PortalError ? login.error.payload : null;
+  const verificationRequired = isEmailVerificationRequired(errorPayload);
   return <Card className={s.loginCard}>
     <Link href={portalLogin} className={s.loginBrand}><span className={s.brandMark}><Calendar size={20} /></span><strong>Event Manager</strong></Link>
     <CardHeader><h1>Admin sign in</h1><CardDescription>Sign in with your superadmin or admin staff account.</CardDescription></CardHeader>
     <form className={s.form} onSubmit={event => { event.preventDefault(); login.mutate(); }}>
-      {login.error && <Alert variant="error" title="Sign in failed">{login.error.message}</Alert>}
+      {login.error && (
+        <Alert variant="error" title="Sign in failed">
+          {login.error.message}
+          {verificationRequired && <> <Link href={APP_ROUTES.VERIFY_EMAIL} className="underline">Resend verification link</Link></>}
+        </Alert>
+      )}
       <div className={s.loginField}><Input id="admin-username" label="Username" name="username" autoComplete="username" required value={username} onChange={event => setUsername(event.target.value)} startIcon={<User size={16} />} /></div>
       <div className={s.loginField}><Input id="admin-password" label="Password" name="password" type="password" autoComplete="current-password" required value={password} onChange={event => setPassword(event.target.value)} showPasswordToggle startIcon={<Lock size={16} />} /></div>
       <Button className="w-full" size="lg" type="submit" isLoading={login.isPending}>Sign in<ArrowRight size={16} /></Button>

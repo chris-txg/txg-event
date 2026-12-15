@@ -5,6 +5,8 @@ import { resourceEditUrl, resourceUrl } from '../config';
 import type { ResourceKey, ResourceRow } from '../types';
 import s from '../styles/portal.module.css';
 
+const enabledMenuItems = '[role="menuitem"]:not(:disabled)';
+
 export function RowActionsMenu({ name, disabled, children }: {
   name: string;
   disabled?: boolean;
@@ -39,13 +41,13 @@ export function RowActionsMenu({ name, disabled, children }: {
       onClick={() => { focusLast.current = false; place(); }}
       onKeyDown={event => { if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); focusLast.current = event.key === 'ArrowUp'; place(); menu.current?.showPopover(); } }}>Actions<ChevronDown size={14} /></button>
     <div ref={menu} id={id} popover="auto" role="menu" aria-label={`Actions for ${name}`} className={s.actionMenu} style={position}
-      onToggle={event => { const expanded = event.newState === 'open'; setOpen(expanded); if (expanded) { place(); const items = menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)'); if (items?.length) items[focusLast.current ? items.length - 1 : 0].focus({ preventScroll: true }); } }}
-      onClickCapture={event => { if (event.target instanceof Element && event.target.closest('[role="menuitem"]')) close(); }}
+      onToggle={event => { const expanded = event.newState === 'open'; setOpen(expanded); if (expanded) { place(); const items = menu.current?.querySelectorAll<HTMLElement>(enabledMenuItems); if (items?.length) items[focusLast.current ? items.length - 1 : 0].focus({ preventScroll: true }); } }}
+      onClickCapture={event => { if (event.target instanceof Element && event.target.closest(enabledMenuItems)) close(); }}
       onKeyDown={event => {
         if (event.key === 'Tab') { close(); return; }
         if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
         event.preventDefault();
-        const items = Array.from(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? []);
+        const items = Array.from(menu.current?.querySelectorAll<HTMLElement>(enabledMenuItems) ?? []);
         const current = items.indexOf(document.activeElement as HTMLElement);
         const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : (current + (event.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length;
         items[next]?.focus();
@@ -55,10 +57,29 @@ export function RowActionsMenu({ name, disabled, children }: {
   </>;
 }
 
-export function RowActions({ resource, row, pending, changeStatus }: { resource: ResourceKey; row: ResourceRow; pending: boolean; changeStatus: () => void }) {
+export function RowActions({ resource, row, pending, changeStatus }: {
+  resource: ResourceKey;
+  row: ResourceRow;
+  pending: boolean;
+  changeStatus: (active: boolean) => void;
+}) {
+  const nextActive = !row.is_active;
+  const StatusIcon = nextActive ? UserRoundCheck : UserRoundX;
   return <RowActionsMenu name={row.name}>
     <Link role="menuitem" tabIndex={-1} href={resourceUrl(resource, row.id)}><Eye size={15} />View</Link>
     {row.editable && <><Link role="menuitem" tabIndex={-1} href={resourceEditUrl(resource, row.id)}><Pencil size={15} />Edit</Link><Link role="menuitem" tabIndex={-1} href={`${resourceUrl(resource, row.id)}/password`}><KeyRound size={15} />Change password</Link></>}
-    {row.can_change_status && <button role="menuitem" tabIndex={-1} type="button" className={row.is_active ? s.actionMenuDanger : undefined} disabled={pending} onClick={changeStatus}>{row.is_active ? <UserRoundX size={15} /> : <UserRoundCheck size={15} />}{row.is_active ? 'Deactivate' : 'Activate'}</button>}
+    {row.editable && (
+      <button
+        type="button"
+        role="menuitem"
+        tabIndex={-1}
+        className={row.is_active ? s.actionMenuDanger : undefined}
+        disabled={pending || !row.can_change_status}
+        onClick={() => changeStatus(nextActive)}
+      >
+        <StatusIcon size={15} aria-hidden="true" />
+        {nextActive ? 'Active' : 'Inactive'}
+      </button>
+    )}
   </RowActionsMenu>;
 }

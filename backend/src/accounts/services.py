@@ -26,6 +26,7 @@ from management_portal.host_credits import grant_signup_credits
 User = get_user_model()
 logger = logging.getLogger(__name__)
 
+
 SENSITIVE_KEYS = {
     "password",
     "password_confirm",
@@ -38,6 +39,68 @@ SENSITIVE_KEYS = {
     "secret",
     "authorization",
 }
+
+
+class AccountSignInError(Exception):
+    def __init__(self, message: str, *, code: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+def authenticate_account(
+    identifier: str,
+    password: str,
+    request: Optional[HttpRequest] = None,
+    *,
+    by_email: bool = False,
+    portal_login: bool = False,
+) -> Optional[Any]:
+    lookup = {"email__iexact": identifier} if by_email else {"username": identifier}
+    try:
+        account = User.objects.get(**lookup)
+    except (User.DoesNotExist, User.MultipleObjectsReturned):
+        User().set_password(password)
+        return None
+
+    if account.is_active:
+        return authenticate(request=request, username=account.username, password=password)
+
+    if not account.check_password(password):
+        return None
+    if portal_login and not (account.is_portal_staff or account.is_superuser):
+        return None
+    if account.activate_on_email_verification and not account.is_verified:
+        raise AccountSignInError(
+            "Your account is inactive until you verify your email.",
+            code="email_verification_required",
+        )
+    raise AccountSignInError(
+        "Your account is inactive. Contact your administrator to restore access.",
+        code="account_inactive",
+    )
+
+
+def queue_verification_email(user) -> None:
+    from accounts.tasks import send_verification_email
+
+    user_id = str(user.pk)
+
+    def dispatch_verification_email():
+        if settings.VERIFICATION_EMAIL_SEND_INLINE:
+            send_verification_email.apply(args=(user_id,), throw=True)
+        else:
+            send_verification_email.apply_async(args=(user_id,), retry=False, ignore_result=True)
+
+    transaction.on_commit(
+        dispatch_verification_email,
+        robust=True,
+    )
+
+
+def require_email_verification(user, *, activate: bool) -> None:
+    user.is_active = False
+    user.is_verified = False
+    user.activate_on_email_verification = activate
 
 
 def sanitize_payload(payload: dict[str, Any]) -> dict[str, Any]:
@@ -119,6 +182,7 @@ class AuthService:
 
         with transaction.atomic():
             user = User(**validated_data)
+            require_email_verification(user, activate=True)
             if user.user_type in (UserType.CUSTOMER, UserType.EVENT_MANAGER):
                 user.role = RoleChoices.ORGANIZER
             user.set_password(password)
@@ -153,14 +217,11 @@ class AuthService:
             )
 
             # Signup does not consume task results or wait for publish retries.
-            from accounts.tasks import process_user_avatar_to_webp, send_verification_email
-            user_id = str(user.id)
-            transaction.on_commit(
-                lambda: send_verification_email.apply_async(args=(user_id,), retry=False, ignore_result=True),
-                robust=True,
-            )
+            from accounts.tasks import process_user_avatar_to_webp
+            queue_verification_email(user)
 
             if user.avatar:
+                user_id = str(user.id)
                 transaction.on_commit(
                     lambda: process_user_avatar_to_webp.apply_async(args=(user_id,), retry=False, ignore_result=True),
                     robust=True,
@@ -174,28 +235,26 @@ class AuthService:
         token: str,
         request: Optional[HttpRequest] = None,
     ) -> Any:
-        """
-        Validates the verification token and sets user.is_verified = True.
-        """
-        try:
-            uid = force_str(urlsafe_base64_decode(uidb64))
-            user = User.objects.get(pk=uid, is_active=True)
-        except (TypeError, ValueError, OverflowError, User.DoesNotExist):
-            raise ValidationError({"token": "Invalid or expired verification token."})
+        with transaction.atomic():
+            try:
+                uid = force_str(urlsafe_base64_decode(uidb64))
+                user = User.objects.select_for_update().get(pk=uid, is_verified=False)
+            except (TypeError, ValueError, OverflowError, ValidationError, User.DoesNotExist):
+                raise ValidationError({"token": "Invalid or expired verification token."})
 
-        if not email_verification_token.check_token(user, token):
-            raise ValidationError({"token": "Invalid or expired verification token."})
+            if not email_verification_token.check_token(user, token):
+                raise ValidationError({"token": "Invalid or expired verification token."})
 
-        if not user.is_verified:
-            with transaction.atomic():
-                user.is_verified = True
-                user.save(update_fields=["is_verified"])
-                record_audit_log(
-                    action=AuditAction.EMAIL_VERIFIED,
-                    actor=user,
-                    request=request,
-                    details={"status": "verified"},
-                )
+            user.is_verified = True
+            user.is_active = user.is_active or user.activate_on_email_verification
+            user.activate_on_email_verification = False
+            user.save(update_fields=["is_verified", "is_active", "activate_on_email_verification", "updated_at"])
+            record_audit_log(
+                action=AuditAction.EMAIL_VERIFIED,
+                actor=user,
+                request=request,
+                details={"status": "verified"},
+            )
 
         return user
 
@@ -208,13 +267,10 @@ class AuthService:
         Re-sends an email verification link if the user exists and is unverified.
         Anti-enumeration safe: doesn't disclose if user exists.
         """
-        from accounts.tasks import send_verification_email
-
         try:
-            user = User.objects.only("id", "email", "is_verified").get(email__iexact=email, is_active=True)
+            user = User.objects.only("id", "email", "is_verified").get(email__iexact=email)
             if not user.is_verified:
-                user_id = str(user.id)
-                transaction.on_commit(lambda: send_verification_email.delay(user_id))
+                queue_verification_email(user)
                 record_audit_log(
                     action=AuditAction.EMAIL_VERIFICATION_SENT,
                     actor=user,
@@ -245,16 +301,15 @@ class AuthService:
         """
         Supports authenticating either by username or email.
         """
-        user = None
-        # Check if identifier matches email
-        if "@" in identifier:
-            try:
-                candidate = User.objects.only("username", "is_active").get(email__iexact=identifier)
-                user = authenticate(request=request, username=candidate.username, password=password)
-            except User.DoesNotExist:
-                user = None
-        else:
-            user = authenticate(request=request, username=identifier, password=password)
+        try:
+            user = authenticate_account(identifier, password, request, by_email="@" in identifier)
+        except AccountSignInError as error:
+            record_audit_log(
+                action=AuditAction.LOGIN_FAILED,
+                request=request,
+                details={"identifier": identifier, "reason": error.code},
+            )
+            raise
 
         if user and user.is_active:
             record_audit_log(
