@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useId, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useQueryClient } from '@tanstack/react-query';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
@@ -31,9 +32,11 @@ import {
   Download,
 } from 'lucide-react';
 import { Spinner } from '@/components/ui/Spinner';
+import { Alert } from '@/components/ui/Alert';
+import { Button } from '@/components/ui/Button';
 import { PhoneInput } from '@/components/ui/PhoneInput';
 import { useAuth } from '@/features/authentication/context/AuthContext';
-import { HostPricingNotice } from '@/features/pricing/DashboardPricing';
+import { dashboardPricingKey, formatPricingAmount, useDashboardPricing } from '@/features/pricing/useDashboardPricing';
 import { scrollToFirstFormError, preventNonNumericInput, getTodayDateString } from '@/lib/utils/formValidation';
 import { getFieldClass } from '@/lib/utils/formStyles';
 
@@ -57,9 +60,22 @@ export function ProjectForm({
   onDeleteDocument,
 }: ProjectFormProps) {
   const { user } = useAuth();
+  const queryClient = useQueryClient();
+  const submissionInProgress = useRef(false);
+  const checkoutDialog = useRef<HTMLDialogElement>(null);
+  const checkoutTitleId = useId();
+  const checkoutDescriptionId = useId();
+  const [checkout, setCheckout] = useState<{ formData: FormData; price: string } | null>(null);
   const isDraftMode = mode === 'edit' && initialData?.status === 'draft';
   const isCreatedMode = mode === 'edit' && initialData?.status === 'created';
-  const canSubmitCreated = isCreatedMode || user?.user_type !== 'VENDOR';
+  const showHostPricing = !isCreatedMode && user?.user_type === 'CUSTOMER';
+  const pricingQuery = useDashboardPricing(showHostPricing);
+  const pricing = pricingQuery.data?.kind === 'host' ? pricingQuery.data : undefined;
+  const testPrice = pricing?.remaining_credits === 0 && Number(pricing.pricing.event_price) > 0
+    ? pricing.pricing.event_price
+    : null;
+  const canSubmitCreated = isCreatedMode || (user?.user_type !== 'VENDOR' && (!showHostPricing || Boolean(pricing)));
+  const submitLabel = isCreatedMode ? 'Save Changes' : 'Create Event';
 
   const [minDate, setMinDate] = useState<string | undefined>(undefined);
 
@@ -284,6 +300,7 @@ export function ProjectForm({
   };
 
   const onSaveDraft = async () => {
+    if (submissionInProgress.current) return;
     setLocalSubmitError(null);
     const data = getValues();
     if (!data.project_name || data.project_name.trim() === '') {
@@ -293,14 +310,42 @@ export function ProjectForm({
       return;
     }
     const formData = buildFormData(data, 'draft');
-    await onSubmit(formData, 'draft');
+    submissionInProgress.current = true;
+    try {
+      await onSubmit(formData, 'draft');
+    } finally {
+      submissionInProgress.current = false;
+    }
+  };
+
+  const submitCreated = async (formData: FormData) => {
+    if (submissionInProgress.current) return;
+    submissionInProgress.current = true;
+    try {
+      await onSubmit(formData, 'created');
+      if (showHostPricing) await queryClient.invalidateQueries({ queryKey: dashboardPricingKey(user) });
+    } finally {
+      submissionInProgress.current = false;
+    }
   };
 
   const onSubmitCreated = async (data: ProjectFormData) => {
-    if (!canSubmitCreated) return;
+    if (!canSubmitCreated || submissionInProgress.current || checkoutDialog.current?.open) return;
     setLocalSubmitError(null);
     const formData = buildFormData(data, 'created');
-    await onSubmit(formData, 'created');
+    if (testPrice) {
+      setCheckout({ formData, price: testPrice });
+      checkoutDialog.current?.showModal();
+      return;
+    }
+    await submitCreated(formData);
+  };
+
+  const continueWithoutPayment = () => {
+    if (!checkout || !checkoutDialog.current?.open) return;
+    checkout.formData.set('test_event_price', checkout.price);
+    checkoutDialog.current.close();
+    void submitCreated(checkout.formData);
   };
 
   const handleDeleteExistingDoc = async (docId: string) => {
@@ -396,16 +441,18 @@ export function ProjectForm({
             ) : (
               <CheckCircle2 className="w-3.5 h-3.5" />
             )}
-            <span>
-              {mode === 'create' && 'Create Event'}
-              {isDraftMode && 'Complete & Create Event'}
-              {isCreatedMode && 'Save Changes'}
-            </span>
+            <span>{submitLabel}</span>
           </button>
         </div>
       </div>
 
-      {mode === 'create' && user?.user_type === 'CUSTOMER' && <HostPricingNotice />}
+      {showHostPricing && pricing && <Alert variant="info" title="Event credits" role="note">
+        {pricing.remaining_credits} free {pricing.remaining_credits === 1 ? 'credit' : 'credits'} remaining.
+        {testPrice && ' Review the event price at checkout.'}
+      </Alert>}
+      {showHostPricing && pricingQuery.isError && <Alert variant="warning" title="Unable to refresh event pricing">
+        <button type="button" className="underline" onClick={() => { void pricingQuery.refetch(); }}>Try again</button>
+      </Alert>}
 
       {/* 4-Tab Bar */}
       <div className="bg-white rounded-2xl border border-[#E9DDE1] p-1.5 shadow-xs grid grid-cols-2 sm:grid-cols-4 gap-1.5">
@@ -450,6 +497,7 @@ export function ProjectForm({
 
       <form
         onSubmit={handleSubmit(onSubmitCreated, handleInvalidSubmit)}
+        autoComplete={mode === 'create' ? 'off' : undefined}
         className="space-y-5"
         noValidate
       >
@@ -1194,15 +1242,31 @@ export function ProjectForm({
               ) : (
                 <CheckCircle2 className="w-4 h-4" />
               )}
-              <span>
-                {mode === 'create' && 'Create Event'}
-                {isDraftMode && 'Complete & Create Event'}
-                {isCreatedMode && 'Save Changes'}
-              </span>
+              <span>{submitLabel}</span>
             </button>
           </div>
         </div>
       </form>
+      <dialog
+        ref={checkoutDialog}
+        aria-labelledby={checkoutTitleId}
+        aria-describedby={checkoutDescriptionId}
+        className="m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border border-[#E9DDE1] bg-white p-6 text-[#30232A] shadow-xl backdrop:bg-black/50"
+        onClose={(event) => { if (!event.currentTarget.open) setCheckout(null); }}
+      >
+        <h2 id={checkoutTitleId} className="text-lg font-bold">Event checkout</h2>
+        <p id={checkoutDescriptionId} className="mt-2 text-sm text-[#75666D]">
+          You’ve used your free event credits. This checkout is in test mode, so no money will be charged.
+        </p>
+        {checkout && <div className="mt-5 flex items-center justify-between rounded-xl bg-[#F8EFF2] px-4 py-3">
+          <span className="text-sm font-medium">Price for this event</span>
+          <strong className="text-lg text-[#421827]">{formatPricingAmount(checkout.price)}</strong>
+        </div>}
+        <div className="mt-6 flex flex-wrap justify-end gap-2">
+          <Button variant="outline" onClick={() => checkoutDialog.current?.close()}>Back to event</Button>
+          <Button disabled={!checkout} onClick={continueWithoutPayment}>Continue without payment</Button>
+        </div>
+      </dialog>
     </div>
   );
 }

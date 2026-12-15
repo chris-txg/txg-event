@@ -20,11 +20,15 @@ type PartnerPlan = {
 export type PartnerSubscription = {
   id: string;
   plan_id: string;
+  replaces_subscription_id: string | null;
   plan_name: string;
   price: string;
   billing_period_months: number;
   status: 'pending' | 'active' | 'past_due' | 'ended';
   checkout_url: string;
+  checkout_order: { order_id: string; key_id: string; amount: number; currency: string } | null;
+  checkout_cancelled_at: string | null;
+  refund_requested: boolean;
   is_recurring: boolean;
   is_one_time: boolean;
   is_test: boolean;
@@ -44,10 +48,9 @@ export type PartnerPricing = {
   has_valid_subscription: boolean;
   has_used_free_plan: boolean;
   checkout_available: boolean;
-  test_activation_available: boolean;
 };
 
-type DashboardPricing = { kind: 'host'; pricing: HostPricing } | PartnerPricing;
+type DashboardPricing = { kind: 'host'; pricing: HostPricing; remaining_credits: number } | PartnerPricing;
 
 export const dashboardPricingKey = (user?: { id: string; user_type: string } | null) => ['dashboard-pricing', user?.id, user?.user_type] as const;
 

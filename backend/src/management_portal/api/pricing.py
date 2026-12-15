@@ -1,15 +1,17 @@
+from django.db.models import Q
 from rest_framework.exceptions import PermissionDenied
 
 from accounts.models import UserType
+from management_portal.host_credits import remaining_host_credits
 from management_portal.models import HostPricing, PartnerCategory, PartnerPlan, PartnerSubscription
 from management_portal.subscriptions import (
     AUDIENCES,
+    GATEWAY_CHECKOUT,
     checkout_available,
     expired_subscriptions,
     has_used_free_plan,
     is_valid_subscription,
     open_subscriptions,
-    test_activation_available,
 )
 
 from .serializers import HostPricingSerializer, PartnerPlanSerializer, PartnerSubscriptionSerializer
@@ -18,7 +20,11 @@ from .serializers import HostPricingSerializer, PartnerPlanSerializer, PartnerSu
 def dashboard_pricing_data(user):
     if user.user_type == UserType.CUSTOMER:
         pricing = HostPricing.get_current()
-        return {"kind": "host", "pricing": HostPricingSerializer(pricing).data}
+        return {
+            "kind": "host",
+            "pricing": HostPricingSerializer(pricing).data,
+            "remaining_credits": remaining_host_credits(user, pricing.signup_credits),
+        }
     if user.user_type not in AUDIENCES:
         raise PermissionDenied("Pricing is available for Host and partner accounts.")
 
@@ -26,7 +32,10 @@ def dashboard_pricing_data(user):
     subscriptions = list(open_subscriptions(user).select_related("plan"))
     current = next((item for item in subscriptions if item.status != PartnerSubscription.Status.PENDING), None)
     pending = next((item for item in subscriptions if item.status == PartnerSubscription.Status.PENDING), None)
-    recent = list(PartnerSubscription.objects.filter(user=user).order_by("-created_at", "-pk")[:25])
+    activated_directly = ~GATEWAY_CHECKOUT & Q(status__in=(PartnerSubscription.Status.ACTIVE, PartnerSubscription.Status.ENDED))
+    recent = list(PartnerSubscription.objects.filter(user=user, is_test=False).filter(
+        activated_directly | Q(paid_cycles__gt=0) | Q(razorpay_refund_id__isnull=False),
+    ).order_by("-created_at", "-pk")[:25])
     expired_ids = set(PartnerSubscription.objects.filter(
         expired_subscriptions(), pk__in=[item.pk for item in recent],
     ).values_list("pk", flat=True))
@@ -45,7 +54,6 @@ def dashboard_pricing_data(user):
         "has_valid_subscription": any(is_valid_subscription(item) for item in subscriptions),
         "has_used_free_plan": has_used_free_plan(user),
         "checkout_available": checkout_available(),
-        "test_activation_available": test_activation_available(),
     }
 
 

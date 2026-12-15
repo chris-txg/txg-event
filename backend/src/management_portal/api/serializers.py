@@ -111,27 +111,51 @@ class PartnerCategorySerializer(serializers.ModelSerializer):
 
 class PartnerSubscriptionSerializer(serializers.ModelSerializer):
     plan_id = serializers.UUIDField(read_only=True)
+    replaces_subscription_id = serializers.UUIDField(read_only=True)
     checkout_url = serializers.SerializerMethodField()
+    checkout_order = serializers.SerializerMethodField()
     is_recurring = serializers.SerializerMethodField()
     is_one_time = serializers.SerializerMethodField()
+    refund_requested = serializers.SerializerMethodField()
 
     class Meta:
         model = PartnerSubscription
         fields = (
-            "id", "plan_id", "plan_name", "price", "billing_period_months", "status", "checkout_url", "is_recurring", "is_one_time",
+            "id", "plan_id", "replaces_subscription_id", "plan_name", "price", "billing_period_months", "status", "checkout_url", "checkout_order",
+            "is_recurring", "is_one_time", "checkout_cancelled_at", "refund_requested",
             "billing_cycles", "paid_cycles", "created_at", "current_period_end", "cancel_at_period_end", "is_test",
         )
 
     def get_checkout_url(self, subscription):
         return subscription.checkout_url if subscription.status == PartnerSubscription.Status.PENDING else ""
 
+    def get_checkout_order(self, subscription):
+        if subscription.status == PartnerSubscription.Status.PENDING and subscription.razorpay_order_id:
+            return {
+                "order_id": subscription.razorpay_order_id,
+                "key_id": subscription.razorpay_key_id,
+                "amount": int(subscription.price * 100),
+                "currency": "INR",
+            }
+        return None
+
     def get_is_recurring(self, subscription):
         return bool(subscription.razorpay_subscription_id)
 
     def get_is_one_time(self, subscription):
-        return bool(subscription.razorpay_payment_link_id)
+        return bool(subscription.razorpay_payment_link_id or subscription.razorpay_order_id)
+
+    def get_refund_requested(self, subscription):
+        return bool(subscription.razorpay_refund_id)
 
 
 class SelectPlanSerializer(serializers.Serializer):
     plan_id = PortalIDField()
     test_activation = serializers.BooleanField(default=False)
+    replaces_subscription_id = serializers.UUIDField(required=False)
+
+
+class VerifyPartnerPaymentSerializer(serializers.Serializer):
+    razorpay_order_id = serializers.RegexField(r"\Aorder_[A-Za-z0-9]+\Z", max_length=64)
+    razorpay_payment_id = serializers.RegexField(r"\Apay_[A-Za-z0-9]+\Z", max_length=64)
+    razorpay_signature = serializers.RegexField(r"\A[0-9a-f]{64}\Z")

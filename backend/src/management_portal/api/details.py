@@ -66,7 +66,7 @@ def record_details(actor, resource, obj):
         subscription = next((entry for entry in subscriptions if is_valid_subscription(entry)), None)
         subscription = subscription or next(iter(subscriptions), None)
         if subscription:
-            status = "Active for testing" if subscription.is_test else subscription.get_status_display()
+            status = subscription.get_status_display()
             if subscription.status == "active" and not is_valid_subscription(subscription):
                 status = "Paid period ended"
             fields = [

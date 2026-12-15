@@ -71,7 +71,8 @@ export function LoginForm() {
         await resetSessionQueries(queryClient);
         const user = res.data.user;
         let destination = postLoginDestination(user, redirectPath);
-        if (isPartnerAccount(user) && !isAdminPortalUser(user)) {
+        const requestedPricing = destination.split(/[?#]/, 1)[0] === APP_ROUTES.PRICING;
+        if (isPartnerAccount(user) && !isAdminPortalUser(user) && !requestedPricing) {
           const requestedPlanPage = redirectPath?.split('?')[0] === APP_ROUTES.CHOOSE_PLAN;
           const returnTo = requestedPlanPage ? new URLSearchParams(redirectPath.slice(APP_ROUTES.CHOOSE_PLAN.length)).get('returnTo') : destination;
           const pricing = await queryClient.fetchQuery({

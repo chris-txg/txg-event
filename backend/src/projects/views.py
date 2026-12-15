@@ -84,6 +84,7 @@ class EventProjectListCreateView(generics.ListCreateAPIView):
             status.HTTP_201_CREATED: EventProjectDetailSerializer,
             status.HTTP_400_BAD_REQUEST: OpenApiResponse(description="Validation error."),
             status.HTTP_403_FORBIDDEN: OpenApiResponse(description="This account type cannot create events."),
+            status.HTTP_409_CONFLICT: OpenApiResponse(description="The current test event price must be confirmed."),
         },
     )
     def post(self, request: Request, *args: Any, **kwargs: Any) -> Response:

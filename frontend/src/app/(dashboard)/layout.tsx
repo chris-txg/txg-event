@@ -17,7 +17,7 @@ function DashboardLayoutContent({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const isAdmin = isAdminPortalUser(user);
-  const needsSubscription = !isAdmin && isPartnerAccount(user);
+  const needsSubscription = pathname !== APP_ROUTES.PRICING && !isAdmin && isPartnerAccount(user);
   const pricing = useDashboardPricing(needsSubscription);
   const subscriptionBlocked = needsSubscription && !(pricing.isSuccess && hasValidPartnerPlan(pricing.data));
 
