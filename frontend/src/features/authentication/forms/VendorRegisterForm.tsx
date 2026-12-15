@@ -3,15 +3,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useForm, Controller, type ControllerRenderProps } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
-import { resetSessionQueries } from '@/admin-portal/session-cache';
 import {
   partnerSignupSchema,
   PartnerSignupData,
 } from '@/features/authentication/schemas/vendor-register.schema';
 import { authClientService } from '@/features/authentication/services/authClientService';
-import { useAuth } from '@/features/authentication/context/AuthContext';
 import { handleFormApiErrors } from '@/features/authentication/utils/error-handler';
 import { formatSignupPrice, useSignupOptions } from '@/features/authentication/services/useSignupOptions';
 import type { PartnerCategory } from '@/features/authentication/types/auth.types';
@@ -152,8 +149,6 @@ function PartnerCategoryDropdown({ categories, categoryLabel, field, invalid }: 
 
 export function PartnerRegisterForm({ userType }: { userType: 'VENDOR' | 'EVENT_MANAGER' }) {
   const router = useRouter();
-  const queryClient = useQueryClient();
-  const { setUser } = useAuth();
   const [generalError, setGeneralError] = useState<string | null>(null);
   const options = useSignupOptions();
   const isManager = userType === 'EVENT_MANAGER';
@@ -165,7 +160,6 @@ export function PartnerRegisterForm({ userType }: { userType: 'VENDOR' | 'EVENT_
     register,
     control,
     handleSubmit,
-    reset,
     setError,
     formState: { errors, isSubmitting },
   } = useForm<PartnerSignupData>({
@@ -194,13 +188,7 @@ export function PartnerRegisterForm({ userType }: { userType: 'VENDOR' | 'EVENT_
         return;
       }
 
-      if (res.data?.user) {
-        await resetSessionQueries(queryClient);
-        setUser(res.data.user);
-        reset();
-        router.replace(APP_ROUTES.CHOOSE_PLAN);
-        router.refresh();
-      }
+      router.replace(APP_ROUTES.VERIFY_EMAIL);
     } catch (err) {
       setGeneralError(err instanceof Error ? err.message : 'Network error. Please try again.');
     }

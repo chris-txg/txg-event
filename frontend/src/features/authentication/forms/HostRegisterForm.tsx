@@ -3,16 +3,13 @@
 import React, { useState } from 'react';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
-import { resetSessionQueries } from '@/admin-portal/session-cache';
 import { APP_ROUTES } from '@/config/endpoints';
 import {
   hostRegisterSchema,
   HostRegisterFormData,
 } from '@/features/authentication/schemas/customer-register.schema';
 import { authClientService } from '@/features/authentication/services/authClientService';
-import { useAuth } from '@/features/authentication/context/AuthContext';
 import { handleFormApiErrors } from '@/features/authentication/utils/error-handler';
 import { Input } from '@/components/ui/Input';
 import { PhoneInput } from '@/components/ui/PhoneInput';
@@ -23,15 +20,12 @@ import { scrollToFirstFormError } from '@/lib/utils/formValidation';
 
 export function HostRegisterForm() {
   const router = useRouter();
-  const queryClient = useQueryClient();
-  const { setUser } = useAuth();
   const [generalError, setGeneralError] = useState<string | null>(null);
 
   const {
     register,
     control,
     handleSubmit,
-    reset,
     setError,
     formState: { errors, isSubmitting },
   } = useForm<HostRegisterFormData>({
@@ -58,13 +52,7 @@ export function HostRegisterForm() {
         return;
       }
 
-      if (res.data?.user) {
-        await resetSessionQueries(queryClient);
-        setUser(res.data.user);
-        reset();
-        router.replace(APP_ROUTES.SERVICES);
-        router.refresh();
-      }
+      router.replace(APP_ROUTES.VERIFY_EMAIL);
     } catch (err) {
       setGeneralError(err instanceof Error ? err.message : 'Network error. Please try again.');
     }

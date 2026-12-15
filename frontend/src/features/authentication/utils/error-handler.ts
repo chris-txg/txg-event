@@ -1,5 +1,14 @@
 import { FieldValues, UseFormSetError, Path } from 'react-hook-form';
 
+export function isEmailVerificationRequired(error: unknown): error is { code: 'email_verification_required'; detail: string } {
+  return typeof error === 'object'
+    && error !== null
+    && 'code' in error
+    && error.code === 'email_verification_required'
+    && 'detail' in error
+    && typeof error.detail === 'string';
+}
+
 export function handleFormApiErrors<T extends FieldValues>(
   error: unknown,
   setError: UseFormSetError<T>,

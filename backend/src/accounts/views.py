@@ -51,7 +51,7 @@ from accounts.serializers import (
     VendorProfileSerializer,
     VerifyEmailSerializer,
 )
-from accounts.services import AuthService, record_audit_log
+from accounts.services import AccountSignInError, AuthService, record_audit_log
 from accounts.tasks import send_vendor_inquiry_notification
 from management_portal.models import PartnerCategory
 
@@ -77,7 +77,7 @@ class RegisterView(APIView):
         request=RegisterSerializer,
         responses={
             status.HTTP_201_CREATED: OpenApiResponse(
-                description="Account registered successfully. Returns user data and JWT tokens."
+                description="Pending account registered. Email verification is required before sign-in."
             ),
             status.HTTP_400_BAD_REQUEST: OpenApiResponse(description="Validation error."),
         },
@@ -87,12 +87,10 @@ class RegisterView(APIView):
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
 
-        # Automatically issue tokens upon successful registration
         return Response(
             {
-                "message": "User registered successfully.",
+                "message": "Check your inbox to verify your email and activate your account.",
                 "user": UserSummarySerializer(user, context={"request": request}).data,
-                "tokens": _issue_auth_tokens(user),
             },
             status=status.HTTP_201_CREATED,
         )
@@ -112,7 +110,7 @@ class ParticipantRegisterView(APIView):
         request=ParticipantRegisterSerializer,
         responses={
             status.HTTP_201_CREATED: OpenApiResponse(
-                description="Basic participant account created successfully. Returns user data and JWT tokens."
+                description="Pending participant account created. Email verification is required before sign-in."
             ),
             status.HTTP_400_BAD_REQUEST: OpenApiResponse(description="Validation error."),
         },
@@ -124,9 +122,8 @@ class ParticipantRegisterView(APIView):
 
         return Response(
             {
-                "message": "Participant account registered successfully.",
+                "message": "Check your inbox to verify your email and activate your account.",
                 "user": UserSummarySerializer(user, context={"request": request}).data,
-                "tokens": _issue_auth_tokens(user),
             },
             status=status.HTTP_201_CREATED,
         )
@@ -141,12 +138,15 @@ class LoginView(APIView):
         request=LoginSerializer,
         responses={
             status.HTTP_200_OK: OpenApiResponse(description="Authentication successful."),
-            status.HTTP_400_BAD_REQUEST: OpenApiResponse(description="Invalid credentials."),
+            status.HTTP_400_BAD_REQUEST: OpenApiResponse(description="Invalid credentials, inactive account, or email verification required."),
         },
     )
     def post(self, request: Request, *args: Any, **kwargs: Any) -> Response:
         serializer = LoginSerializer(data=request.data, context={"request": request})
-        serializer.is_valid(raise_exception=True)
+        try:
+            serializer.is_valid(raise_exception=True)
+        except AccountSignInError as error:
+            return Response({"detail": str(error), "code": error.code}, status=status.HTTP_400_BAD_REQUEST)
 
         user = serializer.validated_data["user"]
         return Response(
@@ -389,6 +389,18 @@ class PasswordResetConfirmView(APIView):
 
 class VerifyEmailView(APIView):
     permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def _verify(self, uid: str, token: str, request: Request) -> Response:
+        try:
+            user = AuthService.verify_email(uidb64=uid, token=token, request=request)
+        except DjangoValidationError as exc:
+            return Response(exc.message_dict, status=status.HTTP_400_BAD_REQUEST)
+
+        message = "Email verified. Your account is active and you can sign in."
+        if not user.is_active:
+            message = "Email verified. Contact your administrator to enable sign-in."
+        return Response({"message": message}, status=status.HTTP_200_OK)
 
     @extend_schema(
         tags=["Authentication"],
@@ -403,19 +415,7 @@ class VerifyEmailView(APIView):
         serializer = VerifyEmailSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        try:
-            AuthService.verify_email(
-                uidb64=serializer.validated_data["uid"],
-                token=serializer.validated_data["token"],
-                request=request,
-            )
-        except DjangoValidationError as exc:
-            return Response(
-                exc.message_dict if hasattr(exc, "message_dict") else list(exc.messages),
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        return Response({"message": "Email address verified successfully. Your account is fully active."}, status=status.HTTP_200_OK)
+        return self._verify(serializer.validated_data["uid"], serializer.validated_data["token"], request)
 
     @extend_schema(
         tags=["Authentication"],
@@ -432,19 +432,12 @@ class VerifyEmailView(APIView):
         if not uid or not token:
             return Response({"detail": "Missing uid or token query parameters."}, status=status.HTTP_400_BAD_REQUEST)
 
-        try:
-            AuthService.verify_email(uidb64=uid, token=token, request=request)
-        except DjangoValidationError as exc:
-            return Response(
-                exc.message_dict if hasattr(exc, "message_dict") else list(exc.messages),
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        return Response({"message": "Email address verified successfully. Your account is fully active."}, status=status.HTTP_200_OK)
+        return self._verify(uid, token, request)
 
 
 class ResendVerificationEmailView(APIView):
     permission_classes = [AllowAny]
+    authentication_classes = []
 
     @extend_schema(
         tags=["Authentication"],

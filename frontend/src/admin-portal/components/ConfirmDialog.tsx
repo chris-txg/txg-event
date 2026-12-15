@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef } from 'react';
 import s from '../styles/portal.module.css';
 
-export function ConfirmDialog({ title, description, confirmLabel, pendingLabel, pending, error, cancel, confirm }: {
+export function ConfirmDialog({ title, description, confirmLabel, pendingLabel, pending, error, cancel, confirm, destructive = true }: {
   title: string;
   description: string;
   confirmLabel: string;
@@ -10,6 +10,7 @@ export function ConfirmDialog({ title, description, confirmLabel, pendingLabel, 
   error: Error | null;
   cancel: () => void;
   confirm: () => void;
+  destructive?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -26,7 +27,7 @@ export function ConfirmDialog({ title, description, confirmLabel, pendingLabel, 
     <p id={descriptionId}>{description}</p>
     {error && <div className={s.error} role="alert">{error.message}</div>}
     <div className={s.actions}>
-      <button type="button" className={s.dangerButton} disabled={pending} onClick={confirm}>{pending ? pendingLabel : confirmLabel}</button>
+      <button type="button" className={destructive ? s.dangerButton : s.primaryButton} disabled={pending} onClick={confirm}>{pending ? pendingLabel : confirmLabel}</button>
       <button type="button" className={s.secondaryButton} disabled={pending} onClick={cancel} autoFocus>Cancel</button>
     </div>
   </dialog>;

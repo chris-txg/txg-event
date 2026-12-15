@@ -1,13 +1,13 @@
 Hello {{ display_name }},
 
-Thank you for creating an account on Event Manager.
+An Event Manager account was created with this email address.
 
-Please confirm your email address to verify your account by opening the link below:
+Open the link below and confirm your email to activate the account.
 {{ verification_link }}
 
 This verification link will expire in {{ expiry_hours }} hours.
 
-If you did not create an Event Manager account, you can safely ignore this email.
+If you were not expecting this email, you can safely ignore it.
 
 Best regards,
 The Event Manager Team

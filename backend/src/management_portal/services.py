@@ -10,8 +10,9 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
-from accounts.models import AuditLog
+from accounts.models import AuditLog, User
 from accounts.partner_categories import CATEGORY_AUDIENCES
+from accounts.services import queue_verification_email, require_email_verification
 
 from .api.identifiers import portal_id_lookup
 from .forms import AccountCreateForm, AccountUpdateForm, profile_form
@@ -137,8 +138,10 @@ def record_change(actor, resource, obj, fields):
     })
 
 
-def build_forms(actor, resource, obj=None, data=None):
+def build_forms(actor, resource, obj=None, data=None, *, lock_account=False):
     account = record_account(resource, obj) if obj else None
+    if account and lock_account:
+        account = User.objects.select_for_update().get(pk=account.pk)
     if account and not can_manage_account(actor, account):
         raise PermissionDenied("Only superusers can edit privileged accounts.")
     if data is not None and (not isinstance(data, dict) or not isinstance(data.get("account"), dict) or (resource.key != "users" and not isinstance(data.get("profile"), dict))):
@@ -150,13 +153,20 @@ def build_forms(actor, resource, obj=None, data=None):
 
 
 def save_record(actor, resource, obj, data):
-    account_form, profile = build_forms(actor, resource, obj, data)
-    valid_account = account_form.is_valid()
-    valid_profile = profile.is_valid() if profile else True
-    if not valid_account or not valid_profile:
-        raise ValidationError({"errors": {"account": dict(account_form.errors), "profile": dict(profile.errors) if profile else {}}})
     with transaction.atomic():
-        account = account_form.save()
+        account_form, profile = build_forms(actor, resource, obj, data, lock_account=True)
+        valid_account = account_form.is_valid()
+        valid_profile = profile.is_valid() if profile else True
+        if not valid_account or not valid_profile:
+            raise ValidationError({"errors": {"account": dict(account_form.errors), "profile": dict(profile.errors) if profile else {}}})
+
+        account = account_form.save(commit=False)
+        needs_verification = obj is None or ("email" in account_form.changed_data and not account.is_superuser)
+        if needs_verification:
+            require_email_verification(account, activate=obj is None or account.is_active or account.activate_on_email_verification)
+        account.save()
+        if needs_verification:
+            queue_verification_email(account)
         if profile:
             obj = profile.save(commit=False)
             obj.user = account
@@ -178,13 +188,19 @@ def save_record(actor, resource, obj, data):
 def set_status(actor, key, pk, state):
     resource = get_resource(key)
     with transaction.atomic():
-        obj = get_object_or_404(resource.queryset().select_for_update(), pk=pk)
-        account = record_account(resource, obj)
+        obj = get_object_or_404(resource.queryset(), pk=pk)
+        account = User.objects.select_for_update().get(pk=record_account(resource, obj).pk)
         if account.pk == actor.pk or not can_manage_account(actor, account):
             raise PermissionDenied("You cannot change this account's access.")
         if not isinstance(state, bool):
             raise ValidationError({"is_active": "Provide true or false."})
+        if state and not (account.is_superuser or account.is_verified):
+            raise ValidationError({"is_active": "Verify the account email before activation."})
         account.is_active = state
-        account.save(update_fields=["is_active", "updated_at"])
+        account.activate_on_email_verification = False
+        account.save(update_fields=["is_active", "activate_on_email_verification", "updated_at"])
         record_change(actor, resource, obj, ["is_active"])
-    return obj
+        if key == "users":
+            return account
+        obj.user = account
+        return obj

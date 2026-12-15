@@ -5,15 +5,26 @@ from django.db.models import Q
 
 from accounts.models import RoleChoices, UserType
 from accounts.partner_categories import CATEGORY_AUDIENCES
+from accounts.services import authenticate_account
 from .models import PartnerCategory, PartnerPlan
 from .policy import is_portal_admin
 from .subscriptions import AUDIENCES, checkout_available
 
 User = get_user_model()
-ACCOUNT_FIELDS = ("username", "email", "first_name", "last_name", "phone_number", "is_active", "is_verified", "notes")
+ACCOUNT_FIELDS = ("username", "email", "first_name", "last_name", "phone_number", "is_active", "notes")
 
 
 class PortalAuthenticationForm(AuthenticationForm):
+    def clean(self):
+        username = self.cleaned_data.get("username")
+        password = self.cleaned_data.get("password")
+        if username is not None and password:
+            self.user_cache = authenticate_account(username, password, self.request, portal_login=True)
+            if self.user_cache is None:
+                raise self.get_invalid_login_error()
+            self.confirm_login_allowed(self.user_cache)
+        return self.cleaned_data
+
     def confirm_login_allowed(self, user):
         super().confirm_login_allowed(user)
         if not is_portal_admin(user):
@@ -25,6 +36,12 @@ class AccountFormMixin:
         self.actor = actor
         self.account_type = account_type
         super().__init__(*args, **kwargs)
+        if (
+            self.instance._state.adding
+            or not (self.instance.is_superuser or self.instance.is_verified)
+            or (self.is_bound and "is_active" not in self.data)
+        ):
+            self.fields.pop("is_active")
         if account_type in ("CUSTOMER", "VENDOR", "EVENT_MANAGER"):
             for name in ("first_name", "last_name", "email"):
                 self.fields[name].required = True

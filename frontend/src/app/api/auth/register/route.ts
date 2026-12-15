@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { setAuthCookies } from '@/lib/auth/cookies';
 import { DJANGO_BASE_URL, DJANGO_ENDPOINTS } from '@/config/endpoints';
 
 export async function POST(request: NextRequest) {
@@ -25,25 +24,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { user, tokens } = data;
-
-    if (!tokens?.access || !tokens?.refresh) {
-      return NextResponse.json(
-        { detail: 'Registration succeeded but tokens were not returned by server' },
-        { status: 502 }
-      );
-    }
-
-    const response = NextResponse.json(
-      {
-        user,
-        message: 'Account created successfully',
-      },
-      { status: 201 }
-    );
-
-    setAuthCookies(response, tokens);
-    return response;
+    return NextResponse.json({ user: data.user, message: data.message }, { status: res.status });
   } catch (err) {
     return NextResponse.json(
       { detail: err instanceof Error ? err.message : 'Internal server error' },
