@@ -62,6 +62,7 @@ class UserAdmin(BaseUserAdmin):
                     "role",
                     "phone_number",
                     "is_verified",
+                    "activate_on_email_verification",
                     "notes",
                 )
             },
