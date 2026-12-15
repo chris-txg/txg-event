@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useState, useSyncExternalStore } 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Calendar, CalendarRange, LayoutDashboard, Users, Store, Shield, X, MessagesSquare, ClipboardList, ListChecks, Tags, CreditCard, TicketPercent, ChartNoAxesCombined, History, Settings, UserRound } from 'lucide-react';
+import { Calendar, CalendarRange, LayoutDashboard, Users, Store, Shield, X, MessagesSquare, ClipboardList, ListChecks, Tags, CreditCard, TicketPercent, ChartNoAxesCombined, History, Settings } from 'lucide-react';
 import { DashboardHeader } from '@/components/layout/DashboardHeader';
 import { Spinner } from '@/components/ui/Spinner';
 import { Button } from '@/components/ui/Button';
@@ -92,20 +92,18 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
   }
   const brand = <Link href={portalRoot} className={s.brand}><span className={s.brandMark}><Calendar size={20} /></span><span>Event Manager</span></Link>;
   if (loginPage) return <div className={`${s.portal} ${s.loginBackground}`}>{children}</div>;
-  if (authLoading || (sharedUser && !isAdminPortalUser(sharedUser)) || session.isPending || (session.error instanceof PortalError && session.error.status === 401)) return <div className={s.portal}><PortalLoading /></div>;
-  if (session.isError || !session.data) return <div className={`${s.portal} ${s.accessPage}`}>{brand}<h1>Admin portal access</h1><PortalErrorMessage error={signOutError ?? session.error} retry={() => { void session.refetch(); }} /><p><Link href={APP_ROUTES.SERVICES}>Back to your account</Link></p><button className={s.secondaryButton} onClick={() => { void signOut(); }} disabled={signingOut}>Sign out</button></div>;
+  if (authLoading || (sharedUser && !isAdminPortalUser(sharedUser)) || session.isPending || (session.error instanceof PortalError && session.error.status === 401)) return <div className={s.portal}><PortalLoading /><div hidden aria-hidden="true">{children}</div></div>;
+  if (session.isError || !session.data) return <div className={`${s.portal} ${s.accessPage}`}>{brand}<h1>Admin portal access</h1><PortalErrorMessage error={signOutError ?? session.error} retry={() => { void session.refetch(); }} /><p><Link href={APP_ROUTES.SERVICES}>Back to your account</Link></p><button className={s.secondaryButton} onClick={() => { void signOut(); }} disabled={signingOut}>Sign out</button><div hidden aria-hidden="true">{children}</div></div>;
   const user = session.data.user;
   return <div className={`${s.portal} ${s.fixedShell}`}>
     <a href="#portal-content" className={s.skip}>Skip to content</a>
-    <DashboardHeader menuExpanded={menuOpen} menuControls="portal-navigation" brandHref={portalRoot} accountHref={`${portalRoot}/password`} accountLabel="Change password" account={user} roleLabel={user.is_superuser ? 'Superadmin' : 'Admin staff'} onToggleMobileMenu={() => setMenuOpen(!menuOpen)} onLogout={() => { void signOut(); }} isSigningOut={signingOut} />
+    <DashboardHeader menuExpanded={menuOpen} menuControls="portal-navigation" brandHref={portalRoot} accountHref={resourceUrl('users', user.id)} accountLabel="My profile" account={user} roleLabel={user.is_superuser ? 'Superadmin' : 'Admin staff'} onToggleMobileMenu={() => setMenuOpen(!menuOpen)} onLogout={() => { void signOut(); }} isSigningOut={signingOut} />
     <div className={s.workspace}>
     {menuOpen && <button className={s.backdrop} type="button" onClick={() => setMenuOpen(false)} aria-label="Close navigation" />}
     <aside id="portal-navigation" inert={mobile && !menuOpen} className={`${s.sidebar} ${menuOpen ? s.sidebarOpen : ''}`}>
       <div className={s.sidebarHeading}><p className={s.navHeading}>Admin workspace</p><button type="button" className={s.closeNavigation} onClick={() => setMenuOpen(false)} aria-label="Close navigation"><X size={18} /></button></div>
       <nav aria-label="Admin portal">
         <Link className={`${s.navLink} ${path === portalRoot ? s.active : ''}`} aria-current={path === portalRoot ? 'page' : undefined} href={portalRoot} onClick={() => setMenuOpen(false)}><LayoutDashboard size={18} />Dashboard</Link>
-        <p className={`${s.navHeading} ${s.navGroupHeading}`}>My account</p>
-        <Link className={`${s.navLink} ${path === resourceUrl('users', user.id) ? s.active : ''}`} aria-current={path === resourceUrl('users', user.id) ? 'page' : undefined} href={resourceUrl('users', user.id)} onClick={() => setMenuOpen(false)}><UserRound size={18} />My profile</Link>
         <p className={`${s.navHeading} ${s.navGroupHeading}`}>Accounts</p>
         {modules.filter(module => user.is_superuser || module.key !== 'users').map(module => {
           const Icon = accountIcons[module.key];

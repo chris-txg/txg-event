@@ -198,7 +198,7 @@ function SurveyDetailContent() {
   }
 
   return (
-    <div className="space-y-8 animate-fadeIn text-left max-w-5xl">
+    <div className="space-y-8 animate-fadeIn text-left w-full">
       {/* Main Hero Header Card */}
       <div className="bg-white rounded-2xl border border-[#E9DDE1] p-6 sm:p-8 shadow-xs space-y-6">
         <div className="flex flex-col md:flex-row md:items-start justify-between gap-6 pb-6 border-b border-[#F8EFF2]">
