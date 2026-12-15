@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { CreditCard, CheckCircle2, AlertTriangle, X, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Alert } from '@/components/ui/Alert';
-import { EXTERNAL_SCRIPTS } from '@/config/endpoints';
+import { loadRazorpayCheckout } from '@/lib/payments/razorpay-checkout';
 import {
   SurveyDetail,
   SurveyPaymentOrderResponse,
@@ -13,64 +13,6 @@ import {
   useVerifySurveyPayment,
   SurveyApiError,
 } from '@/features/surveys/hooks/useSurveys';
-
-declare global {
-  interface Window {
-    Razorpay?: new (options: RazorpayCheckoutOptions) => RazorpayInstance;
-  }
-}
-
-interface RazorpayCheckoutOptions {
-  key: string;
-  amount: number;
-  currency: string;
-  name: string;
-  description: string;
-  order_id: string;
-  handler: (response: {
-    razorpay_order_id: string;
-    razorpay_payment_id: string;
-    razorpay_signature: string;
-  }) => void;
-  modal?: {
-    ondismiss?: () => void;
-  };
-  theme?: {
-    color?: string;
-  };
-  prefill?: {
-    name?: string;
-    email?: string;
-  };
-}
-
-interface RazorpayInstance {
-  open: () => void;
-  close?: () => void;
-}
-
-function loadRazorpayScript(): Promise<boolean> {
-  return new Promise((resolve) => {
-    if (typeof window === 'undefined') return resolve(false);
-    if (window.Razorpay) return resolve(true);
-
-    const existingScript = document.querySelector(
-      `script[src="${EXTERNAL_SCRIPTS.RAZORPAY_CHECKOUT}"]`
-    );
-    if (existingScript) {
-      existingScript.addEventListener('load', () => resolve(true));
-      existingScript.addEventListener('error', () => resolve(false));
-      return;
-    }
-
-    const script = document.createElement('script');
-    script.src = EXTERNAL_SCRIPTS.RAZORPAY_CHECKOUT;
-    script.async = true;
-    script.onload = () => resolve(true);
-    script.onerror = () => resolve(false);
-    document.body.appendChild(script);
-  });
-}
 
 export interface RazorpayPaymentModalProps {
   isOpen: boolean;
@@ -109,12 +51,8 @@ export function RazorpayPaymentModal({
     setIsOpeningCheckout(true);
 
     try {
-      const scriptLoaded = await loadRazorpayScript();
-      if (!scriptLoaded || !window.Razorpay) {
-        throw new Error('Failed to load Razorpay Checkout SDK. Please check your network connection.');
-      }
-
-      const razorpay = new window.Razorpay({
+      const Razorpay = await loadRazorpayCheckout();
+      const razorpay = new Razorpay({
         key: order.key_id,
         amount: order.amount_paise,
         currency: order.currency || 'INR',

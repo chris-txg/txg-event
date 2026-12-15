@@ -1,11 +1,13 @@
 import json
 import os
+from decimal import Decimal
 from typing import Any
 from django.db import transaction
 from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied
 
 from accounts.models import UserType, VendorProfile
+from management_portal.host_credits import apply_event_creation_credit
 from projects.models import EventProject, EventProjectDocument, EventVendor
 
 MAX_DOCUMENT_SIZE_BYTES = 10 * 1024 * 1024  # 10 MB
@@ -141,6 +143,7 @@ class EventProjectDetailSerializer(serializers.ModelSerializer):
 
 
 class EventProjectCreateUpdateSerializer(serializers.ModelSerializer):
+    test_event_price = serializers.DecimalField(max_digits=10, decimal_places=2, required=False, write_only=True)
     supporting_documents = serializers.ListField(
         child=serializers.FileField(),
         required=False,
@@ -154,6 +157,7 @@ class EventProjectCreateUpdateSerializer(serializers.ModelSerializer):
         fields = [
             "id",
             "status",
+            "test_event_price",
             # A. Basic project information
             "project_name",
             "event_segment",
@@ -239,8 +243,8 @@ class EventProjectCreateUpdateSerializer(serializers.ModelSerializer):
             if val and not place_pattern.match(val):
                 field_errors[field] = "Must contain only letters."
 
-        expected_attendance = attrs.get("expected_attendance")
-        if expected_attendance is not None and expected_attendance <= 0:
+        expected_attendance = attrs.get("expected_attendance", "")
+        if re.fullmatch(r"-?\d+(?:\.\d+)?", expected_attendance) and Decimal(expected_attendance) <= 0:
             field_errors["expected_attendance"] = "Expected attendance must be greater than 0."
 
         duration = str(attrs.get("duration") or "").strip()
@@ -283,14 +287,22 @@ class EventProjectCreateUpdateSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data: dict[str, Any]) -> EventProject:
         documents = validated_data.pop("supporting_documents", [])
+        confirmed_price = validated_data.pop("test_event_price", None)
+        project = EventProject(**validated_data)
         with transaction.atomic():
-            project = EventProject.objects.create(**validated_data)
+            if project.status == EventProject.Status.CREATED:
+                apply_event_creation_credit(project.owner, project.pk, confirmed_price)
+            project.save(force_insert=True)
             self._save_documents(project, documents)
         return project
 
     def update(self, instance: EventProject, validated_data: dict[str, Any]) -> EventProject:
         documents = validated_data.pop("supporting_documents", [])
+        confirmed_price = validated_data.pop("test_event_price", None)
         with transaction.atomic():
+            instance = EventProject.objects.select_for_update().get(pk=instance.pk)
+            if instance.status == EventProject.Status.DRAFT and validated_data.get("status") == EventProject.Status.CREATED:
+                apply_event_creation_credit(instance.owner, instance.pk, confirmed_price)
             project = super().update(instance, validated_data)
             self._save_documents(project, documents)
         return project

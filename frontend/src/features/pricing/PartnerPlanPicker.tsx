@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
@@ -8,10 +8,11 @@ import { Card } from '@/components/ui/Card';
 import { BFF_ENDPOINTS } from '@/config/endpoints';
 import { useAuth } from '@/features/authentication/context/AuthContext';
 import { bffFetch } from '@/lib/api/bff-client';
+import { loadRazorpayCheckout, type RazorpayPaymentResponse } from '@/lib/payments/razorpay-checkout';
 import { dashboardPricingKey, formatPricingAmount, type PartnerPricing, type PartnerSubscription } from './useDashboardPricing';
 import { SubscriptionHistory } from './SubscriptionHistory';
 
-const placementLabels = { standard: 'Standard', featured: 'Featured', top: 'Top of category' };
+const placementPriority = { standard: 0, featured: 1, top: 2 };
 const formatLimit = (value: number | null) => value === null ? 'Unlimited' : value.toLocaleString('en-IN');
 const formatPeriod = (months: number) => months === 1 ? 'month' : `${months} months`;
 const formatTerm = (months: number) => months === 1 ? '1 month' : formatPeriod(months);
@@ -19,9 +20,14 @@ const billingDate = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', time
 const subscriptionStatus = { pending: 'Pending', active: 'Active', past_due: 'Payment issue', ended: 'Ended' };
 const noticeDuration = 5000;
 
-type PlanAction = { planId: string; action: 'select'; testActivation?: boolean }
+type PlanAction = { planId: string; action: 'select'; replacesSubscriptionId?: string }
   | { subscriptionId: string; action: 'sync'; automatic?: boolean }
-  | { subscriptionId: string; action: 'cancel' };
+  | { subscriptionId: string; action: 'cancel' }
+  | { subscriptionId: string; action: 'verify'; payment: RazorpayPaymentResponse };
+
+type PlanActionResult = Pick<PartnerSubscription,
+  'plan_name' | 'status' | 'is_one_time' | 'cancel_at_period_end' | 'checkout_cancelled_at' | 'refund_requested'
+> & { pricing?: PartnerPricing };
 
 export function PartnerPlanPicker({ pricing, variant = 'choose-plan' }: {
   pricing: PartnerPricing;
@@ -31,13 +37,20 @@ export function PartnerPlanPicker({ pricing, variant = 'choose-plan' }: {
   const client = useQueryClient();
   const [notice, setNotice] = useState('');
   const [confirmCancel, setConfirmCancel] = useState<string | null>(null);
+  const [confirmSwitch, setConfirmSwitch] = useState<string | null>(null);
+  const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
+  const [checkoutError, setCheckoutError] = useState('');
+  const checkout = useRef<{ close?: () => void } | null>(null);
   const current = pricing.current_subscription;
   const pending = pricing.pending_subscription;
   const pendingId = pending?.id;
+  const plans = variant === 'choose-plan'
+    ? [...pricing.plans].sort((a, b) => placementPriority[b.listing_placement] - placementPriority[a.listing_placement])
+    : pricing.plans;
   const hasCurrentPaidPlan = current?.is_recurring || current?.is_one_time;
+  const canSwitchPaidPlan = current?.is_one_time && current.status === 'active' && pricing.has_valid_subscription;
   const upgradingFromFree = pricing.has_valid_subscription && current?.status === 'active' && Number(current.price) === 0;
   const hasPaidPlans = pricing.plans.some(plan => Number(plan.price) > 0);
-  const showTestNotice = pricing.test_activation_available && hasPaidPlans && !pricing.has_valid_subscription && !pending && !hasCurrentPaidPlan;
 
   useEffect(() => {
     if (!notice) return;
@@ -45,15 +58,22 @@ export function PartnerPlanPicker({ pricing, variant = 'choose-plan' }: {
     return () => window.clearTimeout(timeout);
   }, [notice]);
 
+  useEffect(() => () => {
+    const activeCheckout = checkout.current;
+    checkout.current = null;
+    activeCheckout?.close?.();
+  }, []);
+
   const { mutate, isPending, isError, error } = useMutation({
     mutationFn: async (action: PlanAction) => {
       const endpoint = action.action === 'select'
         ? BFF_ENDPOINTS.PARTNER_SUBSCRIPTIONS.SELECT
         : BFF_ENDPOINTS.PARTNER_SUBSCRIPTIONS.ACTION(action.subscriptionId, action.action);
-      const result = await bffFetch<PartnerSubscription>(endpoint, {
-        method: 'POST', body: JSON.stringify(action.action === 'select'
-          ? { plan_id: action.planId, test_activation: action.testActivation }
-          : {}),
+      const body = action.action === 'select'
+        ? { plan_id: action.planId, replaces_subscription_id: action.replacesSubscriptionId }
+        : action.action === 'verify' ? action.payment : {};
+      const result = await bffFetch<PlanActionResult>(endpoint, {
+        method: 'POST', body: JSON.stringify(body),
       });
       if (!result.ok || !result.data) {
         const error = result.error as { detail?: unknown } | null;
@@ -62,19 +82,30 @@ export function PartnerPlanPicker({ pricing, variant = 'choose-plan' }: {
       return result.data;
     },
     onSuccess: async (subscription, action) => {
-      await client.invalidateQueries({ queryKey: dashboardPricingKey(user) });
+      const queryKey = dashboardPricingKey(user);
+      if (subscription.pricing) {
+        await client.cancelQueries({ queryKey });
+        client.setQueryData(queryKey, subscription.pricing);
+      } else {
+        await client.invalidateQueries({ queryKey });
+      }
       setConfirmCancel(null);
+      setConfirmSwitch(null);
       if (subscription.cancel_at_period_end) setNotice('Your subscription will end after the current billing period.');
-      else if (subscription.is_test) setNotice(`${subscription.plan_name} is active for testing.`);
+      else if (subscription.status === 'active' && action.action === 'cancel' && subscription.is_one_time) setNotice('Payment was already complete. Your plan is active.');
       else if (subscription.status === 'active') setNotice(`${subscription.plan_name} is active.`);
+      else if (subscription.checkout_cancelled_at) setNotice(subscription.refund_requested
+        ? 'Payment cancelled. A refund has been requested.'
+        : 'Payment cancelled. You can choose a plan whenever you’re ready.');
       else if (subscription.status === 'ended') setNotice(`${subscription.plan_name} has ended.`);
       else if (subscription.status === 'past_due') setNotice('Razorpay reported a payment issue.');
+      else if (action.action === 'verify') setNotice('Payment is being confirmed. Check the payment status in a moment.');
       else if (action.action === 'sync' && !action.automatic) setNotice('Razorpay is still awaiting payment.');
     },
   });
 
   useEffect(() => {
-    if (!pendingId || isPending) return;
+    if (!pendingId || isPending || isCheckoutOpen) return;
 
     function checkPaymentOnReturn() {
       if (document.visibilityState === 'visible' && pendingId) {
@@ -84,26 +115,77 @@ export function PartnerPlanPicker({ pricing, variant = 'choose-plan' }: {
 
     document.addEventListener('visibilitychange', checkPaymentOnReturn);
     return () => document.removeEventListener('visibilitychange', checkPaymentOnReturn);
-  }, [pendingId, isPending, mutate]);
+  }, [pendingId, isPending, isCheckoutOpen, mutate]);
 
   function submit(action: PlanAction) {
     setNotice('');
+    setCheckoutError('');
     mutate(action);
   }
 
+  async function openCheckout(subscription: PartnerSubscription) {
+    const order = subscription.checkout_order;
+    if (!order || checkout.current) return;
+
+    const activeCheckout: { close?: () => void } = {};
+    checkout.current = activeCheckout;
+    setIsCheckoutOpen(true);
+    setCheckoutError('');
+    setNotice('');
+
+    function finishCheckout() {
+      if (checkout.current !== activeCheckout) return false;
+      checkout.current = null;
+      setIsCheckoutOpen(false);
+      return true;
+    }
+
+    try {
+      const Razorpay = await loadRazorpayCheckout();
+      if (checkout.current !== activeCheckout) return;
+      let paymentSubmitted = false;
+      const paymentModal = new Razorpay({
+        key: order.key_id,
+        order_id: order.order_id,
+        amount: order.amount,
+        currency: order.currency,
+        name: 'Event Manager',
+        description: subscription.plan_name,
+        theme: { color: '#762D46' },
+        modal: { ondismiss: finishCheckout },
+        handler: payment => {
+          if (paymentSubmitted) return;
+          paymentSubmitted = true;
+          finishCheckout();
+          submit({ subscriptionId: subscription.id, action: 'verify', payment });
+        },
+      });
+      activeCheckout.close = () => paymentModal.close?.();
+      paymentModal.open();
+    } catch (error) {
+      if (finishCheckout()) setCheckoutError(error instanceof Error ? error.message : 'Unable to open Razorpay Checkout.');
+    }
+  }
+
   function cancelActions(subscription: PartnerSubscription) {
-    if (confirmCancel !== subscription.id) return <Button type="button" variant="outline" size="sm" disabled={isPending}
-      onClick={() => setConfirmCancel(subscription.id)}>{subscription.status === 'pending' ? 'Discard checkout' : 'Cancel subscription'}</Button>;
+    const isPendingPayment = subscription.status === 'pending';
+    const disabled = isPending || isCheckoutOpen;
+    if (confirmCancel !== subscription.id) return <Button type="button" variant="outline" size="sm" disabled={disabled}
+      onClick={() => setConfirmCancel(subscription.id)}>{isPendingPayment ? 'Cancel payment' : 'Cancel subscription'}</Button>;
 
     return <div className="space-y-2">
-      <p className="text-sm text-[#75666D]">{subscription.is_one_time
-        ? 'This cancels the payment link. You can start a new checkout later.'
+      <p className="text-sm text-[#75666D]">{subscription.checkout_order
+        ? 'This closes the pending checkout. If Razorpay captures the payment after cancellation, we’ll request a refund.'
+        : subscription.is_one_time
+          ? 'This cancels the payment link. You can start a new checkout later.'
         : subscription.status === 'active'
           ? 'Your plan stays active through this billing period. Future renewals will stop.'
           : 'This ends the subscription and stops future payments.'}</p>
       <div className="flex flex-wrap gap-2">
-        <Button type="button" size="sm" disabled={isPending} onClick={() => submit({ subscriptionId: subscription.id, action: 'cancel' })}>Confirm cancellation</Button>
-        <Button type="button" variant="outline" size="sm" disabled={isPending} onClick={() => setConfirmCancel(null)}>Keep subscription</Button>
+        <Button type="button" size="sm" disabled={disabled} onClick={() => submit({ subscriptionId: subscription.id, action: 'cancel' })}>Confirm cancellation</Button>
+        <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={() => setConfirmCancel(null)}>
+          {isPendingPayment ? 'Keep checkout' : 'Keep subscription'}
+        </Button>
       </div>
     </div>;
   }
@@ -111,8 +193,7 @@ export function PartnerPlanPicker({ pricing, variant = 'choose-plan' }: {
   return <>
     {notice && <Alert variant="success" role="status">{notice}</Alert>}
     {isError && <Alert title="Subscription update failed">{error.message}</Alert>}
-    {showTestNotice && <Alert variant="info" role="note">Choose “Continue for testing purpose” to activate a plan and open your workspace without payment.</Alert>}
-    {!pricing.checkout_available && !pricing.test_activation_available && hasPaidPlans && <Alert variant="info" role="note">
+    {!pricing.checkout_available && hasPaidPlans && <Alert variant="info" role="note">
       Paid checkout is temporarily unavailable.
     </Alert>}
 
@@ -151,10 +232,9 @@ export function PartnerPlanPicker({ pricing, variant = 'choose-plan' }: {
         <div>
           <dt className="text-[#75666D]">Billing</dt>
           <dd className="mt-1 font-semibold text-[#421827]">
-            {current.is_test ? 'Test activation, no payment collected'
-              : current.is_one_time ? 'One-time payment'
-                : !current.is_recurring ? 'Free plan'
-                : current.cancel_at_period_end ? 'Ends after the current period' : 'Recurring'}
+            {current.is_one_time ? 'One-time payment'
+              : !current.is_recurring ? 'Free plan'
+              : current.cancel_at_period_end ? 'Ends after the current period' : 'Recurring'}
           </dd>
         </div>
         {current.is_recurring && current.billing_cycles > 0 && <div>
@@ -169,8 +249,11 @@ export function PartnerPlanPicker({ pricing, variant = 'choose-plan' }: {
     </Card>}
 
     {pending && <Card className="space-y-3">
-      <h2 className="text-xl font-bold text-[#421827]">{upgradingFromFree ? 'Upgrade pending' : 'Payment pending'} for {pending.plan_name}</h2>
+      <h2 className="text-xl font-bold text-[#421827]">{pending.replaces_subscription_id ? 'Plan switch pending' : upgradingFromFree ? 'Upgrade pending' : 'Payment pending'} for {pending.plan_name}</h2>
       {upgradingFromFree && <p className="text-sm text-[#75666D]">Your free plan stays active through its expiry date or until payment is confirmed.</p>}
+      {current && pending.replaces_subscription_id === current.id && <p className="text-sm text-[#75666D]">
+        {current.plan_name} stays active until its expiry date or until this payment is confirmed.
+      </p>}
       {pending.is_one_time ? (
         <p className="text-sm text-[#75666D]">
           Pay {formatPricingAmount(pending.price)} for {formatTerm(pending.billing_period_months)} of access.
@@ -182,22 +265,25 @@ export function PartnerPlanPicker({ pricing, variant = 'choose-plan' }: {
         </p>
       )}
       <div className="flex flex-wrap items-start gap-2">
-        {pending.checkout_url && <a href={pending.checkout_url} target="_blank" rel="noopener noreferrer"
+        {pending.checkout_order ? <Button type="button" disabled={isPending || isCheckoutOpen}
+          onClick={() => { void openCheckout(pending); }}>Pay with Razorpay</Button>
+        : pending.checkout_url && <a href={pending.checkout_url} rel="noreferrer"
           className="inline-flex rounded-xl bg-[#762D46] px-4 py-2 text-sm font-semibold text-white hover:bg-[#542037]">Continue to Razorpay</a>}
-        <Button type="button" size="sm" variant="outline" disabled={isPending} onClick={() => submit({ subscriptionId: pending.id, action: 'sync' })}>Check payment status</Button>
+        <Button type="button" size="sm" variant="outline" disabled={isPending || isCheckoutOpen} onClick={() => submit({ subscriptionId: pending.id, action: 'sync' })}>Check payment status</Button>
         {cancelActions(pending)}
       </div>
+      {checkoutError && <Alert title="Unable to open checkout">{checkoutError}</Alert>}
     </Card>}
 
-    {pricing.plans.length ? <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-      {pricing.plans.map(plan => {
+    {plans.length ? <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      {plans.map(plan => {
         const free = Number(plan.price) === 0;
         const isCurrent = current?.plan_id === plan.id && free === (Number(current.price) === 0);
-        const isCurrentPaidOrFree = isCurrent && !current.is_test;
         const freeAlreadyUsed = free && pricing.has_used_free_plan;
-        const actionBlocked = isPending || Boolean(pending) || hasCurrentPaidPlan;
-        const showTestAction = !free && pricing.test_activation_available && !pending && !hasCurrentPaidPlan && !isCurrent;
-        const showStandardAction = free || pricing.checkout_available || !showTestAction || isCurrent;
+        const switchingPlan = !isCurrent && !free && canSwitchPaidPlan;
+        const blockedByCurrentPlan = hasCurrentPaidPlan && !switchingPlan;
+        const actionBlocked = isPending || Boolean(pending) || blockedByCurrentPlan || isCurrent
+          || freeAlreadyUsed || (!free && !pricing.checkout_available);
         return <Card key={plan.id} className="flex h-full flex-col">
           <h2 className="text-xl font-bold text-[#421827]">{plan.name}</h2>
           <p className="mt-2 text-sm text-[#75666D]">
@@ -208,26 +294,31 @@ export function PartnerPlanPicker({ pricing, variant = 'choose-plan' }: {
               <dt className="text-[#75666D]">Quotations per month</dt>
               <dd className="text-right font-semibold text-[#421827]">{formatLimit(plan.monthly_quote_limit)}</dd>
             </div>
-            {variant === 'choose-plan' && <div className="flex justify-between gap-3 py-2">
-              <dt className="text-[#75666D]">Listing placement</dt>
-              <dd className="text-right font-semibold text-[#421827]">{placementLabels[plan.listing_placement]}</dd>
-            </div>}
           </dl>
-          <div className="flex flex-wrap gap-2">
-            {showTestAction && <Button type="button" className="grow" disabled={isPending}
-              onClick={() => submit({ planId: plan.id, action: 'select', testActivation: true })}>
-              Continue for testing purpose
-            </Button>}
-            {showStandardAction && <Button type="button" className="grow"
-              variant={showTestAction ? 'outline' : 'primary'}
-              disabled={actionBlocked || isCurrentPaidOrFree || freeAlreadyUsed || (!free && !pricing.checkout_available)}
-              onClick={() => submit({ planId: plan.id, action: 'select' })}>
-              {isCurrentPaidOrFree || (isCurrent && !pricing.checkout_available) ? 'Current plan'
+          {switchingPlan && current && confirmSwitch === plan.id ? <div className="space-y-2">
+            <p className="text-sm text-[#75666D]">
+              {current.plan_name} ends when your {formatPricingAmount(plan.price)} payment is confirmed. {plan.name} starts immediately.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" disabled={actionBlocked}
+                onClick={() => submit({ planId: plan.id, action: 'select', replacesSubscriptionId: current.id })}>
+                Continue to payment
+              </Button>
+              <Button type="button" variant="outline" disabled={isPending} onClick={() => setConfirmSwitch(null)}>Keep current plan</Button>
+            </div>
+          </div> : <div className="flex flex-wrap gap-2">
+            <Button type="button" className="grow"
+              disabled={actionBlocked}
+              onClick={() => switchingPlan ? setConfirmSwitch(plan.id) : submit({ planId: plan.id, action: 'select' })}>
+              {isCurrent ? 'Current plan'
                 : pending?.plan_id === plan.id ? 'Checkout started'
                   : freeAlreadyUsed ? 'Free plan already used'
-                    : free ? 'Activate free plan' : upgradingFromFree ? 'Upgrade' : 'Start checkout'}
-            </Button>}
-          </div>
+                    : blockedByCurrentPlan ? 'Current plan must end first'
+                      : pending ? 'Checkout in progress'
+                        : switchingPlan ? 'Switch plan'
+                          : free ? 'Activate free plan' : upgradingFromFree ? 'Upgrade' : 'Start checkout'}
+            </Button>
+          </div>}
         </Card>;
       })}
     </div> : <Card>There are no active plans for this account type.</Card>}

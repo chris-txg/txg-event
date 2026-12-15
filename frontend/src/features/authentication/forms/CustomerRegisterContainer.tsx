@@ -18,7 +18,7 @@ export function CustomerRegisterContainer() {
       </CardHeader>
 
       {data && <p className="mb-4 rounded-xl bg-[#F4E5EA]/60 p-3 text-sm text-[#421827]">
-        Signup allowance: {data.host_pricing.signup_credits} free event credits. The configured fee after credits is {formatSignupPrice(data.host_pricing.event_price)} per event. Checkout and credit redemption are coming later.
+        Get {data.host_pricing.signup_credits} signup credits, one per event. After the credits are used, additional events are priced at {formatSignupPrice(data.host_pricing.event_price)} each. Test mode is active, so no money is charged.
       </p>}
 
       <HostRegisterForm />

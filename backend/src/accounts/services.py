@@ -21,6 +21,7 @@ from accounts.models import (
     VendorProfile,
 )
 from accounts.tokens import email_verification_token
+from management_portal.host_credits import grant_signup_credits
 
 User = get_user_model()
 logger = logging.getLogger(__name__)
@@ -124,7 +125,8 @@ class AuthService:
             user.save()
 
             if user.user_type == UserType.CUSTOMER:
-                CustomerProfile.objects.create(user=user, **(customer_data or {}))
+                host = CustomerProfile.objects.create(user=user, **(customer_data or {}))
+                grant_signup_credits(host)
             elif user.user_type == UserType.VENDOR:
                 profile = {key: value for key, value in (vendor_data or {}).items() if key not in ("category_ids", "business_category")}
                 VendorProfile.objects.create(user=user, **profile)
@@ -378,7 +380,9 @@ class AuthService:
 
             if target_type == UserType.CUSTOMER:
                 cust_payload = dict(customer_data or {})
-                CustomerProfile.objects.update_or_create(user=locked_user, defaults=cust_payload)
+                host, created = CustomerProfile.objects.update_or_create(user=locked_user, defaults=cust_payload)
+                if created:
+                    grant_signup_credits(host)
                 locked_user.user_type = UserType.CUSTOMER
                 locked_user.role = RoleChoices.ORGANIZER
                 locked_user.save(update_fields=["user_type", "role", "updated_at"])

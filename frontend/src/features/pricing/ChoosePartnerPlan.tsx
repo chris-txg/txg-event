@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { isAdminPortalUser } from '@/admin-portal/login-routing';
 import { Alert } from '@/components/ui/Alert';
@@ -75,6 +76,9 @@ export function ChoosePartnerPlan() {
       <div>
         <h1 className="text-3xl font-bold tracking-tight text-[#30232A]">Choose your {roleLabel} plan</h1>
         <p className="mt-2 text-sm text-[#75666D]">Activate a plan to open your workspace.</p>
+        <Link href={APP_ROUTES.PRICING} className="mt-2 inline-block text-sm font-medium text-[#762D46] underline">
+          View pricing and subscriptions
+        </Link>
       </div>
       {signOutError && <Alert title="Unable to sign out">Please try again.</Alert>}
       {pricing.isPending && <Spinner className="py-8" aria-label="Loading partner plans" />}

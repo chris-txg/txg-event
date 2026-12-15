@@ -1,7 +1,6 @@
 import hmac
 import json
-from datetime import datetime, timedelta, timezone as datetime_timezone
-from urllib.parse import urlsplit
+from datetime import datetime, timezone as datetime_timezone
 from uuid import uuid4
 
 import requests
@@ -13,14 +12,17 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.exceptions import APIException, PermissionDenied, ValidationError
 
-from accounts.models import User, UserType
+from accounts.models import AuditAction, AuditLog, User, UserType
 from .api.identifiers import portal_id_lookup
 from .models import PartnerPlan, PartnerSubscription
 
 
 OPEN_STATUSES = (PartnerSubscription.Status.PENDING, PartnerSubscription.Status.ACTIVE, PartnerSubscription.Status.PAST_DUE)
 AUDIENCES = {UserType.VENDOR: PartnerPlan.Audience.SERVICE_PROVIDERS, UserType.EVENT_MANAGER: PartnerPlan.Audience.EVENT_MANAGERS}
-GATEWAY_CHECKOUT = Q(razorpay_subscription_id__isnull=False) | Q(razorpay_payment_link_id__isnull=False)
+GATEWAY_CHECKOUT = (
+    Q(razorpay_subscription_id__isnull=False) | Q(razorpay_payment_link_id__isnull=False)
+    | Q(razorpay_order_id__isnull=False)
+)
 
 
 class BillingUnavailable(APIException):
@@ -48,16 +50,12 @@ def checkout_available():
     )
 
 
-def test_activation_available():
-    return settings.DEBUG and not settings.RAZORPAY_KEY_ID.startswith("rzp_live_")
-
-
-def gateway_request(method, path, payload=None):
+def gateway_request(method, path, payload=None, *, headers=None):
     if not settings.RAZORPAY_KEY_ID or not settings.RAZORPAY_KEY_SECRET:
         raise BillingUnavailable()
     try:
         response = requests.request(
-            method, f"https://api.razorpay.com/v1/{path}", json=payload,
+            method, f"https://api.razorpay.com/v1/{path}", json=payload, headers=headers,
             auth=(settings.RAZORPAY_KEY_ID, settings.RAZORPAY_KEY_SECRET), timeout=10, allow_redirects=False,
         )
         if not 200 <= response.status_code < 300:
@@ -77,14 +75,12 @@ def gateway_id(data, prefix):
     return value
 
 
-def checkout_link(data):
-    link = data.get("short_url")
-    if not isinstance(link, str):
+def validate_order(remote, *, order_id, receipt, amount):
+    if (
+        remote.get("id") != order_id or remote.get("receipt") != receipt
+        or remote.get("currency") != "INR" or remote.get("amount") != amount
+    ):
         raise GatewayError()
-    parsed = urlsplit(link)
-    if parsed.scheme != "https" or parsed.hostname not in ("rzp.io", "razorpay.com", "pay.razorpay.com"):
-        raise GatewayError()
-    return link
 
 
 def validate_payment_link(remote, *, link_id, reference_id, amount):
@@ -104,16 +100,15 @@ def expired_subscriptions():
 
 
 def open_subscriptions(user):
-    subscriptions = PartnerSubscription.objects.filter(user=user, status__in=OPEN_STATUSES).exclude(
+    return PartnerSubscription.objects.filter(user=user, is_test=False, status__in=OPEN_STATUSES).exclude(
         expired_subscriptions(),
     ).order_by("-created_at", "-pk")
-    return subscriptions if test_activation_available() else subscriptions.filter(is_test=False)
 
 
 def is_valid_subscription(subscription):
-    if subscription.status != PartnerSubscription.Status.ACTIVE:
+    if subscription.is_test or subscription.status != PartnerSubscription.Status.ACTIVE:
         return False
-    if not subscription.razorpay_subscription_id and not subscription.razorpay_payment_link_id:
+    if not (subscription.razorpay_subscription_id or subscription.razorpay_payment_link_id or subscription.razorpay_order_id):
         return subscription.current_period_end is None or subscription.current_period_end > timezone.now()
     return bool(subscription.paid_cycles > 0 and subscription.current_period_end and subscription.current_period_end > timezone.now())
 
@@ -126,13 +121,12 @@ def has_used_free_plan(user):
 
 
 @transaction.atomic
-def choose_plan(user, plan_id, *, test_activation=False):
+def choose_plan(user, plan_id, *, test_activation=False, replaces_subscription_id=None):
     audience = AUDIENCES.get(user.user_type)
     if audience is None:
         raise PermissionDenied("Partner plans are available to Event Managers and Service Providers.")
-    allow_test = test_activation_available()
-    if test_activation and not allow_test:
-        raise PermissionDenied("Test activation is unavailable.")
+    if test_activation:
+        raise PermissionDenied("Choose a free plan or complete paid checkout.")
 
     User.objects.select_for_update().get(pk=user.pk)
     plan = get_object_or_404(
@@ -141,40 +135,46 @@ def choose_plan(user, plan_id, *, test_activation=False):
     PartnerSubscription.objects.filter(
         expired_subscriptions(), user=user, status__in=OPEN_STATUSES,
     ).update(status=PartnerSubscription.Status.ENDED, cancel_at_period_end=False)
-    if not allow_test:
-        PartnerSubscription.objects.filter(user=user, is_test=True, status=PartnerSubscription.Status.ACTIVE).update(
-            status=PartnerSubscription.Status.ENDED,
-        )
+    PartnerSubscription.objects.filter(user=user, is_test=True, status=PartnerSubscription.Status.ACTIVE).update(
+        status=PartnerSubscription.Status.ENDED,
+    )
     subscriptions = open_subscriptions(user)
     direct = subscriptions.exclude(GATEWAY_CHECKOUT)
     if not plan.price:
-        current_free = direct.filter(plan=plan, price=0, is_test=False, status=PartnerSubscription.Status.ACTIVE).first()
+        current_free = direct.filter(plan=plan, price=0, status=PartnerSubscription.Status.ACTIVE).first()
         if current_free:
             return current_free
         if has_used_free_plan(user):
             raise SubscriptionConflict("You’ve already used your free plan. Choose a paid plan to continue.")
 
-    existing = subscriptions.filter(GATEWAY_CHECKOUT).first()
+    paid_subscriptions = subscriptions.filter(GATEWAY_CHECKOUT)
+    pending = paid_subscriptions.filter(status=PartnerSubscription.Status.PENDING).first()
+    if pending:
+        if pending.plan_id != plan.pk:
+            raise SubscriptionConflict("Finish or cancel your pending checkout before choosing another plan.")
+        return pending
+
+    existing = paid_subscriptions.first()
     if existing:
-        if existing.plan_id != plan.pk or test_activation:
+        if existing.plan_id == plan.pk:
+            return existing
+        if not plan.price or existing.razorpay_subscription_id or not is_valid_subscription(existing):
             raise SubscriptionConflict()
-        return existing
+        if replaces_subscription_id != existing.pk:
+            raise SubscriptionConflict("Confirm that the current plan will end when your new payment is confirmed.")
+    elif replaces_subscription_id:
+        raise SubscriptionConflict("Your current plan has changed. Refresh pricing and try again.")
 
     snapshot = {
         "user": user, "plan": plan, "plan_name": plan.name,
         "price": plan.price, "billing_period_months": plan.billing_period_months,
     }
-    if not plan.price or test_activation:
-        is_test = bool(plan.price)
-        current = direct.filter(plan=plan, is_test=is_test).first()
-        if current:
-            return current
+    if not plan.price:
         direct.update(status=PartnerSubscription.Status.ENDED)
         period_start = timezone.localtime(timezone.now(), timezone.get_default_timezone())
         return PartnerSubscription.objects.create(
             **snapshot,
             status=PartnerSubscription.Status.ACTIVE,
-            is_test=is_test,
             billing_cycles=1,
             current_period_end=period_start + relativedelta(months=plan.billing_period_months),
         )
@@ -186,22 +186,18 @@ def choose_plan(user, plan_id, *, test_activation=False):
     if not 100 <= amount <= 2**32 - 1 or not 1 <= months <= 120:
         raise ValidationError({"detail": "This plan's price or billing period is outside the supported range."})
     checkout_id = uuid4()
-    remote = gateway_request("POST", "payment_links", {
+    remote = gateway_request("POST", "orders", {
         "amount": amount,
         "currency": "INR",
-        "accept_partial": False,
-        "reference_id": str(checkout_id),
-        "description": plan.name,
-        "notify": {"sms": False, "email": False},
-        "reminder_enable": False,
-        "expire_by": int((timezone.now() + timedelta(days=1)).timestamp()),
+        "receipt": str(checkout_id),
+        "partial_payment": False,
     })
-    link_id = gateway_id(remote, "plink_")
-    validate_payment_link(remote, link_id=link_id, reference_id=str(checkout_id), amount=amount)
+    order_id = gateway_id(remote, "order_")
+    validate_order(remote, order_id=order_id, receipt=str(checkout_id), amount=amount)
     return PartnerSubscription.objects.create(
         **snapshot, id=checkout_id, status=PartnerSubscription.Status.PENDING, billing_cycles=1,
-        razorpay_payment_link_id=link_id,
-        razorpay_key_id=settings.RAZORPAY_KEY_ID, checkout_url=checkout_link(remote),
+        replaces_subscription=existing,
+        razorpay_order_id=order_id, razorpay_key_id=settings.RAZORPAY_KEY_ID,
     )
 
 
@@ -274,25 +270,159 @@ def refresh_payment_link(subscription, *, cancel):
             for payment in payments
         ):
             raise GatewayError()
-        open_subscriptions(subscription.user).exclude(GATEWAY_CHECKOUT).update(status=PartnerSubscription.Status.ENDED)
-        period_start = timezone.localtime(timezone.now(), timezone.get_default_timezone())
-        subscription.status = PartnerSubscription.Status.ACTIVE
-        subscription.paid_cycles = 1
-        subscription.current_period_end = period_start + relativedelta(months=subscription.billing_period_months)
-        subscription.save(update_fields=["status", "paid_cycles", "current_period_end"])
+        activate_one_time_subscription(subscription)
     return subscription
+
+
+def activate_one_time_subscription(subscription):
+    open_subscriptions(subscription.user).exclude(GATEWAY_CHECKOUT).update(status=PartnerSubscription.Status.ENDED)
+    period_start = timezone.localtime(timezone.now(), timezone.get_default_timezone())
+    replaced = subscription.replaces_subscription
+    if replaced and replaced.status == PartnerSubscription.Status.ACTIVE:
+        replaced.status = PartnerSubscription.Status.ENDED
+        if replaced.current_period_end is None or replaced.current_period_end > period_start:
+            replaced.current_period_end = period_start
+        replaced.save(update_fields=["status", "current_period_end"])
+    subscription.status = PartnerSubscription.Status.ACTIVE
+    subscription.paid_cycles = 1
+    subscription.current_period_end = period_start + relativedelta(months=subscription.billing_period_months)
+    subscription.save(update_fields=["status", "paid_cycles", "current_period_end"])
+
+
+def request_order_refund(order_id, amount, checkout_id):
+    payments = gateway_request("GET", f"orders/{order_id}/payments").get("items")
+    if not isinstance(payments, list):
+        raise GatewayError()
+    captured_payments = [
+        payment for payment in payments
+        if isinstance(payment, dict) and payment.get("order_id") == order_id
+        and payment.get("currency") == "INR" and payment.get("amount") == amount
+        and payment.get("status") in ("captured", "refunded")
+    ]
+    if len(captured_payments) != 1:
+        raise GatewayError()
+
+    payment = captured_payments[0]
+    refunded = payment.get("amount_refunded")
+    if not isinstance(refunded, int) or not 0 <= refunded <= amount:
+        raise GatewayError()
+    if refunded == amount:
+        return
+
+    payment_id = gateway_id(payment, "pay_")
+    remaining = amount - refunded
+    refund = gateway_request(
+        "POST", f"payments/{payment_id}/refund", {"amount": remaining},
+        headers={"X-Refund-Idempotency": f"{checkout_id}-{refunded}"},
+    )
+    if (
+        refund.get("payment_id") != payment_id or refund.get("amount") != remaining
+        or refund.get("currency") != "INR" or refund.get("status") not in ("pending", "processed")
+    ):
+        raise GatewayError()
+    return gateway_id(refund, "rfnd_"), remaining
+
+
+def refund_recorded(discarded):
+    return AuditLog.objects.filter(
+        action=AuditAction.PARTNER_CHECKOUT_REFUND, correlation_id=discarded.correlation_id,
+    ).exists()
+
+
+@transaction.atomic
+def reconcile_discarded_checkout(discarded):
+    discarded = AuditLog.objects.select_for_update().get(pk=discarded.pk)
+    if refund_recorded(discarded):
+        return True
+    if discarded.details["key_id"] != settings.RAZORPAY_KEY_ID:
+        raise BillingUnavailable()
+    order_id = discarded.correlation_id
+    amount = discarded.details["amount"]
+    order = gateway_request("GET", f"orders/{order_id}")
+    validate_order(order, order_id=order_id, receipt=str(discarded.pk), amount=amount)
+    if order.get("status") != "paid":
+        return False
+    if order.get("amount_paid") != amount:
+        raise GatewayError()
+    refund = request_order_refund(order_id, amount, discarded.pk)
+    if refund:
+        refund_id, refunded_amount = refund
+        details = {"refund_id": refund_id, "amount": refunded_amount}
+    else:
+        details = {"amount": amount, "already_refunded": True}
+    AuditLog.objects.create(
+        actor_id=discarded.actor_id, action=AuditAction.PARTNER_CHECKOUT_REFUND, correlation_id=order_id, details=details,
+    )
+    return True
+
+
+def refresh_order(subscription, *, cancel):
+    cancelled = subscription.checkout_cancelled_at is not None
+    if cancelled and (cancel or subscription.razorpay_refund_id):
+        return subscription
+    if not cancelled and subscription.status != PartnerSubscription.Status.PENDING:
+        return subscription
+    order_id = subscription.razorpay_order_id
+    amount = int(subscription.price * 100)
+    remote = gateway_request("GET", f"orders/{order_id}")
+    validate_order(remote, order_id=order_id, receipt=str(subscription.pk), amount=amount)
+    if remote.get("status") == "paid":
+        if remote.get("amount_paid") != amount:
+            raise GatewayError()
+        if cancelled:
+            refund = request_order_refund(order_id, amount, subscription.pk)
+            if refund:
+                subscription.razorpay_refund_id, _ = refund
+                subscription.save(update_fields=["razorpay_refund_id"])
+        else:
+            activate_one_time_subscription(subscription)
+    elif cancel:
+        if remote.get("status") not in ("created", "attempted"):
+            raise GatewayError()
+        subscription.status = PartnerSubscription.Status.ENDED
+        subscription.checkout_cancelled_at = timezone.now()
+        if remote.get("status") == "created" and remote.get("attempts") == 0 and remote.get("amount_paid") == 0:
+            discarded = AuditLog.objects.create(
+                id=subscription.pk, actor_id=subscription.user_id, action=AuditAction.PARTNER_CHECKOUT_DISCARDED,
+                correlation_id=order_id,
+                details={"key_id": subscription.razorpay_key_id, "amount": amount, "plan_name": subscription.plan_name},
+            )
+            subscription.checkout_cancelled_at = discarded.timestamp
+            PartnerSubscription.objects.filter(pk=subscription.pk).delete()
+        else:
+            subscription.save(update_fields=["status", "checkout_cancelled_at"])
+    return subscription
+
+
+def verify_payment_signature(order_id, key_id, *, razorpay_order_id, razorpay_payment_id, razorpay_signature):
+    if not order_id or razorpay_order_id != order_id:
+        raise ValidationError({"detail": "The payment does not match this checkout."})
+    if not settings.RAZORPAY_KEY_SECRET or key_id != settings.RAZORPAY_KEY_ID:
+        raise BillingUnavailable()
+    expected = hmac.digest(
+        settings.RAZORPAY_KEY_SECRET.encode(), f"{order_id}|{razorpay_payment_id}".encode(), "sha256",
+    ).hex()
+    if not hmac.compare_digest(expected, razorpay_signature):
+        raise ValidationError({"detail": "Unable to verify this payment."})
+
+
+def verify_order_payment(subscription, **payment):
+    verify_payment_signature(subscription.razorpay_order_id, subscription.razorpay_key_id, **payment)
+    return refresh_subscription(subscription)
 
 
 @transaction.atomic
 def refresh_subscription(subscription, *, cancel=False):
     User.objects.select_for_update().get(pk=subscription.user_id)
     subscription = PartnerSubscription.objects.select_for_update().get(pk=subscription.pk)
-    if subscription.status == PartnerSubscription.Status.ENDED:
+    if subscription.status == PartnerSubscription.Status.ENDED and not subscription.checkout_cancelled_at:
         return subscription
-    if not subscription.razorpay_subscription_id and not subscription.razorpay_payment_link_id:
+    if not (subscription.razorpay_subscription_id or subscription.razorpay_payment_link_id or subscription.razorpay_order_id):
         return subscription
     if subscription.razorpay_key_id != settings.RAZORPAY_KEY_ID:
         raise BillingUnavailable()
+    if subscription.razorpay_order_id:
+        return refresh_order(subscription, cancel=cancel)
     if subscription.razorpay_payment_link_id:
         return refresh_payment_link(subscription, cancel=cancel)
     path = f"subscriptions/{subscription.razorpay_subscription_id}"
@@ -319,6 +449,8 @@ def sync_razorpay_webhook(body, signature, secret):
             entity = "subscription"
         elif event_type in ("payment_link.paid", "payment_link.expired", "payment_link.cancelled"):
             entity = "payment_link"
+        elif event_type == "order.paid":
+            entity = "order"
         else:
             return
         remote_id = event["payload"][entity]["entity"]["id"]
@@ -329,4 +461,14 @@ def sync_razorpay_webhook(body, signature, secret):
 
     subscription = PartnerSubscription.objects.filter(**{f"razorpay_{entity}_id": remote_id}).first()
     if subscription:
-        refresh_subscription(subscription)
+        try:
+            refresh_subscription(subscription)
+            return
+        except PartnerSubscription.DoesNotExist:
+            pass
+    if entity == "order":
+        discarded = AuditLog.objects.filter(
+            action=AuditAction.PARTNER_CHECKOUT_DISCARDED, correlation_id=remote_id,
+        ).first()
+        if discarded:
+            reconcile_discarded_checkout(discarded)

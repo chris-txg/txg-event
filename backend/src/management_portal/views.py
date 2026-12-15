@@ -1,11 +1,10 @@
-from django.conf import settings
 from django.contrib.auth.forms import PasswordChangeForm, SetPasswordForm
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.parsers import JSONParser
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.authentication import JWTAuthentication
@@ -16,19 +15,16 @@ from accounts.models import AuditLog
 
 from .api.identifiers import portal_id_lookup
 from .api.permissions import IsPortalAdministrator, IsPortalSuperuser
-from .api.pricing import dashboard_pricing_data, signup_options_data
 from .api.serializers import (
     HostPricingSerializer,
     PartnerCategorySerializer,
     PartnerPlanSerializer,
-    PartnerSubscriptionSerializer,
-    SelectPlanSerializer,
     editor_data,
     row_data,
     session_data,
 )
 from .forms import PortalAuthenticationForm
-from .models import HostPricing, PartnerCategory, PartnerPlan, PartnerSubscription
+from .models import HostPricing, PartnerCategory, PartnerPlan
 from .policy import can_manage_account
 from .services import (
     dashboard_summary,
@@ -39,14 +35,6 @@ from .services import (
     record_account,
     save_record,
     set_status,
-)
-from .subscriptions import (
-    AUDIENCES,
-    GATEWAY_CHECKOUT,
-    BillingUnavailable,
-    choose_plan,
-    refresh_subscription,
-    sync_razorpay_webhook,
 )
 
 
@@ -217,54 +205,3 @@ class PartnerPlanDetailView(MarketplaceSettingsItemView):
         if not delete_partner_plan(pk):
             return Response(conflict, status=status.HTTP_409_CONFLICT)
         return Response({"message": "Plan deleted."})
-
-
-class DashboardPricingView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request):
-        return Response(dashboard_pricing_data(request.user), headers={"Cache-Control": "private, no-store"})
-
-
-class SignupOptionsView(APIView):
-    authentication_classes = []
-    permission_classes = [AllowAny]
-
-    def get(self, request):
-        return Response(signup_options_data(), headers={"Cache-Control": "no-store"})
-
-
-class PartnerSubscriptionView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def post(self, request):
-        serializer = SelectPlanSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        subscription = choose_plan(request.user, **serializer.validated_data)
-        return Response(PartnerSubscriptionSerializer(subscription).data, headers={"Cache-Control": "private, no-store"})
-
-
-class PartnerSubscriptionActionView(APIView):
-    permission_classes = [IsAuthenticated]
-    cancel = False
-
-    def post(self, request, pk):
-        if request.user.user_type not in AUDIENCES:
-            raise PermissionDenied()
-        subscription = get_object_or_404(
-            PartnerSubscription.objects.filter(GATEWAY_CHECKOUT), user=request.user, **portal_id_lookup(pk),
-        )
-        subscription = refresh_subscription(subscription, cancel=self.cancel)
-        return Response(PartnerSubscriptionSerializer(subscription).data, headers={"Cache-Control": "private, no-store"})
-
-
-class PartnerRazorpayWebhookView(APIView):
-    authentication_classes = []
-    permission_classes = [AllowAny]
-
-    def post(self, request):
-        secret = settings.RAZORPAY_WEBHOOK_SECRET
-        if not secret:
-            raise BillingUnavailable()
-        sync_razorpay_webhook(request.body, request.headers.get("X-Razorpay-Signature", ""), secret)
-        return Response(status=status.HTTP_204_NO_CONTENT)

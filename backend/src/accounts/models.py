@@ -244,6 +244,8 @@ class AuditAction(models.TextChoices):
     PASSWORD_RESET_CONFIRM = 'PASSWORD_RESET_CONFIRM', 'Password Reset Confirm'
     PROFILE_UPDATE = 'PROFILE_UPDATE', 'Profile Update'
     TOKEN_REFRESH = 'TOKEN_REFRESH', 'Token Refresh'
+    PARTNER_CHECKOUT_DISCARDED = 'PARTNER_CHECKOUT_DISCARDED', 'Partner checkout discarded'
+    PARTNER_CHECKOUT_REFUND = 'PARTNER_CHECKOUT_REFUND', 'Partner checkout refund requested'
 
 
 class AuditLog(models.Model):

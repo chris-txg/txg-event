@@ -1,5 +1,5 @@
 from decimal import Decimal
-from secrets import token_hex
+from secrets import randbelow, token_hex
 from uuid import uuid4
 
 from django.conf import settings
@@ -14,18 +14,17 @@ from core.model_identifiers import generate_portal_reference as generate_portal_
 class HostPricing(PortalIdentifiedModel):
     legacy_id = models.PositiveBigIntegerField(default=1, unique=True, editable=False)
     event_price = models.DecimalField(
-        max_digits=10, decimal_places=2, default=0,
+        max_digits=10, decimal_places=2, default=Decimal("100.00"),
         validators=[MinValueValidator(Decimal("0"))],
     )
-    signup_credits = models.PositiveIntegerField(default=0)
+    signup_credits = models.PositiveIntegerField(default=3)
 
     class Meta:
         constraints = [models.CheckConstraint(condition=models.Q(legacy_id=1), name="single_host_pricing")]
 
     @classmethod
     def get_current(cls):
-        # Restore the original catalog defaults if the singleton is missing.
-        pricing, _ = cls.objects.get_or_create(legacy_id=1, defaults={"signup_credits": 3})
+        pricing, _ = cls.objects.get_or_create(legacy_id=1)
         return pricing
 
 
@@ -39,9 +38,7 @@ class HostEventCreditTransaction(models.Model):
         REDEEM = "redeem", "Event creation"
 
     id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
-    reference_id = models.CharField(
-        max_length=24, unique=True, default=generate_host_credit_reference, editable=False,
-    )
+    public_id = models.PositiveBigIntegerField(default=1,unique=True, editable=False)
     host = models.ForeignKey(
         "accounts.CustomerProfile", on_delete=models.PROTECT, related_name="event_credit_transactions",
     )
@@ -56,7 +53,7 @@ class HostEventCreditTransaction(models.Model):
         ordering = ["-created_at"]
         constraints = [
             models.CheckConstraint(
-                condition=(models.Q(action="grant", credits_delta__gt=0, event_id__isnull=True)
+                condition=(models.Q(action="grant", credits_delta__gte=0, event_id__isnull=True)
                            | models.Q(action="redeem", credits_delta=-1, event_id__isnull=False)),
                 name="host_event_credit_valid_transaction",
             ),
@@ -64,7 +61,7 @@ class HostEventCreditTransaction(models.Model):
         ]
 
     def __str__(self):
-        return self.reference_id
+        return str(self.public_id)
 
 
 class PartnerPlan(PortalIdentifiedModel):
@@ -129,6 +126,7 @@ class PartnerSubscription(PortalIdentifiedModel):
 
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="partner_subscriptions")
     plan = models.ForeignKey(PartnerPlan, on_delete=models.PROTECT, related_name="subscriptions")
+    replaces_subscription = models.ForeignKey("self", on_delete=models.PROTECT, null=True, blank=True, related_name="+")
     plan_name = models.CharField(max_length=100)
     price = models.DecimalField(max_digits=10, decimal_places=2)
     billing_period_months = models.PositiveIntegerField()
@@ -137,8 +135,11 @@ class PartnerSubscription(PortalIdentifiedModel):
     razorpay_plan_id = models.CharField(max_length=64, blank=True)
     razorpay_subscription_id = models.CharField(max_length=64, null=True, blank=True, unique=True)
     razorpay_payment_link_id = models.CharField(max_length=64, null=True, blank=True, unique=True)
+    razorpay_order_id = models.CharField(max_length=64, null=True, blank=True, unique=True)
+    razorpay_refund_id = models.CharField(max_length=64, null=True, blank=True, unique=True)
     razorpay_key_id = models.CharField(max_length=64, blank=True)
     checkout_url = models.URLField(max_length=300, blank=True)
+    checkout_cancelled_at = models.DateTimeField(null=True, blank=True)
     billing_cycles = models.PositiveIntegerField(default=0)
     paid_cycles = models.PositiveIntegerField(default=0)
     current_period_end = models.DateTimeField(null=True, blank=True)
@@ -149,7 +150,8 @@ class PartnerSubscription(PortalIdentifiedModel):
         constraints = [
             models.CheckConstraint(
                 condition=models.Q(is_test=False) | models.Q(
-                    razorpay_subscription_id__isnull=True, razorpay_payment_link_id__isnull=True, paid_cycles=0,
+                    razorpay_subscription_id__isnull=True, razorpay_payment_link_id__isnull=True,
+                    razorpay_order_id__isnull=True, paid_cycles=0,
                 ),
                 name="partner_test_activation_without_payment",
             ),
@@ -161,7 +163,20 @@ class PartnerSubscription(PortalIdentifiedModel):
                 fields=["user"],
                 condition=(
                     models.Q(razorpay_subscription_id__isnull=False) | models.Q(razorpay_payment_link_id__isnull=False)
-                ) & models.Q(status__in=["pending", "active", "past_due"]),
+                    | models.Q(razorpay_order_id__isnull=False)
+                ) & models.Q(status__in=["active", "past_due"]),
                 name="one_open_paid_partner_subscription",
             ),
+            models.UniqueConstraint(
+                fields=["user"],
+                condition=(
+                    models.Q(razorpay_subscription_id__isnull=False) | models.Q(razorpay_payment_link_id__isnull=False)
+                    | models.Q(razorpay_order_id__isnull=False)
+                ) & models.Q(status="pending"),
+                name="one_pending_paid_partner_checkout",
+            ),
         ]
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.user} - {self.plan_name} ({self.status})"

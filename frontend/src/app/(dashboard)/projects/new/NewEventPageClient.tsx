@@ -1,0 +1,74 @@
+'use client';
+
+import React, { useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
+import { Spinner } from '@/components/ui/Spinner';
+import { APP_ROUTES } from '@/config/endpoints';
+import { useAuth } from '@/features/authentication/context/AuthContext';
+import { isPartnerAccount } from '@/features/pricing/plan-routing';
+import { projectClientService } from '@/features/projects/services/projectClientService';
+import { ProjectForm } from '@/features/projects/components/ProjectForm';
+
+export default function NewEventPageClient() {
+  const router = useRouter();
+  const { user, isLoading } = useAuth();
+  const queryClient = useQueryClient();
+  const [formVersion, setFormVersion] = useState(0);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const handleCreateProject = async (formData: FormData) => {
+    setSubmitError(null);
+    setIsSubmitting(true);
+
+    try {
+      const res = await projectClientService.createProject(formData);
+
+      if (!res.ok) {
+        let msg = 'Failed to create project.';
+        if (typeof res.error === 'object' && res.error !== null) {
+          const errObj = res.error as Record<string, unknown>;
+          if (errObj.detail && typeof errObj.detail === 'string') {
+            msg = errObj.detail;
+          } else {
+            msg = Object.entries(errObj)
+              .map(([f, m]) => `${f}: ${Array.isArray(m) ? m.join(', ') : m}`)
+              .join(' | ');
+          }
+        }
+        setSubmitError(msg);
+        setIsSubmitting(false);
+        return;
+      }
+
+      setFormVersion(version => version + 1);
+      await queryClient.invalidateQueries({ queryKey: ['projects'] });
+      router.replace(APP_ROUTES.PROJECTS);
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Network error. Please try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  if (isLoading) return <Spinner />;
+  if (isPartnerAccount(user)) return (
+    <div className="space-y-3">
+      <h1 className="text-2xl font-bold">Event creation</h1>
+      <p>Service Providers and Event Managers join events through project assignments.</p>
+      <Link href={APP_ROUTES.VENDOR_PROJECTS} className="font-semibold text-[#762D46] underline">View project assignments</Link>
+    </div>
+  );
+
+  return (
+    <ProjectForm
+      key={formVersion}
+      mode="create"
+      onSubmit={handleCreateProject}
+      isSubmitting={isSubmitting}
+      submitError={submitError}
+    />
+  );
+}

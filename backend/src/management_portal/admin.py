@@ -5,9 +5,11 @@ from management_portal.models import (
     PartnerCategory,
     PartnerPlan,
     PartnerSubscription,
+    HostEventCreditTransaction,
 )
 
 admin.site.register(HostPricing)
 admin.site.register(PartnerPlan)
 admin.site.register(PartnerCategory)
 admin.site.register(PartnerSubscription)
+admin.site.register(HostEventCreditTransaction)

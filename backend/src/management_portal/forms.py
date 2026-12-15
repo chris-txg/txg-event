@@ -7,7 +7,7 @@ from accounts.models import RoleChoices, UserType
 from accounts.partner_categories import CATEGORY_AUDIENCES
 from .models import PartnerCategory, PartnerPlan
 from .policy import is_portal_admin
-from .subscriptions import AUDIENCES, checkout_available, test_activation_available
+from .subscriptions import AUDIENCES, checkout_available
 
 User = get_user_model()
 ACCOUNT_FIELDS = ("username", "email", "first_name", "last_name", "phone_number", "is_active", "is_verified", "notes")
@@ -63,8 +63,6 @@ class AccountCreateForm(AccountFormMixin, UserCreationForm):
         plans = PartnerPlan.objects.filter(audience=audience, is_published=True)
         if checkout_available():
             help_text = "Free plans activate immediately. For a paid plan, the partner completes checkout after signing in."
-        elif test_activation_available():
-            help_text = "Free plans activate immediately. Paid plans activate in test mode in this environment."
         else:
             plans = plans.filter(price=0)
             help_text = "Free plans activate immediately. Paid checkout is currently unavailable."

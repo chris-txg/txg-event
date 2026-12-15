@@ -10,17 +10,6 @@ import { useAuth } from '@/features/authentication/context/AuthContext';
 import { formatPricingAmount, useDashboardPricing } from './useDashboardPricing';
 import { PartnerPlanPicker } from './PartnerPlanPicker';
 
-export function HostPricingNotice() {
-  const { data, isError } = useDashboardPricing();
-  if (isError) return <Alert variant="warning">Event pricing is temporarily unavailable. <Link className="underline" href={APP_ROUTES.PRICING}>View event pricing</Link></Alert>;
-  if (data?.kind !== 'host') return null;
-
-  return <Alert variant="info" title="Event pricing" role="note">
-    The signup allowance is {data.pricing.signup_credits} free event credits. The configured fee after credits is {formatPricingAmount(data.pricing.event_price)} per event.
-    {' '}Checkout and credit redemption are coming later. <Link className="underline" href={APP_ROUTES.PRICING}>View event pricing</Link>
-  </Alert>;
-}
-
 export function DashboardPricing() {
   const { user } = useAuth();
   const pricingQuery = useDashboardPricing();
@@ -49,6 +38,7 @@ export function DashboardPricing() {
           <h2 className="text-base font-semibold text-[#421827]">Free signup credits</h2>
           <p className="mt-2 text-3xl font-bold text-[#421827]">{pricing.pricing.signup_credits}</p>
           <p className="mt-2 text-sm text-[#75666D]">Each signup credit will cover one event.</p>
+          <p className="mt-2 text-sm font-semibold text-[#421827]">{pricing.remaining_credits} remaining</p>
         </Card>
         <Card>
           <h2 className="text-base font-semibold text-[#421827]">Price per event after credits</h2>
@@ -56,7 +46,7 @@ export function DashboardPricing() {
           <p className="mt-2 text-sm text-[#75666D]">{Number(pricing.pricing.event_price) === 0 ? 'Additional events are free at the current price.' : 'This fee applies to each additional event once the free credits are used.'}</p>
         </Card>
       </div>
-      <Alert variant="info" role="note">Event checkout and credit redemption are coming later. Event creation is currently free.</Alert>
+      {Number(pricing.pricing.event_price) > 0 && <Alert variant="info" role="note">Test mode is active. The event price is shown for testing and no money is charged.</Alert>}
       <Link href={APP_ROUTES.PROJECT_NEW} className="inline-flex rounded-xl bg-[#762D46] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#542037]">Create an event</Link>
     </>}
 

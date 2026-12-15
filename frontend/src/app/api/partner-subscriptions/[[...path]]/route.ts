@@ -12,19 +12,20 @@ export async function POST(request: Request, context: { params: Promise<{ path?:
   const { path = [] } = await context.params;
   const [id, action] = path;
   let endpoint: string;
-  let body: string;
   if (path.length === 0) {
     endpoint = DJANGO_ENDPOINTS.PARTNER_SUBSCRIPTIONS.SELECT;
+  } else if (path.length === 2 && subscriptionIdPattern.test(id) && (action === 'sync' || action === 'cancel' || action === 'verify')) {
+    endpoint = DJANGO_ENDPOINTS.PARTNER_SUBSCRIPTIONS.ACTION(id, action);
+  } else {
+    return NextResponse.json({ detail: 'Not found.' }, { status: 404 });
+  }
+  let body = '{}';
+  if (path.length === 0 || action === 'verify') {
     try {
       body = JSON.stringify(await request.json());
     } catch {
       return NextResponse.json({ detail: 'Invalid JSON request.' }, { status: 400 });
     }
-  } else if (path.length === 2 && subscriptionIdPattern.test(id) && (action === 'sync' || action === 'cancel')) {
-    endpoint = DJANGO_ENDPOINTS.PARTNER_SUBSCRIPTIONS.ACTION(id, action);
-    body = '{}';
-  } else {
-    return NextResponse.json({ detail: 'Not found.' }, { status: 404 });
   }
   const result = await djangoFetch(endpoint, { method: 'POST', body, cache: 'no-store' });
   return NextResponse.json(result.ok ? result.data : result.error ?? { detail: 'Unable to update your plan.' }, {
