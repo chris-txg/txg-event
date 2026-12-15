@@ -1,5 +1,5 @@
 from decimal import Decimal
-from secrets import randbelow, token_hex
+from secrets import token_hex
 from uuid import uuid4
 
 from django.conf import settings
@@ -38,7 +38,7 @@ class HostEventCreditTransaction(models.Model):
         REDEEM = "redeem", "Event creation"
 
     id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
-    public_id = models.PositiveBigIntegerField(default=1,unique=True, editable=False)
+    public_id = models.PositiveBigIntegerField(null=True, unique=True, editable=False)
     host = models.ForeignKey(
         "accounts.CustomerProfile", on_delete=models.PROTECT, related_name="event_credit_transactions",
     )
@@ -61,7 +61,7 @@ class HostEventCreditTransaction(models.Model):
         ]
 
     def __str__(self):
-        return str(self.public_id)
+        return str(self.public_id if self.public_id is not None else self.pk)
 
 
 class PartnerPlan(PortalIdentifiedModel):
