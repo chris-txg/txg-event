@@ -8,7 +8,6 @@ import {
   Layers,
   ClipboardList,
   FolderKanban,
-  Settings,
   ChevronDown,
   CreditCard,
   Info,
@@ -37,7 +36,6 @@ export function DashboardSidebar({ isOpen = false, onClose }: DashboardSidebarPr
   const isVendor = mounted && user?.user_type === 'VENDOR';
   const isPartner = mounted && isPartnerAccount(user);
 
-  const [servicesExpanded, setServicesExpanded] = useState(true);
   const [modalFeature, setModalFeature] = useState<string | null>(null);
   const [currentYear, setCurrentYear] = useState<string>('');
 
@@ -169,54 +167,18 @@ export function DashboardSidebar({ isOpen = false, onClose }: DashboardSidebarPr
             </>
           ) : (
             <>
-            {/* Services Parent Item */}
-            <div>
-              <div
-                className={`w-full flex items-center justify-between px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
-                  activePath === '/services'
-                    ? 'bg-[#5C2337] text-white shadow-sm'
-                    : 'text-stone-300 hover:bg-[#5C2337]/50 hover:text-white'
-                }`}
-              >
-                <Link
-                  href="/services"
-                  className="flex items-center gap-2.5 flex-1 hover:underline"
-                >
-                  <Layers className="w-4 h-4 text-[#A84A63]" />
-                  <span>Services</span>
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => setServicesExpanded(!servicesExpanded)}
-                  aria-label="Toggle Services menu"
-                  aria-expanded={servicesExpanded}
-                  className="p-0.5 rounded hover:bg-[#762D46]/50 transition-colors cursor-pointer"
-                >
-                  <ChevronDown
-                    className={`w-3.5 h-3.5 transition-transform duration-200 ${
-                      servicesExpanded ? 'rotate-180 text-stone-300' : 'text-stone-400'
-                    }`}
-                  />
-                </button>
-              </div>
-
-              {/* Sub-item under Services: Research & Surveys (unified Surveys, Analytics & Reports) */}
-              {servicesExpanded && (
-                <div className="ml-3 pl-3 border-l border-[#5C2337] mt-1 space-y-1">
-                  <Link
-                    href="/surveys"
-                    className={`flex items-center gap-2 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors ${
-                      isResearchActive
-                        ? 'bg-[#762D46] text-white shadow-sm font-semibold'
-                        : 'text-stone-300 hover:bg-[#5C2337]/40 hover:text-white'
-                    }`}
-                  >
-                    <ClipboardList className="w-3.5 h-3.5 text-[#A84A63]" />
-                    <span>Research &amp; Surveys</span>
-                  </Link>
-                </div>
-              )}
-            </div>
+            {/* Research & Surveys (Root Item) */}
+            <Link
+              href="/surveys"
+              className={`flex items-center gap-2.5 px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
+                isResearchActive
+                  ? 'bg-[#5C2337] text-white shadow-sm'
+                  : 'text-stone-300 hover:bg-[#5C2337]/50 hover:text-white'
+              }`}
+            >
+              <ClipboardList className="w-4 h-4 text-[#A84A63]" />
+              <span>Research &amp; Surveys</span>
+            </Link>
 
             {/* Events Item (Outside Services) */}
             <Link
@@ -270,36 +232,24 @@ export function DashboardSidebar({ isOpen = false, onClose }: DashboardSidebarPr
           </div>
 
           {/* Insights & Config */}
-          <div className="space-y-1">
-            <p className="px-3 text-[11px] font-semibold tracking-wider uppercase text-stone-400">
-              Insights & Config
-            </p>
+          {mounted && (user?.user_type === 'CUSTOMER' || isPartner) && (
+            <div className="space-y-1">
+              <p className="px-3 text-[11px] font-semibold tracking-wider uppercase text-stone-400">
+                Insights & Config
+              </p>
 
-            {mounted && (user?.user_type === 'CUSTOMER' || isPartner) && <Link
-              href={APP_ROUTES.PRICING}
-              aria-current={isPricingActive ? 'page' : undefined}
-              className={`flex items-center gap-2.5 px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
-                isPricingActive ? 'bg-[#5C2337] text-white shadow-sm' : 'text-stone-300 hover:bg-[#5C2337]/50 hover:text-white'
-              }`}
-            >
-              <CreditCard className="w-4 h-4 text-[#A84A63]" />
-              <span>{isPartner ? 'Plans' : 'Event Pricing'}</span>
-            </Link>}
-
-            <div>
-            <Link
-              href="/profile"
-              className={`flex items-center gap-2.5 px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
-                isProfileActive
-                  ? 'bg-[#5C2337] text-white shadow-sm'
-                  : 'text-stone-300 hover:bg-[#5C2337]/50 hover:text-white'
-              }`}
-            >
-              <Settings className="w-4 h-4 text-[#A84A63]" />
-              <span>Profile Settings</span>
-            </Link>
+              <Link
+                href={APP_ROUTES.PRICING}
+                aria-current={isPricingActive ? 'page' : undefined}
+                className={`flex items-center gap-2.5 px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
+                  isPricingActive ? 'bg-[#5C2337] text-white shadow-sm' : 'text-stone-300 hover:bg-[#5C2337]/50 hover:text-white'
+                }`}
+              >
+                <CreditCard className="w-4 h-4 text-[#A84A63]" />
+                <span>{isPartner ? 'Plans' : 'Event Pricing'}</span>
+              </Link>
             </div>
-          </div>
+          )}
         </div>
 
         <div className="px-3 py-3 border-t border-[#5C2337] text-[11px] text-stone-400">
@@ -311,7 +261,7 @@ export function DashboardSidebar({ isOpen = false, onClose }: DashboardSidebarPr
   return (
     <>
       {/* Desktop Persistent Sidebar (Pinned on lg screens) */}
-      <aside className="hidden lg:flex w-64 bg-[#421827] text-stone-200 border-r border-[#5C2337] min-h-[calc(100vh-57px)] flex-col py-5 px-3 shrink-0">
+      <aside className="hidden lg:flex w-64 bg-[#421827] text-stone-200 border-r border-[#5C2337] h-full overflow-y-auto flex-col py-5 px-3 shrink-0">
         {sidebarContent}
       </aside>
 

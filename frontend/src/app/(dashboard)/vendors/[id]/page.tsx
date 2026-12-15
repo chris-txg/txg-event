@@ -323,7 +323,7 @@ function VendorDetailContent() {
   }
 
   return (
-    <div className="space-y-6 animate-fadeIn text-left max-w-4xl">
+    <div className="space-y-6 animate-fadeIn text-left w-full">
       {/* Breadcrumb */}
       <div className="flex items-center gap-2 text-xs text-[#75666D]">
         <Link

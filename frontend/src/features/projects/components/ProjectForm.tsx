@@ -39,6 +39,7 @@ import { useAuth } from '@/features/authentication/context/AuthContext';
 import { dashboardPricingKey, formatPricingAmount, useDashboardPricing } from '@/features/pricing/useDashboardPricing';
 import { scrollToFirstFormError, preventNonNumericInput, getTodayDateString } from '@/lib/utils/formValidation';
 import { getFieldClass } from '@/lib/utils/formStyles';
+import { EVENT_CATEGORIES, GLOBAL_COUNTRIES, getStatesForCountry } from '@/lib/data/locations';
 
 export interface ProjectFormProps {
   mode: 'create' | 'edit';
@@ -184,9 +185,9 @@ export function ProjectForm({
       designation: initialData?.designation ?? '',
       official_email: initialData?.official_email ?? '',
       contact_number: initialData?.contact_number ?? '',
-      organiser_country: initialData?.organiser_country ?? '',
+      organiser_country: initialData?.organiser_country || 'India',
       organiser_region: initialData?.organiser_region ?? '',
-      event_country: initialData?.event_country ?? '',
+      event_country: initialData?.event_country || 'India',
       event_state: initialData?.event_state ?? '',
       event_city: initialData?.event_city ?? '',
       event_locality: initialData?.event_locality ?? '',
@@ -202,7 +203,7 @@ export function ProjectForm({
       is_exact_budget: parsedIsExact,
       budget_min: parsedMin,
       budget_max: parsedMax,
-      currency: initialData?.currency ?? 'USD',
+      currency: initialData?.currency ?? 'INR',
       required_services: initialServices,
       research_objective: initialData?.research_objective ?? '',
       research_start_date: initialData?.research_start_date ?? '',
@@ -211,6 +212,14 @@ export function ProjectForm({
   });
 
   const isExactBudget = watch('is_exact_budget');
+  const watchedOrganiserCountry = watch('organiser_country');
+  const watchedEventCountry = watch('event_country');
+  const organiserStates = getStatesForCountry(watchedOrganiserCountry);
+  const eventStates = getStatesForCountry(watchedEventCountry);
+  const categoryOptions =
+    initialData?.event_category && !EVENT_CATEGORIES.includes(initialData.event_category)
+      ? [initialData.event_category, ...EVENT_CATEGORIES]
+      : EVENT_CATEGORIES;
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setFileError(null);
@@ -379,7 +388,7 @@ export function ProjectForm({
   const activeTabIdx = formTabs.findIndex((t) => t.id === activeFormTab);
 
   return (
-    <div className="space-y-5 animate-fadeIn max-w-5xl mx-auto pb-8">
+    <div className="space-y-5 animate-fadeIn w-full pb-8">
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#E9DDE1]">
         <div className="flex items-center gap-3">
@@ -548,13 +557,18 @@ export function ProjectForm({
               <label className="text-xs font-semibold text-[#30232A]">
                 Event Category {!isDraftMode && <span className="text-rose-500 font-bold ml-1">*</span>}
               </label>
-              <input
-                type="text"
-                placeholder="e.g. Conference, Exhibition, Summit"
+              <select
                 aria-invalid={Boolean(errors.event_category)}
                 {...register('event_category')}
-                className={getFieldClass(Boolean(errors.event_category), 'text-xs sm:text-sm')}
-              />
+                className={getFieldClass(Boolean(errors.event_category), 'text-xs sm:text-sm cursor-pointer')}
+              >
+                <option value="">-- Select Event Category --</option>
+                {categoryOptions.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
               {errors.event_category && (
                 <p className="text-xs text-rose-600 font-medium mt-1 leading-tight">{errors.event_category.message}</p>
               )}
@@ -697,24 +711,45 @@ export function ProjectForm({
               <label className="text-xs font-semibold text-[#30232A]">
                 Organiser Country <span className="text-stone-400 font-normal">(Optional)</span>
               </label>
-              <input
-                type="text"
-                placeholder="e.g. United States"
-                {...register('organiser_country')}
-                className={getFieldClass(false, 'text-xs sm:text-sm')}
-              />
+              <select
+                {...register('organiser_country', {
+                  onChange: () => setValue('organiser_region', ''),
+                })}
+                className={getFieldClass(false, 'text-xs sm:text-sm cursor-pointer')}
+              >
+                <option value="">-- Select Country --</option>
+                {GLOBAL_COUNTRIES.map((country) => (
+                  <option key={country} value={country}>
+                    {country}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-[#30232A]">
                 Organiser State / Region <span className="text-stone-400 font-normal">(Optional)</span>
               </label>
-              <input
-                type="text"
-                placeholder="e.g. California"
-                {...register('organiser_region')}
-                className={getFieldClass(false, 'text-xs sm:text-sm')}
-              />
+              {organiserStates.length > 0 ? (
+                <select
+                  {...register('organiser_region')}
+                  className={getFieldClass(false, 'text-xs sm:text-sm cursor-pointer')}
+                >
+                  <option value="">-- Select State / Region --</option>
+                  {organiserStates.map((st) => (
+                    <option key={st} value={st}>
+                      {st}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  placeholder="Enter state or region"
+                  {...register('organiser_region')}
+                  className={getFieldClass(false, 'text-xs sm:text-sm')}
+                />
+              )}
             </div>
           </div>
         </div>
@@ -733,13 +768,20 @@ export function ProjectForm({
               <label className="text-xs font-semibold text-[#30232A]">
                 Event Country {!isDraftMode && <span className="text-rose-500 font-bold ml-1">*</span>}
               </label>
-              <input
-                type="text"
-                placeholder="e.g. Singapore"
+              <select
                 aria-invalid={Boolean(errors.event_country)}
-                {...register('event_country')}
-                className={getFieldClass(Boolean(errors.event_country), 'text-xs sm:text-sm')}
-              />
+                {...register('event_country', {
+                  onChange: () => setValue('event_state', ''),
+                })}
+                className={getFieldClass(Boolean(errors.event_country), 'text-xs sm:text-sm cursor-pointer')}
+              >
+                <option value="">-- Select Country --</option>
+                {GLOBAL_COUNTRIES.map((country) => (
+                  <option key={country} value={country}>
+                    {country}
+                  </option>
+                ))}
+              </select>
               {errors.event_country && (
                 <p className="text-xs text-rose-600 font-medium mt-1 leading-tight">{errors.event_country.message}</p>
               )}
@@ -765,12 +807,26 @@ export function ProjectForm({
               <label className="text-xs font-semibold text-[#30232A]">
                 Event State / Province <span className="text-stone-400 font-normal">(Optional)</span>
               </label>
-              <input
-                type="text"
-                placeholder="e.g. Central Region"
-                {...register('event_state')}
-                className={getFieldClass(false, 'text-xs sm:text-sm')}
-              />
+              {eventStates.length > 0 ? (
+                <select
+                  {...register('event_state')}
+                  className={getFieldClass(false, 'text-xs sm:text-sm cursor-pointer')}
+                >
+                  <option value="">-- Select State / Province --</option>
+                  {eventStates.map((st) => (
+                    <option key={st} value={st}>
+                      {st}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  placeholder="Enter state or province"
+                  {...register('event_state')}
+                  className={getFieldClass(false, 'text-xs sm:text-sm')}
+                />
+              )}
             </div>
 
             <div className="space-y-1.5">
