@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -30,6 +30,7 @@ export function LoginForm() {
   const { setUser } = useAuth();
 
   const [serverError, setServerError] = useState<{ message: string; verificationRequired?: boolean } | null>(null);
+  const verificationAlert = useRef<{ error: typeof serverError; dismissAt: number } | null>(null);
 
   const {
     register,
@@ -48,6 +49,17 @@ export function LoginForm() {
     reset({ identifier: '', password: '' });
   }, [reset]);
 
+  useEffect(() => {
+    if (!serverError?.verificationRequired) return;
+    if (verificationAlert.current?.error !== serverError) {
+      verificationAlert.current = { error: serverError, dismissAt: Date.now() + 5000 };
+    }
+    const timeout = window.setTimeout(() => {
+      setServerError(current => current === serverError ? null : current);
+    }, Math.max(0, verificationAlert.current.dismissAt - Date.now()));
+    return () => window.clearTimeout(timeout);
+  }, [serverError]);
+
   const onSubmit = async (data: LoginFormData) => {
     setServerError(null);
     try {
@@ -64,7 +76,10 @@ export function LoginForm() {
             msg = errObj.non_field_errors.join(' ');
           }
         }
-        setServerError({ message: msg, verificationRequired: isEmailVerificationRequired(res.error) });
+        setServerError({
+          message: msg,
+          verificationRequired: isEmailVerificationRequired(res.error),
+        });
         return;
       }
 
@@ -111,7 +126,7 @@ export function LoginForm() {
           <Alert variant="error" title="Sign In Failed">
             {serverError.message}
             {serverError.verificationRequired && (
-              <> <Link href={APP_ROUTES.VERIFY_EMAIL} className="underline">Resend verification link</Link></>
+              <> <Link href={APP_ROUTES.RESEND_VERIFICATION} className="underline">Resend verification link</Link></>
             )}
           </Alert>
         )}

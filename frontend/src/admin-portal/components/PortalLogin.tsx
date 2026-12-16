@@ -47,7 +47,7 @@ export function PortalLogin() {
       {login.error && (
         <Alert variant="error" title="Sign in failed">
           {login.error.message}
-          {verificationRequired && <> <Link href={APP_ROUTES.VERIFY_EMAIL} className="underline">Resend verification link</Link></>}
+          {verificationRequired && <> <Link href={APP_ROUTES.RESEND_VERIFICATION} className="underline">Resend verification link</Link></>}
         </Alert>
       )}
       <div className={s.loginField}><Input id="admin-username" label="Username" name="username" autoComplete="username" required value={username} onChange={event => setUsername(event.target.value)} startIcon={<User size={16} />} /></div>

@@ -257,6 +257,7 @@ export const APP_ROUTES = {
   FORGOT_PASSWORD: '/forgot-password',
   RESET_PASSWORD: '/reset-password',
   VERIFY_EMAIL: '/verify-email',
+  RESEND_VERIFICATION: '/resend-verification',
   PROFILE: '/profile',
   SERVICES: '/services',
   RESEARCH_SURVEYS: '/services/research-surveys',

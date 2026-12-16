@@ -1,6 +1,7 @@
+import logging
 from typing import Any
 from uuid import UUID
-from django.db import transaction
+from django.db import OperationalError, transaction
 from django.db.models import Prefetch, Q
 from django.shortcuts import get_object_or_404
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -52,8 +53,10 @@ from accounts.serializers import (
     VerifyEmailSerializer,
 )
 from accounts.services import AccountSignInError, AuthService, record_audit_log
-from accounts.tasks import send_vendor_inquiry_notification
+from accounts.tasks import VerificationEmailDeliveryError, VerificationEmailStatus, send_vendor_inquiry_notification
 from management_portal.models import PartnerCategory
+
+logger = logging.getLogger(__name__)
 
 
 def _issue_auth_tokens(user: Any) -> dict[str, str]:
@@ -393,14 +396,16 @@ class VerifyEmailView(APIView):
 
     def _verify(self, uid: str, token: str, request: Request) -> Response:
         try:
-            user = AuthService.verify_email(uidb64=uid, token=token, request=request)
+            user, already_verified = AuthService.verify_email(uidb64=uid, token=token, request=request)
         except DjangoValidationError as exc:
             return Response(exc.message_dict, status=status.HTTP_400_BAD_REQUEST)
 
-        message = "Email verified. Your account is active and you can sign in."
-        if not user.is_active:
-            message = "Email verified. Contact your administrator to enable sign-in."
-        return Response({"message": message}, status=status.HTTP_200_OK)
+        heading = "Your email is already verified." if already_verified else "Email verified."
+        next_step = "You can sign in." if user.is_active else "Contact your administrator to enable sign-in."
+        return Response({
+            "status": "already_verified" if already_verified else "verified",
+            "message": f"{heading} {next_step}",
+        })
 
     @extend_schema(
         tags=["Authentication"],
@@ -444,22 +449,32 @@ class ResendVerificationEmailView(APIView):
         summary="Resend email verification link",
         request=ResendVerificationEmailSerializer,
         responses={
-            status.HTTP_200_OK: OpenApiResponse(description="Verification email dispatched if unverified."),
+            status.HTTP_200_OK: OpenApiResponse(description="Verification email status, or a generic acknowledgment without credentials."),
+            status.HTTP_400_BAD_REQUEST: OpenApiResponse(description="Invalid email address or password."),
+            status.HTTP_503_SERVICE_UNAVAILABLE: OpenApiResponse(description="Verification email delivery failed."),
         },
     )
     def post(self, request: Request, *args: Any, **kwargs: Any) -> Response:
         serializer = ResendVerificationEmailSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        AuthService.resend_verification_email(
-            email=serializer.validated_data["email"],
-            request=request,
-        )
+        try:
+            result = AuthService.resend_verification_email(request=request, **serializer.validated_data)
+        except DjangoValidationError as exc:
+            return Response({"detail": exc.message_dict["detail"][0]}, status=status.HTTP_400_BAD_REQUEST)
+        except (VerificationEmailDeliveryError, OperationalError):
+            logger.exception("Unable to send a verification email.")
+            return Response(
+                {"detail": "Unable to send a verification email right now. Please try again."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
 
-        return Response(
-            {"message": "If an unverified account with this email exists, a new verification link has been sent."},
-            status=status.HTTP_200_OK,
-        )
+        messages = {
+            VerificationEmailStatus.REQUESTED: "If your account needs verification, check your inbox for a verification link.",
+            VerificationEmailStatus.SENT: "Verification email sent. Check your inbox and spam folder.",
+            VerificationEmailStatus.ALREADY_VERIFIED: "Your email is already verified.",
+        }
+        return Response({"status": result.value, "message": messages[result]})
 
 
 class AuditLogListView(generics.ListAPIView):

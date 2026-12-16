@@ -1,19 +1,32 @@
 import logging
+from enum import StrEnum
 from typing import Any
 from celery import shared_task
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.tokens import default_token_generator
-from django.core.mail import EmailMultiAlternatives
+from django.core.mail import EmailMultiAlternatives, get_connection
+from django.db import transaction
 from django.template.loader import render_to_string
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
 
+from accounts.models import AuditAction, AuditLog
 from accounts.tokens import email_verification_token
 from core.utils.images import convert_image_to_webp
 
 logger = logging.getLogger(__name__)
 User = get_user_model()
+
+
+class VerificationEmailStatus(StrEnum):
+    REQUESTED = "requested"
+    SENT = "sent"
+    ALREADY_VERIFIED = "already_verified"
+
+
+class VerificationEmailDeliveryError(Exception):
+    pass
 
 
 def _send_templated_email(
@@ -22,7 +35,9 @@ def _send_templated_email(
     text_template: str,
     html_template: str,
     context: dict[str, Any],
-) -> None:
+    *,
+    timeout: int | None = None,
+) -> int:
     """Renders plain-text and branded HTML templates and dispatches a multipart email."""
     from_email = getattr(settings, "DEFAULT_FROM_EMAIL", "noreply@eventplatform.com")
     text_content = render_to_string(text_template, context)
@@ -33,9 +48,56 @@ def _send_templated_email(
         body=text_content,
         from_email=from_email,
         to=[recipient_email],
+        connection=get_connection(timeout=timeout) if timeout is not None else None,
     )
     msg.attach_alternative(html_content, "text/html")
-    msg.send()
+    return msg.send()
+
+
+def deliver_verification_email(user_id: str, *, recipient: str | None = None) -> VerificationEmailStatus:
+    with transaction.atomic():
+        users = User.objects.select_for_update()
+        if recipient is not None:
+            users = users.filter(email=recipient)
+        user = users.get(pk=user_id)
+        if user.is_verified:
+            return VerificationEmailStatus.ALREADY_VERIFIED
+
+        uidb64 = urlsafe_base64_encode(force_bytes(user.pk))
+        token = email_verification_token.make_token(user)
+        # Acquire the write lock before sending on SQLite too. Roll back the record if delivery fails.
+        AuditLog.objects.create(
+            actor=user,
+            action=AuditAction.EMAIL_VERIFICATION_SENT,
+            details={
+                "status": VerificationEmailStatus.SENT.value,
+                "email": user.email,
+            },
+        )
+
+        frontend_url = settings.FRONTEND_URL.rstrip("/")
+        context = {
+            "display_name": user.first_name or user.username,
+            "verification_link": f"{frontend_url}/verify-email?uid={uidb64}&token={token}",
+            "expiry_hours": settings.PASSWORD_RESET_TIMEOUT // 3600,
+        }
+
+        try:
+            sent = _send_templated_email(
+                subject="Verify your email address - Event Manager",
+                recipient_email=user.email,
+                text_template="accounts/emails/verify_email.txt",
+                html_template="accounts/emails/verify_email.html",
+                context=context,
+                timeout=settings.EMAIL_TIMEOUT if settings.EMAIL_TIMEOUT is not None else 10,
+            )
+        except Exception as exc:
+            raise VerificationEmailDeliveryError("Could not send verification email.") from exc
+        if sent != 1:
+            raise VerificationEmailDeliveryError("Email backend did not accept the verification email.")
+
+    logger.info("Verification email successfully dispatched for user %s.", user_id)
+    return VerificationEmailStatus.SENT
 
 
 @shared_task(
@@ -47,49 +109,17 @@ def _send_templated_email(
     soft_time_limit=240,
 )
 def send_verification_email(self: Any, user_id: str) -> bool:
-    """
-    Asynchronously sends a branded Event Manager email verification link to a registered user.
-    Idempotent: If the user is already verified, skips transmission.
-    """
+    """Send a verification email in the background while the account is unverified."""
     try:
-        user = User.objects.only("id", "email", "first_name", "username", "is_verified").get(id=user_id)
+        deliver_verification_email(user_id)
     except User.DoesNotExist:
         logger.warning("Verification email aborted: user %s does not exist.", user_id)
         return False
-
-    # Idempotency check: Don't send if already verified
-    if user.is_verified:
-        logger.info("User %s is already verified. Skipping email transmission.", user_id)
-        return True
-
-    try:
-        uidb64 = urlsafe_base64_encode(force_bytes(user.pk))
-        token = email_verification_token.make_token(user)
-
-        frontend_url = getattr(settings, "FRONTEND_URL", "http://localhost:3000").rstrip("/")
-        verification_link = f"{frontend_url}/verify-email?uid={uidb64}&token={token}"
-
-        context = {
-            "display_name": user.first_name or user.username,
-            "verification_link": verification_link,
-            "expiry_hours": getattr(settings, "PASSWORD_RESET_TIMEOUT", 259200) // 3600,
-        }
-
-        _send_templated_email(
-            subject="Verify your email address - Event Manager",
-            recipient_email=user.email,
-            text_template="accounts/emails/verify_email.txt",
-            html_template="accounts/emails/verify_email.html",
-            context=context,
-        )
-
-        logger.info("Verification email successfully dispatched for user %s (%s).", user_id, user.email)
-        return True
-
     except Exception as exc:
         logger.exception("Failed to send verification email for user %s: %s", user_id, exc)
         countdown = 2 ** self.request.retries * 30
         raise self.retry(exc=exc, countdown=countdown)
+    return True
 
 
 @shared_task(
