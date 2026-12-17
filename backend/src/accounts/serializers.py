@@ -514,6 +514,7 @@ class VerifyEmailSerializer(serializers.Serializer):
 
 class ResendVerificationEmailSerializer(serializers.Serializer):
     email = serializers.EmailField(required=True, help_text="Registered email address to re-receive verification link.")
+    password = serializers.CharField(required=False, write_only=True, trim_whitespace=False, style={"input_type": "password"})
 
     def validate_email(self, value: str) -> str:
         return value.lower().strip()

@@ -20,6 +20,7 @@ from accounts.models import (
     UserType,
     VendorProfile,
 )
+from accounts.tasks import VerificationEmailStatus, deliver_verification_email
 from accounts.tokens import email_verification_token
 from management_portal.host_credits import grant_signup_credits
 
@@ -234,16 +235,19 @@ class AuthService:
         uidb64: str,
         token: str,
         request: Optional[HttpRequest] = None,
-    ) -> Any:
+    ) -> tuple[Any, bool]:
         with transaction.atomic():
             try:
                 uid = force_str(urlsafe_base64_decode(uidb64))
-                user = User.objects.select_for_update().get(pk=uid, is_verified=False)
+                user = User.objects.select_for_update().get(pk=uid)
             except (TypeError, ValueError, OverflowError, ValidationError, User.DoesNotExist):
                 raise ValidationError({"token": "Invalid or expired verification token."})
 
-            if not email_verification_token.check_token(user, token):
+            if not email_verification_token.check_unverified_token(user, token):
                 raise ValidationError({"token": "Invalid or expired verification token."})
+            if user.is_verified:
+                return user, True
+
 
             user.is_verified = True
             user.is_active = user.is_active or user.activate_on_email_verification
@@ -256,41 +260,42 @@ class AuthService:
                 details={"status": "verified"},
             )
 
-        return user
+        return user, False
 
     @staticmethod
     def resend_verification_email(
         email: str,
         request: Optional[HttpRequest] = None,
-    ) -> None:
-        """
-        Re-sends an email verification link if the user exists and is unverified.
-        Anti-enumeration safe: doesn't disclose if user exists.
-        """
+        *,
+        password: str | None = None,
+    ) -> VerificationEmailStatus:
         try:
-            user = User.objects.only("id", "email", "is_verified").get(email__iexact=email)
-            if not user.is_verified:
+            user = User.objects.get(email__iexact=email)
+        except (User.DoesNotExist, User.MultipleObjectsReturned):
+            user = None
+
+        result = VerificationEmailStatus.REQUESTED
+        if password is None:
+            if user and not user.is_verified:
                 queue_verification_email(user)
-                record_audit_log(
-                    action=AuditAction.EMAIL_VERIFICATION_SENT,
-                    actor=user,
-                    request=request,
-                    details={"email": email, "dispatched": True},
-                )
-            else:
-                record_audit_log(
-                    action=AuditAction.EMAIL_VERIFICATION_SENT,
-                    actor=user,
-                    request=request,
-                    details={"email": email, "dispatched": False, "reason": "already_verified"},
-                )
-        except User.DoesNotExist:
+        else:
+            if user is None:
+                User().set_password(password)
+            if user is None or not user.check_password(password):
+                raise ValidationError({"detail": "The email address or password is incorrect."})
+            try:
+                result = deliver_verification_email(str(user.pk), recipient=user.email)
+            except User.DoesNotExist:
+                raise ValidationError({"detail": "The email address or password is incorrect."})
+
+        if result != VerificationEmailStatus.SENT:
             record_audit_log(
                 action=AuditAction.EMAIL_VERIFICATION_SENT,
-                actor=None,
+                actor=user,
                 request=request,
-                details={"email": email, "dispatched": False, "reason": "user_not_found"},
+                details={"email": email, "status": result.value},
             )
+        return result
 
     @staticmethod
     def authenticate_by_credentials(
