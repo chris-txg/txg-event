@@ -76,7 +76,7 @@ export default function VendorAssignedProjectsPage() {
           <span>My Events</span>
         </h1>
         <p className="text-xs sm:text-sm text-[#75666D] mt-1">
-          Accept incoming event requests from organisers and view the events you are working on.
+          Track your enquiries, respond to event requests, and view the events you are working on.
         </p>
       </div>
 
@@ -123,7 +123,7 @@ export default function VendorAssignedProjectsPage() {
                         </div>
                       </div>
                       <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-amber-100 text-amber-800">
-                        Request
+                        {item.marketplace_submitted_at ? 'Awaiting host' : 'Request'}
                       </span>
                     </div>
 
@@ -154,30 +154,37 @@ export default function VendorAssignedProjectsPage() {
                       </p>
                     )}
 
-                    <div className="flex items-center gap-2 pt-1">
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        isLoading={respondMutation.isPending}
-                        onClick={() =>
-                          respondMutation.mutate({ id: item.id, status: 'CONFIRMED' })
-                        }
-                      >
-                        <Check className="w-3.5 h-3.5 mr-1" />
-                        <span>Accept Project</span>
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        isLoading={respondMutation.isPending}
-                        onClick={() =>
-                          respondMutation.mutate({ id: item.id, status: 'DECLINED' })
-                        }
-                      >
-                        <X className="w-3.5 h-3.5 mr-1" />
-                        <span>Decline</span>
-                      </Button>
-                    </div>
+                    {item.marketplace_submitted_at && (
+                      <p className="text-xs font-medium text-[#75666D]">
+                        {item.status === 'QUOTED' ? 'Quotation sent' : 'Enquiry sent'}. Awaiting host confirmation.
+                      </p>
+                    )}
+                    {!item.marketplace_submitted_at && (
+                      <div className="flex items-center gap-2 pt-1">
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          isLoading={respondMutation.isPending}
+                          onClick={() =>
+                            respondMutation.mutate({ id: item.id, status: 'CONFIRMED' })
+                          }
+                        >
+                          <Check className="w-3.5 h-3.5 mr-1" />
+                          <span>Accept Project</span>
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          isLoading={respondMutation.isPending}
+                          onClick={() =>
+                            respondMutation.mutate({ id: item.id, status: 'DECLINED' })
+                          }
+                        >
+                          <X className="w-3.5 h-3.5 mr-1" />
+                          <span>Decline</span>
+                        </Button>
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>

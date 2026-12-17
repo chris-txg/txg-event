@@ -121,7 +121,10 @@ function VendorProjectDetailContent() {
             </h1>
           </div>
 
-          {isPending && (
+          {isPending && detail.marketplace_submitted_at && (
+            <p className="text-sm font-medium text-[#75666D]">Awaiting host confirmation</p>
+          )}
+          {isPending && !detail.marketplace_submitted_at && (
             <div className="flex items-center gap-2 shrink-0">
               <Button
                 variant="primary"
@@ -266,6 +269,18 @@ function VendorProjectDetailContent() {
             </div>
           )}
         </div>
+
+        {detail.marketplace_submitted_at && (detail.marketplace_message || detail.proposed_quote != null) && (
+          <div className="p-4 rounded-xl bg-[#FBF7F8] border border-[#E9DDE1] text-sm space-y-2">
+            <h2 className="font-bold text-[#421827]">Your enquiry</h2>
+            {detail.marketplace_message && <p className="whitespace-pre-wrap break-words text-[#30232A]">{detail.marketplace_message}</p>}
+            {detail.proposed_quote != null && (
+              <p className="font-medium text-[#421827]">
+                Proposed quote {Number(detail.proposed_quote).toLocaleString('en-IN', { maximumFractionDigits: 2 })} (event currency)
+              </p>
+            )}
+          </div>
+        )}
 
         {detail.notes && (
           <div className="p-4 rounded-xl bg-[#FBF7F8] border border-[#E9DDE1] text-xs space-y-1">

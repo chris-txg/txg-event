@@ -40,6 +40,7 @@ class RoleChoices(models.TextChoices):
 
 class User(AbstractUser):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user_id = models.PositiveIntegerField(null=True, blank=True, unique=True)
     email = models.EmailField(unique=True, db_index=True)
     # Frontend signup types:
     # Event Host uses CUSTOMER. The stored value is used by existing workflows.
@@ -247,6 +248,7 @@ class AuditAction(models.TextChoices):
     TOKEN_REFRESH = 'TOKEN_REFRESH', 'Token Refresh'
     PARTNER_CHECKOUT_DISCARDED = 'PARTNER_CHECKOUT_DISCARDED', 'Partner checkout discarded'
     PARTNER_CHECKOUT_REFUND = 'PARTNER_CHECKOUT_REFUND', 'Partner checkout refund requested'
+    MARKETPLACE_SUBMISSION = 'MARKETPLACE_SUBMISSION', 'Marketplace enquiry submitted'
 
 
 class AuditLog(models.Model):

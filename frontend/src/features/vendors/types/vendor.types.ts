@@ -143,6 +143,9 @@ export interface VendorProjectAssignment {
   status: EventVendorStatus;
   status_display: string;
   agreed_budget?: string | number | null;
+  proposed_quote?: string | number | null;
+  marketplace_message?: string;
+  marketplace_submitted_at?: string | null;
   notes: string;
   created_at: string;
   updated_at: string;

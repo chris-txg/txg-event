@@ -6,8 +6,9 @@ from django.db import transaction
 from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied
 
-from accounts.models import UserType, VendorProfile
+from accounts.models import EventManagerProfile, User, UserType, VendorProfile
 from management_portal.host_credits import apply_event_creation_credit
+from projects.assignment_workflow import PENDING_ASSIGNMENT_STATUSES, change_assignment_status
 from projects.models import EventProject, EventProjectDocument, EventVendor
 
 MAX_DOCUMENT_SIZE_BYTES = 10 * 1024 * 1024  # 10 MB
@@ -308,14 +309,20 @@ class EventProjectCreateUpdateSerializer(serializers.ModelSerializer):
         return project
 
 
-class EventVendorListSerializer(serializers.ModelSerializer):
-    vendor_id = serializers.UUIDField(source="vendor.id", read_only=True)
-    vendor_name = serializers.CharField(source="vendor.business_name", read_only=True)
-    vendor_category = serializers.CharField(source="vendor.service_category_names", read_only=True)
-    vendor_city = serializers.CharField(source="vendor.city", read_only=True)
-    is_verified_vendor = serializers.BooleanField(source="vendor.is_verified_vendor", read_only=True)
-    vendor_phone = serializers.CharField(source="vendor.user.phone_number", read_only=True, default="")
-    vendor_email = serializers.EmailField(source="vendor.user.email", read_only=True, default="")
+class EventVendorWorkflowSerializer(serializers.ModelSerializer):
+    recipient_id = serializers.UUIDField(read_only=True)
+
+
+class EventVendorListSerializer(EventVendorWorkflowSerializer):
+    partner_id = serializers.UUIDField(read_only=True)
+    vendor_id = serializers.SerializerMethodField()
+    vendor_name = serializers.SerializerMethodField()
+    vendor_category = serializers.SerializerMethodField()
+    vendor_city = serializers.CharField(source="partner_profile.city", read_only=True, default="")
+    is_verified_vendor = serializers.BooleanField(source="partner_profile.is_verified_vendor", read_only=True, default=False)
+    vendor_phone = serializers.CharField(source="partner.phone_number", read_only=True, default="")
+    vendor_email = serializers.EmailField(source="partner.email", read_only=True, default="")
+    partner_type = serializers.CharField(source="partner.user_type", read_only=True)
     status_display = serializers.CharField(source="get_status_display", read_only=True)
 
     class Meta:
@@ -323,6 +330,8 @@ class EventVendorListSerializer(serializers.ModelSerializer):
         fields = [
             "id",
             "project_id",
+            "partner_id",
+            "partner_type",
             "vendor_id",
             "vendor_name",
             "vendor_category",
@@ -334,25 +343,47 @@ class EventVendorListSerializer(serializers.ModelSerializer):
             "status",
             "status_display",
             "agreed_budget",
+            "proposed_quote",
+            "marketplace_message",
+            "marketplace_submitted_at",
+            "created_by",
+            "confirmed_by",
+            "confirmed_at",
+            "recipient_id",
             "notes",
             "created_at",
             "updated_at",
         ]
         read_only_fields = fields
 
+    def get_vendor_name(self, assignment) -> str:
+        profile = assignment.partner_profile
+        return profile.business_name if profile else assignment.partner.username
 
-class EventVendorCreateSerializer(serializers.ModelSerializer):
-    vendor_id = serializers.UUIDField(required=True, write_only=True)
+    def get_vendor_id(self, assignment) -> str:
+        profile = assignment.partner_profile
+        return str(profile.pk if profile else assignment.partner_id)
+
+    def get_vendor_category(self, assignment) -> str:
+        profile = assignment.partner_profile
+        if isinstance(profile, VendorProfile):
+            return profile.service_category_names()
+        return ", ".join(category.name for category in assignment.partner.partner_categories.all()
+                         if category.is_active and category.for_event_managers)
+
+
+class EventVendorCreateSerializer(EventVendorListSerializer):
+    vendor_id = serializers.UUIDField(required=False, write_only=True)
+    partner_id = serializers.UUIDField(required=False)
     category_id = serializers.UUIDField(required=False, write_only=True)
     service_type = serializers.CharField(required=False, allow_blank=True, default="", max_length=120)
-    vendor_name = serializers.CharField(source="vendor.business_name", read_only=True)
-    vendor_category = serializers.CharField(source="vendor.service_category_names", read_only=True)
 
     class Meta:
         model = EventVendor
         fields = [
             "id",
             "vendor_id",
+            "partner_id",
             "vendor_name",
             "vendor_category",
             "category_id",
@@ -360,52 +391,95 @@ class EventVendorCreateSerializer(serializers.ModelSerializer):
             "status",
             "agreed_budget",
             "notes",
+            "created_by",
+            "confirmed_by",
+            "confirmed_at",
+            "recipient_id",
             "created_at",
         ]
-        read_only_fields = ["id", "vendor_name", "vendor_category", "created_at"]
-
-    def validate_vendor_id(self, value: Any) -> Any:
-        if not VendorProfile.objects.filter(id=value).exists():
-            raise serializers.ValidationError("VendorProfile with the specified ID does not exist.")
-        return value
+        read_only_fields = [
+            "id", "vendor_name", "vendor_category", "created_at", "created_by", "confirmed_by", "confirmed_at",
+            "recipient_id",
+        ]
 
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
-        vendor_id = attrs["vendor_id"]
         project = self.context["project"]
         if project.status == EventProject.Status.DRAFT:
             raise serializers.ValidationError(
                 {"project": "Vendors cannot be assigned while the event project is in draft state."}
             )
-        if EventVendor.objects.filter(project=project, vendor_id=vendor_id).exists():
+        if attrs.get("status", EventVendor.BookingStatus.SHORTLISTED) not in PENDING_ASSIGNMENT_STATUSES:
+            raise serializers.ValidationError({"status": "A new request must be pending until the recipient accepts it."})
+
+        vendor_id = attrs.pop("vendor_id", None)
+        partner_id = attrs.pop("partner_id", None)
+        if bool(vendor_id) == bool(partner_id):
+            raise serializers.ValidationError({"partner_id": "Provide either a partner account ID or a vendor profile ID."})
+        identifier = "vendor_id" if vendor_id else "partner_id"
+        if vendor_id:
+            profile = VendorProfile.objects.select_related("user").filter(pk=vendor_id).first()
+            if profile is None:
+                profile = EventManagerProfile.objects.select_related("user").filter(pk=vendor_id).first()
+            if profile is None:
+                raise serializers.ValidationError({identifier: "The specified partner profile does not exist."})
+            partner = profile.user
+        else:
+            partner = User.objects.filter(pk=partner_id, user_type__in=(UserType.VENDOR, UserType.EVENT_MANAGER)).first()
+            if partner is None:
+                raise serializers.ValidationError({identifier: "The specified partner account does not exist."})
+            profile = getattr(partner, "vendor_profile" if partner.user_type == UserType.VENDOR else "event_manager_profile", None)
+            if profile is None:
+                raise serializers.ValidationError({identifier: "The partner must have a business profile."})
+        if project.owner_id == partner.pk:
+            raise serializers.ValidationError({identifier: "You cannot assign your own account to your event."})
+        if EventVendor.objects.filter(project=project, partner=partner).exists():
             raise serializers.ValidationError(
-                {"vendor_id": "This vendor is already added to this event project."}
+                {identifier: "This partner is already added to this event project."}
             )
+        attrs["partner_id"] = partner.pk
+        attrs["vendor_id"] = profile.pk if isinstance(profile, VendorProfile) else None
         category_id = attrs.pop("category_id", None)
         if category_id or not attrs.get("service_type"):
-            vendor = VendorProfile.objects.select_related("user").get(id=vendor_id)
+            categories = (
+                profile.service_categories() if isinstance(profile, VendorProfile)
+                else list(partner.partner_categories.filter(is_active=True, for_event_managers=True))
+            )
             if category_id:
-                category = next((category for category in vendor.service_categories() if category.pk == category_id), None)
+                category = next((category for category in categories if category.pk == category_id), None)
                 if not category:
-                    raise serializers.ValidationError({"category_id": "Choose an active category offered by this Service Provider."})
+                    raise serializers.ValidationError({"category_id": "Choose an active category offered by this partner."})
                 attrs["service_type"] = category.name
+            elif isinstance(profile, VendorProfile):
+                attrs["service_type"] = profile.service_category_code() or "Uncategorized"
             else:
-                attrs["service_type"] = vendor.service_category_code() or "Uncategorized"
+                attrs["service_type"] = categories[0].name if categories else "Event Manager"
         return attrs
 
+    @transaction.atomic
     def create(self, validated_data: dict[str, Any]) -> EventVendor:
-        vendor_id = validated_data.pop("vendor_id")
-        project = self.context["project"]
+        partner = User.objects.select_for_update().get(pk=validated_data.pop("partner_id"))
+        project = EventProject.objects.select_for_update().get(pk=self.context["project"].pk)
+        if project.status == EventProject.Status.DRAFT:
+            raise serializers.ValidationError({"project": "Vendors cannot be assigned while the event project is in draft state."})
+        if EventVendor.objects.filter(project=project, partner=partner).exists():
+            identifier = "vendor_id" if "vendor_id" in self.initial_data else "partner_id"
+            raise serializers.ValidationError({identifier: "This partner is already added to this event project."})
         return EventVendor.objects.create(
             project=project,
-            vendor_id=vendor_id,
+            partner=partner,
+            created_by=self.context["request"].user,
             **validated_data,
         )
 
 
-class EventVendorUpdateSerializer(serializers.ModelSerializer):
+class EventVendorUpdateSerializer(EventVendorWorkflowSerializer):
     class Meta:
         model = EventVendor
-        fields = ["service_type", "status", "agreed_budget", "notes"]
+        fields = [
+            "service_type", "status", "agreed_budget", "notes", "created_by", "confirmed_by",
+            "confirmed_at", "recipient_id",
+        ]
+        read_only_fields = ["created_by", "confirmed_by", "confirmed_at", "recipient_id"]
 
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
         if self.instance and self.instance.project.status == EventProject.Status.DRAFT:
@@ -413,6 +487,15 @@ class EventVendorUpdateSerializer(serializers.ModelSerializer):
                 {"project": "Vendor assignments cannot be modified while the event project is in draft state."}
             )
         return attrs
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        assignment = EventVendor.objects.select_related("project").select_for_update().get(pk=instance.pk)
+        if assignment.project.status == EventProject.Status.DRAFT:
+            raise serializers.ValidationError({"project": "Vendor assignments cannot be modified while the event project is in draft state."})
+        if "status" in validated_data:
+            change_assignment_status(assignment, validated_data.pop("status"), self.context["request"].user)
+        return super().update(assignment, validated_data)
 
 
 class EventVendorBudgetSummarySerializer(serializers.Serializer):
@@ -423,7 +506,7 @@ class EventVendorBudgetSummarySerializer(serializers.Serializer):
     by_service_type = serializers.DictField()
 
 
-class VendorAssignmentSerializer(serializers.ModelSerializer):
+class VendorAssignmentSerializer(EventVendorWorkflowSerializer):
     """Serializer for a vendor viewing the event projects they are assigned to."""
     project_name = serializers.CharField(source="project.project_name", read_only=True)
     event_city = serializers.CharField(source="project.event_city", read_only=True)
@@ -450,14 +533,28 @@ class VendorAssignmentSerializer(serializers.ModelSerializer):
             "status",
             "status_display",
             "agreed_budget",
+            "proposed_quote",
+            "marketplace_message",
+            "marketplace_submitted_at",
+            "created_by",
+            "confirmed_by",
+            "confirmed_at",
+            "recipient_id",
             "notes",
             "created_at",
             "updated_at",
         ]
         read_only_fields = fields
 
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if not instance.can_access_organiser_details:
+            data["organiser_name"] = ""
+            data["official_email"] = ""
+        return data
 
-class VendorProjectDetailSerializer(serializers.ModelSerializer):
+
+class VendorProjectDetailSerializer(EventVendorWorkflowSerializer):
     """Non-confidential project brief for an assigned vendor."""
     project_name = serializers.CharField(source="project.project_name", read_only=True)
     event_segment = serializers.CharField(source="project.event_segment", read_only=True)
@@ -506,9 +603,125 @@ class VendorProjectDetailSerializer(serializers.ModelSerializer):
             "status",
             "status_display",
             "agreed_budget",
+            "proposed_quote",
+            "marketplace_message",
+            "marketplace_submitted_at",
+            "created_by",
+            "confirmed_by",
+            "confirmed_at",
+            "recipient_id",
             "notes",
             "created_at",
             "updated_at",
         ]
         read_only_fields = fields
 
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if not instance.can_access_organiser_details:
+            for field in ("organiser_name", "designation", "event_objective", "target_audience"):
+                data[field] = ""
+        return data
+
+
+class EventMarketplaceSerializer(serializers.ModelSerializer):
+    already_assigned = serializers.SerializerMethodField()
+    existing_assignment_id = serializers.UUIDField(read_only=True, allow_null=True)
+    existing_assignment_status = serializers.CharField(read_only=True, allow_null=True)
+
+    class Meta:
+        model = EventProject
+        fields = (
+            "id",
+            "project_name",
+            "event_category",
+            "event_city",
+            "event_state",
+            "event_country",
+            "proposed_date",
+            "estimated_budget_range",
+            "currency",
+            "expected_attendance",
+            "required_services",
+            "already_assigned",
+            "existing_assignment_id",
+            "existing_assignment_status",
+        )
+        read_only_fields = fields
+
+    def get_already_assigned(self, event) -> bool:
+        return event.existing_assignment_id is not None
+
+
+class EventMarketplaceDetailSerializer(EventMarketplaceSerializer):
+    class Meta(EventMarketplaceSerializer.Meta):
+        fields = EventMarketplaceSerializer.Meta.fields + (
+            "project_description",
+            "event_segment",
+            "event_subcategory",
+            "event_locality",
+            "event_format",
+            "duration",
+        )
+        read_only_fields = fields
+
+
+class EventMarketplaceFiltersSerializer(serializers.Serializer):
+    search = serializers.CharField(required=False, allow_blank=True)
+    city = serializers.CharField(required=False, allow_blank=True)
+    category = serializers.ListField(child=serializers.CharField(allow_blank=True), required=False)
+    date_from = serializers.DateField(required=False)
+    date_to = serializers.DateField(required=False)
+
+    def validate(self, attrs):
+        date_from = attrs.get("date_from")
+        date_to = attrs.get("date_to")
+        if date_from and date_to and date_from > date_to:
+            raise serializers.ValidationError({"date_to": "End date must be on or after the start date."})
+        return attrs
+
+
+class EventMarketplaceEnquirySerializer(serializers.Serializer):
+    message = serializers.CharField(max_length=4000, required=False, allow_blank=True, default="")
+    quoted_amount = serializers.DecimalField(
+        source="proposed_quote", max_digits=12, decimal_places=2, min_value=Decimal("0.01"),
+        required=False, allow_null=True,
+    )
+    category_id = serializers.UUIDField(required=False)
+
+    def validate(self, attrs):
+        if not attrs["message"] and attrs.get("proposed_quote") is None:
+            raise serializers.ValidationError({"message": "Enter a message or quotation amount."})
+        return attrs
+
+
+class EventMarketplaceQuotaSerializer(serializers.Serializer):
+    has_active_plan = serializers.BooleanField()
+    monthly_limit = serializers.IntegerField(allow_null=True)
+    used = serializers.IntegerField()
+    remaining = serializers.IntegerField(allow_null=True)
+    period_start = serializers.DateTimeField()
+    period_end = serializers.DateTimeField()
+
+
+class EventMarketplaceAssignmentSerializer(EventVendorWorkflowSerializer):
+    project_id = serializers.UUIDField(read_only=True)
+    partner_id = serializers.UUIDField(read_only=True)
+    message = serializers.CharField(source="marketplace_message", read_only=True)
+    quoted_amount = serializers.DecimalField(source="proposed_quote", max_digits=12, decimal_places=2, read_only=True)
+    currency = serializers.CharField(source="project.currency", read_only=True)
+
+    class Meta:
+        model = EventVendor
+        fields = ("id", "project_id", "partner_id", "service_type", "status", "message",
+                  "quoted_amount", "currency", "marketplace_submitted_at", "created_by",
+                  "confirmed_by", "confirmed_at", "recipient_id")
+        read_only_fields = fields
+
+
+class EventMarketplaceSubmissionSerializer(EventMarketplaceAssignmentSerializer):
+    quota = EventMarketplaceQuotaSerializer(read_only=True)
+
+    class Meta(EventMarketplaceAssignmentSerializer.Meta):
+        fields = EventMarketplaceAssignmentSerializer.Meta.fields + ("quota",)
+        read_only_fields = fields

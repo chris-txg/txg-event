@@ -1,19 +1,33 @@
 import os
 from typing import Any
+from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
+from django.db.models.functions import Lower
 from django.shortcuts import get_object_or_404
-from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
+from django.utils import timezone
+from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema, extend_schema_view
 from rest_framework import generics, permissions, status
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts.models import VendorInquiry
+from accounts.models import AuditAction, AuditLog, User, UserType, VendorInquiry
 from accounts.permissions import IsNotParticipant
+from management_portal.subscriptions import AUDIENCES
+from projects.assignment_workflow import change_assignment_status
+from projects.marketplace_services import active_partner_subscription, marketplace_quota, with_existing_assignment
 from projects.models import EventProject, EventProjectDocument, EventVendor
-from projects.permissions import IsProjectOwnerOrStaff
+from projects.permissions import IsMarketplacePartner, IsProjectOwnerOrStaff
 from projects.serializers import (
+    EventMarketplaceAssignmentSerializer,
+    EventMarketplaceDetailSerializer,
+    EventMarketplaceEnquirySerializer,
+    EventMarketplaceFiltersSerializer,
+    EventMarketplaceQuotaSerializer,
+    EventMarketplaceSerializer,
+    EventMarketplaceSubmissionSerializer,
     EventProjectCreateUpdateSerializer,
     EventProjectDetailSerializer,
     EventProjectListSerializer,
@@ -251,8 +265,12 @@ class EventVendorListCreateView(generics.ListCreateAPIView):
         ],
     )
     def get_queryset(self) -> Any:
+        if getattr(self, "swagger_fake_view", False):
+            return EventVendor.objects.none()
         project = self.get_project()
-        qs = EventVendor.objects.filter(project=project).select_related("vendor__user").prefetch_related("vendor__user__partner_categories")
+        qs = EventVendor.objects.filter(project=project).select_related(
+            "project", "vendor__user", "partner__event_manager_profile", "partner__vendor_profile",
+        ).prefetch_related("partner__partner_categories", "vendor__user__partner_categories")
 
         category = self.request.query_params.get("category") or self.request.query_params.get("service_type")
         if category:
@@ -264,7 +282,11 @@ class EventVendorListCreateView(generics.ListCreateAPIView):
 
         search = self.request.query_params.get("search", "").strip()
         if search:
-            qs = qs.filter(vendor__business_name__icontains=search)
+            qs = qs.filter(
+                Q(vendor__business_name__icontains=search)
+                | Q(partner__event_manager_profile__business_name__icontains=search)
+                | Q(partner__vendor_profile__business_name__icontains=search)
+            )
 
         return qs.order_by("-created_at")
 
@@ -289,7 +311,9 @@ class EventVendorDetailView(generics.RetrieveUpdateDestroyAPIView):
 
     def get_queryset(self) -> Any:
         project = self.get_project()
-        return EventVendor.objects.filter(project=project).select_related("vendor__user")
+        return EventVendor.objects.filter(project=project).select_related(
+            "project", "vendor__user", "partner__event_manager_profile", "partner__vendor_profile",
+        ).prefetch_related("partner__partner_categories", "vendor__user__partner_categories")
 
 
 class EventVendorBudgetSummaryView(APIView):
@@ -362,11 +386,11 @@ class VendorAssignmentListView(generics.ListAPIView):
     )
     def get_queryset(self) -> Any:
         user = self.request.user
-        if not hasattr(user, "vendor_profile"):
+        if not (hasattr(user, "vendor_profile") or hasattr(user, "event_manager_profile")):
             return EventVendor.objects.none()
 
         qs = (
-            EventVendor.objects.filter(vendor=user.vendor_profile)
+            EventVendor.objects.filter(partner=user)
             .exclude(project__status=EventProject.Status.DRAFT)
             .select_related("project")
         )
@@ -383,13 +407,13 @@ class VendorAssignmentActionView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request: Request, assignment_id: Any) -> Response:
-        if not hasattr(request.user, "vendor_profile"):
-            return Response({"detail": "Vendor profile required."}, status=status.HTTP_403_FORBIDDEN)
+        if not (hasattr(request.user, "vendor_profile") or hasattr(request.user, "event_manager_profile")):
+            return Response({"detail": "Partner account required."}, status=status.HTTP_403_FORBIDDEN)
 
         assignment = get_object_or_404(
             EventVendor.objects.select_related("project"),
             id=assignment_id,
-            vendor=request.user.vendor_profile,
+            partner=request.user,
         )
         if assignment.project.status == EventProject.Status.DRAFT:
             return Response(
@@ -398,14 +422,15 @@ class VendorAssignmentActionView(APIView):
             )
         return Response(VendorProjectDetailSerializer(assignment).data, status=status.HTTP_200_OK)
 
+    @transaction.atomic
     def patch(self, request: Request, assignment_id: Any) -> Response:
-        if not hasattr(request.user, "vendor_profile"):
-            return Response({"detail": "Vendor profile required."}, status=status.HTTP_403_FORBIDDEN)
+        if not (hasattr(request.user, "vendor_profile") or hasattr(request.user, "event_manager_profile")):
+            return Response({"detail": "Partner account required."}, status=status.HTTP_403_FORBIDDEN)
 
         assignment = get_object_or_404(
-            EventVendor.objects.select_related("project"),
+            EventVendor.objects.select_related("project").select_for_update(),
             id=assignment_id,
-            vendor=request.user.vendor_profile,
+            partner=request.user,
         )
         if assignment.project.status == EventProject.Status.DRAFT:
             return Response(
@@ -418,9 +443,150 @@ class VendorAssignmentActionView(APIView):
                 {"detail": "Status must be CONFIRMED or DECLINED."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-
-        assignment.status = new_status
-        assignment.save(update_fields=["status", "updated_at"])
+        change_assignment_status(assignment, new_status, request.user)
+        assignment.save(update_fields=["status", "confirmed_by", "confirmed_at", "updated_at"])
         return Response(VendorAssignmentSerializer(assignment).data, status=status.HTTP_200_OK)
 
 
+class EventMarketplaceListView(generics.ListAPIView):
+    permission_classes = (permissions.IsAuthenticated, IsMarketplacePartner)
+    serializer_class = EventMarketplaceSerializer
+    queryset = EventProject.objects.filter(
+        status=EventProject.Status.CREATED,
+    ).order_by("-created_at", "id")
+
+    def get_queryset(self):
+        filters = EventMarketplaceFiltersSerializer(data=self.request.query_params)
+        filters.is_valid(raise_exception=True)
+        lookups = {
+            "search": "project_name__icontains",
+            "city": "event_city__icontains",
+            "date_from": "proposed_date__gte",
+            "date_to": "proposed_date__lte",
+        }
+        queryset = super().get_queryset().filter(**{
+            lookup: filters.validated_data[name]
+            for name, lookup in lookups.items()
+            if filters.validated_data.get(name)
+        })
+        categories = [category.lower() for category in filters.validated_data.get("category", []) if category]
+        if categories:
+            queryset = queryset.alias(category_name=Lower("event_category")).filter(category_name__in=categories)
+        return with_existing_assignment(queryset, self.request.user)
+
+
+@extend_schema_view(get=extend_schema(summary="View details of a created marketplace event"))
+class EventMarketplaceDetailView(generics.RetrieveAPIView):
+    permission_classes = (permissions.IsAuthenticated, IsMarketplacePartner)
+    serializer_class = EventMarketplaceDetailSerializer
+    lookup_url_kwarg = "project_id"
+    queryset = EventProject.objects.filter(status=EventProject.Status.CREATED)
+
+    def get_queryset(self):
+        return with_existing_assignment(super().get_queryset(), self.request.user)
+
+
+class EventMarketplaceQuotaView(APIView):
+    permission_classes = (permissions.IsAuthenticated, IsMarketplacePartner)
+
+    @extend_schema(responses=EventMarketplaceQuotaSerializer)
+    def get(self, request):
+        quota = marketplace_quota(request.user, active_partner_subscription(request.user), timezone.now())
+        return Response(EventMarketplaceQuotaSerializer(quota).data, headers={"Cache-Control": "private, no-store"})
+
+
+def existing_assignment_response(assignment):
+    return Response({
+        "code": "already_assigned",
+        "detail": "You already have an assignment or enquiry for this event.",
+        "assignment_id": str(assignment.pk),
+        "status": assignment.status,
+    }, status=status.HTTP_409_CONFLICT)
+
+
+class EventMarketplaceEnquiryView(APIView):
+    permission_classes = (permissions.IsAuthenticated, IsMarketplacePartner)
+
+    @extend_schema(
+        summary="Submit an enquiry or quotation for a created event",
+        request=EventMarketplaceEnquirySerializer,
+        responses={status.HTTP_201_CREATED: EventMarketplaceSubmissionSerializer},
+    )
+    def post(self, request, project_id):
+        serializer = EventMarketplaceEnquirySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        try:
+            with transaction.atomic():
+                partner = User.objects.select_for_update().get(pk=request.user.pk)
+                if partner.user_type not in AUDIENCES:
+                    raise PermissionDenied("Only partners can submit marketplace enquiries.")
+                project = get_object_or_404(
+                    EventProject.objects.select_for_update(), pk=project_id, status=EventProject.Status.CREATED,
+                )
+                if project.owner_id == partner.pk:
+                    raise PermissionDenied("You cannot submit an enquiry for your own event.")
+                existing = EventVendor.objects.filter(project=project, partner=partner).first()
+                if existing:
+                    return existing_assignment_response(existing)
+
+                is_vendor = partner.user_type == UserType.VENDOR
+                profile = getattr(partner, "vendor_profile" if is_vendor else "event_manager_profile", None)
+                if profile is None:
+                    raise ValidationError({"detail": "Complete your partner profile before submitting an enquiry."})
+
+                categories = partner.partner_categories.filter(
+                    is_active=True, **{"for_service_providers" if is_vendor else "for_event_managers": True},
+                )
+                category_id = data.get("category_id")
+                category = categories.filter(pk=category_id).first() if category_id else categories.first()
+                if category_id and not category:
+                    raise ValidationError({"category_id": "Choose an active category offered by your account."})
+                service_type = category.name if category else ("Service Provider" if is_vendor else "Event Manager")
+
+                proposed_quote = data.get("proposed_quote")
+                if proposed_quote is not None and not project.currency.strip():
+                    raise ValidationError({"quoted_amount": "The host must set an event currency before you can provide a quotation."})
+
+                subscription = active_partner_subscription(partner)
+                if subscription is None:
+                    return Response({
+                        "code": "active_plan_required", "detail": "An active partner plan is required.",
+                    }, status=status.HTTP_403_FORBIDDEN)
+
+                # The existing audit log retains usage when the host deletes an assignment.
+                audit = AuditLog.objects.create(
+                    actor=partner, action=AuditAction.MARKETPLACE_SUBMISSION, details={"project_id": str(project.pk)},
+                )
+                quota = marketplace_quota(partner, subscription, audit.timestamp)
+                if quota["monthly_limit"] is not None and quota["used"] > quota["monthly_limit"]:
+                    transaction.set_rollback(True)
+                    quota["used"] -= 1
+                    return Response({
+                        "code": "monthly_limit_reached",
+                        "detail": "You have used your monthly enquiry allowance.",
+                        "quota": EventMarketplaceQuotaSerializer(quota).data,
+                    }, status=status.HTTP_429_TOO_MANY_REQUESTS)
+
+                assignment = EventVendor.objects.create(
+                    project=project,
+                    partner=partner,
+                    vendor=profile if is_vendor else None,
+                    service_type=service_type,
+                    status=EventVendor.BookingStatus.QUOTED if proposed_quote is not None else EventVendor.BookingStatus.INQUIRY_SENT,
+                    proposed_quote=proposed_quote,
+                    marketplace_message=data["message"],
+                    marketplace_submitted_at=audit.timestamp,
+                    created_by=partner,
+                )
+        except IntegrityError:
+            existing = EventVendor.objects.filter(project_id=project_id, partner_id=request.user.pk).first()
+            if existing:
+                return existing_assignment_response(existing)
+            raise
+
+        return Response({
+            **EventMarketplaceAssignmentSerializer(assignment).data,
+            "quota": EventMarketplaceQuotaSerializer(quota).data,
+        }, status=status.HTTP_201_CREATED)

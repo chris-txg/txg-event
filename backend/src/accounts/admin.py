@@ -28,6 +28,7 @@ class VendorProfileInline(admin.StackedInline):
 class UserAdmin(BaseUserAdmin):
     list_display = (
         "username",
+        "user_id",
         "email",
         "user_type",
         "role",
@@ -48,6 +49,7 @@ class UserAdmin(BaseUserAdmin):
             {
                 "fields": (
                     "id",
+                    "user_id",
                     "created_at",
                     "updated_at",
                 )
@@ -75,6 +77,7 @@ class UserAdmin(BaseUserAdmin):
             {
                 "fields": (
                     "email",
+                    "user_id",
                     "user_type",
                     "role",
                     "phone_number",
@@ -83,6 +86,12 @@ class UserAdmin(BaseUserAdmin):
             },
         ),
     )
+
+    def get_readonly_fields(self, request, obj=None):
+        readonly_fields = super().get_readonly_fields(request, obj)
+        if obj is not None and obj.user_id is not None:
+            return (*readonly_fields, "user_id")
+        return readonly_fields
 
 
 @admin.register(CustomerProfile)

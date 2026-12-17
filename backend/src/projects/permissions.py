@@ -2,6 +2,8 @@ from typing import Any
 from rest_framework import permissions
 from rest_framework.request import Request
 
+from accounts.models import UserType
+
 
 class IsProjectOwnerOrStaff(permissions.BasePermission):
     """
@@ -18,4 +20,9 @@ class IsProjectOwnerOrStaff(permissions.BasePermission):
         if hasattr(obj, "project"):
             return obj.project.owner_id == request.user.id
         return False
+
+
+class IsMarketplacePartner(permissions.BasePermission):
+    def has_permission(self, request, view):
+        return request.user.user_type in (UserType.VENDOR, UserType.EVENT_MANAGER)
 
