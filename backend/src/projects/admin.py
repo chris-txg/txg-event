@@ -58,7 +58,7 @@ class EventVendorAdmin(admin.ModelAdmin):
     list_filter = ("service_type", "status", "created_at")
     search_fields = (
         "project__project_name", "vendor__business_name", "partner__username",
-        "partner__event_manager_profile__business_name", "notes",
+        "partner__vendor_profile__business_name", "notes",
     )
     readonly_fields = ("id", "status", "created_by", "confirmed_by", "confirmed_at", "created_at", "updated_at")
 

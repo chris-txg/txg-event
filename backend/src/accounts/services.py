@@ -15,7 +15,6 @@ from accounts.models import (
     AuditAction,
     AuditLog,
     CustomerProfile,
-    EventManagerProfile,
     RoleChoices,
     UserType,
     VendorProfile,
@@ -192,11 +191,11 @@ class AuthService:
             if user.user_type == UserType.CUSTOMER:
                 host = CustomerProfile.objects.create(user=user, **(customer_data or {}))
                 grant_signup_credits(host)
-            elif user.user_type == UserType.VENDOR:
-                profile = {key: value for key, value in (vendor_data or {}).items() if key not in ("category_ids", "business_category")}
-                VendorProfile.objects.create(user=user, **profile)
-            elif user.user_type == UserType.EVENT_MANAGER:
-                EventManagerProfile.objects.create(user=user, **manager_data)
+            elif user.user_type in (UserType.VENDOR, UserType.EVENT_MANAGER):
+                profile_data = (manager_data or vendor_data) if user.user_type == UserType.EVENT_MANAGER else vendor_data
+                profile = {key: value for key, value in (profile_data or {}).items() if key not in ("category_ids", "business_category")}
+                partner_type = "EVENT_MANAGER" if user.user_type == UserType.EVENT_MANAGER else "SERVICE_PROVIDER"
+                VendorProfile.objects.create(user=user, partner_type=partner_type, **profile)
             elif user.user_type == UserType.PARTICIPANT:
                 if user.role != RoleChoices.ATTENDEE:
                     user.role = RoleChoices.ATTENDEE

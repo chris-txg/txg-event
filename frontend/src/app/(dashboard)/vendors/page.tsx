@@ -306,6 +306,11 @@ function VendorsMarketplaceContent() {
             {eventManagers.map((manager) => (
               <article key={manager.id} className="bg-white rounded-2xl border border-[#E9DDE1] p-5 shadow-xs space-y-3">
                 <h3 className="text-base font-bold text-[#30232A]">{manager.business_name}</h3>
+                {manager.description && (
+                  <p className="text-xs text-[#75666D] whitespace-pre-wrap wrap-break-word leading-relaxed">
+                    {manager.description}
+                  </p>
+                )}
                 {manager.city && (
                   <p className="flex items-center gap-1 text-xs text-stone-600">
                     <MapPin className="w-3.5 h-3.5 text-[#A84A63]" />

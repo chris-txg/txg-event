@@ -200,7 +200,7 @@ class EventVendor(models.Model):
     def partner_profile(self):
         if self.vendor_id:
             return self.vendor
-        return getattr(self.partner, "event_manager_profile", None) or getattr(self.partner, "vendor_profile", None)
+        return getattr(self.partner, "vendor_profile", None)
 
     @property
     def can_access_organiser_details(self):

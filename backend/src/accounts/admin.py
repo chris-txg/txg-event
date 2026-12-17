@@ -4,10 +4,9 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.http import HttpRequest
 
-from accounts.models import AuditLog, CustomerProfile, EventManagerProfile, VendorInquiry, VendorProfile
+from accounts.models import AuditLog, CustomerProfile, VendorInquiry, VendorProfile
 
 User = get_user_model()
-admin.site.register(EventManagerProfile)
 
 
 class CustomerProfileInline(admin.StackedInline):
@@ -119,7 +118,7 @@ class VendorProfileAdmin(admin.ModelAdmin):
         "is_verified_vendor",
         "created_at",
     )
-    list_filter = ("is_verified_vendor", "city")
+    list_filter = ("user__user_type", "is_verified_vendor", "city")
     search_fields = ("business_name", "user__username", "user__email", "gst_number", "city")
     ordering = ("-created_at",)
     readonly_fields = ("id", "business_category", "created_at", "updated_at")

@@ -56,6 +56,9 @@ export default function ProfilePage() {
     );
   }
 
+  const isManager = user.user_type === 'EVENT_MANAGER';
+  const partnerProfile = isManager ? user.event_manager_profile : user.vendor_profile;
+
   return (
     <div className="min-h-screen bg-[#FBF7F8] py-8 sm:py-12 px-4 sm:px-6">
       <div className="max-w-4xl mx-auto space-y-6">
@@ -74,12 +77,8 @@ export default function ProfilePage() {
           />
         )}
 
-        {user.event_manager_profile && (
-          <PartnerBusinessProfileEditor profile={user.event_manager_profile} audience="event_managers" onProfileUpdated={refreshSession} />
-        )}
-
-        {user.vendor_profile && (
-          <PartnerBusinessProfileEditor profile={user.vendor_profile} audience="service_providers" onProfileUpdated={refreshSession} />
+        {partnerProfile && (
+          <PartnerBusinessProfileEditor profile={partnerProfile} audience={isManager ? 'event_managers' : 'service_providers'} onProfileUpdated={refreshSession} />
         )}
 
         {/* Security / Change Password */}

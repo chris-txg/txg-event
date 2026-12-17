@@ -7,12 +7,14 @@ import { Card, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
 import { BFF_ENDPOINTS } from '@/config/endpoints';
 import { PartnerCategoryDropdown } from '@/features/authentication/components/PartnerCategoryDropdown';
+import { PARTNER_DESCRIPTION_NUMBER_ERROR, PARTNER_DESCRIPTION_NUMBER_PATTERN } from '@/features/authentication/schemas/vendor-register.schema';
 import { useSignupOptions, type SignupPartnerType } from '@/features/authentication/services/useSignupOptions';
-import type { PartnerCategory } from '@/features/authentication/types/auth.types';
+import type { PartnerCategory, VendorProfile } from '@/features/authentication/types/auth.types';
 import { bffFetch } from '@/lib/api/bff-client';
+import { FORM_INPUT_BASE, FORM_INPUT_VALID } from '@/lib/utils/formValidation';
 
 type Props = {
-  profile: { business_name: string; city: string; categories: PartnerCategory[] };
+  profile: Pick<VendorProfile, 'business_name' | 'city' | 'categories' | 'description'>;
   audience: SignupPartnerType;
   onProfileUpdated: () => Promise<void>;
 };
@@ -35,8 +37,13 @@ export function PartnerBusinessProfileEditor({ profile, audience, onProfileUpdat
         const values = new FormData(event.currentTarget);
         const business_name = String(values.get('business_name') ?? '').trim();
         const city = String(values.get('city') ?? '').trim();
+        const description = String(values.get('description') ?? '').trim();
         if (!business_name || !city) {
           setError('Enter your business name and city.');
+          return;
+        }
+        if (PARTNER_DESCRIPTION_NUMBER_PATTERN.test(description)) {
+          setError(PARTNER_DESCRIPTION_NUMBER_ERROR);
           return;
         }
         const activeIds = new Set(availableCategories.map(category => category.id));
@@ -50,12 +57,17 @@ export function PartnerBusinessProfileEditor({ profile, audience, onProfileUpdat
         setSaving(true);
         try {
           const endpoint = isManager ? BFF_ENDPOINTS.AUTH.PROFILE_EVENT_MANAGER : BFF_ENDPOINTS.AUTH.PROFILE_VENDOR;
-          const payload = { business_name, city, ...(categoriesChanged ? { category_ids: selected } : {}) };
+          const payload = {
+            business_name, city,
+            ...(description !== (profile.description ?? '').trim() ? { description } : {}),
+            ...(categoriesChanged ? { category_ids: selected } : {}),
+          };
           const result = await bffFetch(endpoint, { method: 'PATCH', body: JSON.stringify(payload) });
           if (!result.ok) {
             const errors = result.error as Record<string, unknown> | null;
-            const message = errors?.detail ?? errors?.category_ids;
-            setError(typeof message === 'string' ? message : 'Unable to save your business profile.');
+            const message = errors?.detail ?? errors?.description ?? errors?.category_ids;
+            const messageText = Array.isArray(message) ? message.join(' ') : message;
+            setError(typeof messageText === 'string' ? messageText : 'Unable to save your business profile.');
             return;
           }
           await onProfileUpdated();
@@ -69,6 +81,7 @@ export function PartnerBusinessProfileEditor({ profile, audience, onProfileUpdat
         <div><dt className="text-stone-600">Business name</dt><dd>{profile.business_name}</dd></div>
         <div><dt className="text-stone-600">City</dt><dd>{profile.city}</dd></div>
         <div><dt className="text-stone-600">{categoryLabel}</dt><dd>{profile.categories.map(category => category.name).join(', ') || 'None selected'}</dd></div>
+        <div className="sm:col-span-3"><dt className="text-stone-600">Brief description</dt><dd className="whitespace-pre-wrap wrap-break-word">{profile.description || 'Not provided'}</dd></div>
       </dl>
       <Button type="button" variant="outline" size="sm" onClick={() => setEditing(true)}>Edit business details</Button>
     </div>}
@@ -82,6 +95,7 @@ function BusinessProfileForm({ profile, audience, categoryLabel, saving, onCance
   onSubmit: (event: FormEvent<HTMLFormElement>, categories: PartnerCategory[], selectedIds: string[]) => Promise<void>;
 }) {
   const labelId = useId();
+  const descriptionId = useId();
   const [selectedIds, setSelectedIds] = useState(() => profile.categories.map(category => category.id));
   const options = useSignupOptions();
   const categories = options.data?.partners[audience].categories ?? [];
@@ -89,6 +103,14 @@ function BusinessProfileForm({ profile, audience, categoryLabel, saving, onCance
   return <form onSubmit={event => { void onSubmit(event, categories, selectedIds); }} className="space-y-4">
     <Input name="business_name" label="Business name" defaultValue={profile.business_name} maxLength={255} required />
     <Input name="city" label="City" defaultValue={profile.city} maxLength={100} required />
+    <div className="space-y-1.5">
+      <label htmlFor={descriptionId} className="block text-xs font-semibold uppercase tracking-wider text-[#421827]/80">Brief description (optional)</label>
+      <textarea id={descriptionId} name="description" rows={4} defaultValue={profile.description ?? ''}
+        placeholder="Tell clients about yourself and your services."
+        aria-describedby={`${descriptionId}-help`}
+        className={`${FORM_INPUT_BASE} ${FORM_INPUT_VALID} resize-y`} />
+      <p id={`${descriptionId}-help`} className="text-xs text-stone-500">Numbers and phone numbers are not allowed.</p>
+    </div>
     {options.isPending && <p role="status" className="text-sm text-stone-600">Loading categories…</p>}
     {options.isError && <Alert variant="warning">
       Unable to load categories. <Button type="button" variant="outline" size="sm" onClick={() => { void options.refetch(); }}>Retry</Button>

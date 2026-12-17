@@ -2,6 +2,7 @@ import { useId } from 'react';
 import { Input } from '@/components/ui/Input';
 import { PhoneInput } from '@/components/ui/PhoneInput';
 import { Select } from '@/components/ui/Select';
+import { PartnerCategoryDropdown } from '@/features/authentication/components/PartnerCategoryDropdown';
 import { hostRegisterSchema } from '@/features/authentication/schemas/customer-register.schema';
 import { partnerSignupSchema } from '@/features/authentication/schemas/vendor-register.schema';
 import { PortalError } from '../client';
@@ -61,6 +62,7 @@ export function AccountProfileFields({ data, values, change, errorFor, disabled 
     ...(manager ? [[profile('business_name', 'Business or Studio Name'), profile('category_ids', 'Specialties')]] : [[profile('company_name', 'Company Name'), profile('gst_number', 'GSTIN')]]),
     [first, last], [username, email], [phone, city],
   ];
+  if (vendor || manager) rows.push([profile('description', 'Brief description (optional)')]);
   if (!data.id && (vendor || manager)) rows.push([account('plan_id', 'Subscription plan')]);
   if (!data.id) rows.push([account('password1', 'Password'), account('password2', 'Confirm Password')]);
   function render(ref: FieldRef) {
@@ -70,20 +72,30 @@ export function AccountProfileFields({ data, values, change, errorFor, disabled 
     const value = String(fieldValue ?? '');
     const error = errorFor(ref.group, ref.name) ?? undefined;
     const props = { id: `${unique}-${ref.group}-${ref.name}`, name: `${ref.group}.${ref.name}`, label: ref.label, disabled, error };
+    if (ref.name === 'description') return <div className="space-y-1.5">
+      <label htmlFor={props.id} className="block text-xs font-semibold uppercase tracking-wider text-[#421827]/80">{ref.label}</label>
+      <textarea id={props.id} name={props.name} disabled={disabled} value={value} rows={4} aria-invalid={Boolean(error)}
+        aria-describedby={`${props.id}-help${error ? ` ${props.id}-error` : ''}`} onChange={event => change(ref.group, ref.name, event.target.value)} />
+      <p id={`${props.id}-help`} className="text-xs text-stone-500">Numbers and phone numbers are not allowed.</p>
+      {error && <p id={`${props.id}-error`} role="alert" className={s.fieldError}>{error}</p>}
+    </div>;
     if (ref.name === 'phone_number') return <PhoneInput {...props} value={value} onChange={next => change(ref.group, ref.name, next)} />;
     if (ref.name === 'plan_id') return <Select {...props} value={value} options={definition.choices}
       helperText={definition.help_text} onChange={event => change(ref.group, ref.name, event.target.value)} />;
     if (ref.name === 'category_ids') {
       const selected = Array.isArray(fieldValue) ? fieldValue : [];
-      return <fieldset className="space-y-2" disabled={disabled}>
-        <legend className="text-xs font-semibold uppercase tracking-wider text-[#421827]/80">{ref.label}</legend>
-        {definition.choices.map(choice => <label className="flex items-center gap-2 text-sm" key={choice.value}>
-          <input type="checkbox" value={choice.value} checked={selected.includes(choice.value)} onChange={event => change(
-            ref.group, ref.name, event.target.checked ? [...selected, choice.value] : selected.filter(id => id !== choice.value),
-          )} />{choice.label}
-        </label>)}
-        {!definition.choices.length && <p className="text-sm text-stone-500">No categories are available for this account type.</p>}
-        {error && <p role="alert" className={s.fieldError}>{error}</p>}
+      return <fieldset className={`${s.categoryDropdown} min-w-0 space-y-2`} disabled={disabled}>
+        <legend id={`${props.id}-label`} className="text-xs font-semibold uppercase tracking-wider text-[#421827]/80">{ref.label}</legend>
+        {definition.choices.length > 0 ? <PartnerCategoryDropdown
+          categories={definition.choices.map(choice => ({ id: choice.value, name: choice.label }))}
+          categoryLabel={ref.label.toLowerCase()}
+          value={selected}
+          onChange={next => change(ref.group, ref.name, next)}
+          labelledBy={`${props.id}-label`}
+          describedBy={error ? `${props.id}-error` : undefined}
+          invalid={Boolean(error)}
+        /> : <p className="text-sm text-stone-500">No categories are available for this account type.</p>}
+        {error && <p id={`${props.id}-error`} role="alert" className={s.fieldError}>{error}</p>}
       </fieldset>;
     }
     return <Input {...props} required={definition.required}

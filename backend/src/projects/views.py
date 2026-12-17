@@ -269,7 +269,7 @@ class EventVendorListCreateView(generics.ListCreateAPIView):
             return EventVendor.objects.none()
         project = self.get_project()
         qs = EventVendor.objects.filter(project=project).select_related(
-            "project", "vendor__user", "partner__event_manager_profile", "partner__vendor_profile",
+            "project", "vendor__user", "partner__vendor_profile",
         ).prefetch_related("partner__partner_categories", "vendor__user__partner_categories")
 
         category = self.request.query_params.get("category") or self.request.query_params.get("service_type")
@@ -284,7 +284,6 @@ class EventVendorListCreateView(generics.ListCreateAPIView):
         if search:
             qs = qs.filter(
                 Q(vendor__business_name__icontains=search)
-                | Q(partner__event_manager_profile__business_name__icontains=search)
                 | Q(partner__vendor_profile__business_name__icontains=search)
             )
 
@@ -312,7 +311,7 @@ class EventVendorDetailView(generics.RetrieveUpdateDestroyAPIView):
     def get_queryset(self) -> Any:
         project = self.get_project()
         return EventVendor.objects.filter(project=project).select_related(
-            "project", "vendor__user", "partner__event_manager_profile", "partner__vendor_profile",
+            "project", "vendor__user", "partner__vendor_profile",
         ).prefetch_related("partner__partner_categories", "vendor__user__partner_categories")
 
 
@@ -386,7 +385,7 @@ class VendorAssignmentListView(generics.ListAPIView):
     )
     def get_queryset(self) -> Any:
         user = self.request.user
-        if not (hasattr(user, "vendor_profile") or hasattr(user, "event_manager_profile")):
+        if not hasattr(user, "vendor_profile"):
             return EventVendor.objects.none()
 
         qs = (
@@ -407,7 +406,7 @@ class VendorAssignmentActionView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request: Request, assignment_id: Any) -> Response:
-        if not (hasattr(request.user, "vendor_profile") or hasattr(request.user, "event_manager_profile")):
+        if not hasattr(request.user, "vendor_profile"):
             return Response({"detail": "Partner account required."}, status=status.HTTP_403_FORBIDDEN)
 
         assignment = get_object_or_404(
@@ -424,7 +423,7 @@ class VendorAssignmentActionView(APIView):
 
     @transaction.atomic
     def patch(self, request: Request, assignment_id: Any) -> Response:
-        if not (hasattr(request.user, "vendor_profile") or hasattr(request.user, "event_manager_profile")):
+        if not hasattr(request.user, "vendor_profile"):
             return Response({"detail": "Partner account required."}, status=status.HTTP_403_FORBIDDEN)
 
         assignment = get_object_or_404(
@@ -532,7 +531,7 @@ class EventMarketplaceEnquiryView(APIView):
                     return existing_assignment_response(existing)
 
                 is_vendor = partner.user_type == UserType.VENDOR
-                profile = getattr(partner, "vendor_profile" if is_vendor else "event_manager_profile", None)
+                profile = getattr(partner, "vendor_profile", None)
                 if profile is None:
                     raise ValidationError({"detail": "Complete your partner profile before submitting an enquiry."})
 

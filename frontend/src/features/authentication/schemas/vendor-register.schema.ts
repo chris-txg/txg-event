@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { validateCountryPhone } from '@/lib/utils/phoneValidation';
 
+export const PARTNER_DESCRIPTION_NUMBER_PATTERN = /\p{N}/u;
+export const PARTNER_DESCRIPTION_NUMBER_ERROR = 'Numbers are not allowed in the description. Please remove any phone numbers or other numeric characters.';
+
 const partnerRegistrationFields = z
   .object({
     email: z
@@ -46,6 +49,7 @@ const partnerRegistrationFields = z
       .trim()
       .min(2, 'Business name is required (at least 2 characters)')
       .max(255),
+    description: z.string().trim().refine(value => !PARTNER_DESCRIPTION_NUMBER_PATTERN.test(value), PARTNER_DESCRIPTION_NUMBER_ERROR).optional(),
     city: z
       .string()
       .trim()

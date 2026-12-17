@@ -6,7 +6,7 @@ from django.contrib.auth.models import AbstractUser
 from django.db import models
 from django.utils import timezone
 
-from accounts.validators import validate_gst_number, validate_pan_number
+from accounts.validators import validate_gst_number, validate_pan_number, validate_partner_description
 from core.model_identifiers import PortalIdentifiedModel
 
 
@@ -154,17 +154,7 @@ class CustomerProfile(models.Model):
         return f"{name} ({self.customer_type})"
 
 
-class EventManagerProfile(PortalIdentifiedModel):
-    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="event_manager_profile")
-    business_name = models.CharField(max_length=255)
-    city = models.CharField(max_length=100)
-
-    class Meta:
-        db_table = "management_portal_eventmanagerprofile"
-
-
-class VendorProfile(models.Model):
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+class VendorProfile(PortalIdentifiedModel):
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
@@ -175,7 +165,11 @@ class VendorProfile(models.Model):
     partner_type = models.CharField(max_length=20, default='SERVICE_PROVIDER', db_index=True)
     # Historical category code retained for existing records. Account categories are the source of truth.
     business_category = models.CharField(max_length=30, default='OTHER', db_index=True)
-    description = models.TextField(blank=True, null=True)
+    description = models.TextField(
+        blank=True, null=True, verbose_name="Brief description",
+        validators=[validate_partner_description],
+        help_text="Numbers and phone numbers are not allowed.",
+    )
     gst_number = models.CharField(
         max_length=15,
         blank=True,
@@ -208,8 +202,8 @@ class VendorProfile(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        verbose_name = 'Vendor Profile'
-        verbose_name_plural = 'Vendor Profiles'
+        verbose_name = 'Partner Profile'
+        verbose_name_plural = 'Partner Profiles'
         ordering = ['-created_at']
         indexes = [
             models.Index(fields=['business_category', 'city']),
@@ -220,8 +214,9 @@ class VendorProfile(models.Model):
         return self.business_name
 
     def service_categories(self):
+        audience = "for_event_managers" if self.user.user_type == UserType.EVENT_MANAGER else "for_service_providers"
         return [category for category in self.user.partner_categories.all()
-                if category.is_active and category.for_service_providers]
+                if category.is_active and getattr(category, audience)]
 
     def service_category_names(self):
         return ", ".join(category.name for category in self.service_categories())

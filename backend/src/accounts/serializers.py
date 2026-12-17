@@ -10,7 +10,6 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from accounts.models import (
     AuditLog,
     CustomerProfile,
-    EventManagerProfile,
     InquiryStatus,
     RoleChoices,
     UserType,
@@ -130,7 +129,7 @@ class VendorProfileSerializer(serializers.ModelSerializer):
     def update(self, instance, validated_data):
         ids = validated_data.pop("category_ids", None)
         legacy_code = validated_data.pop("business_category", None)
-        categories = resolve_partner_categories(UserType.VENDOR, ids, legacy_code) if ids is not None or legacy_code else None
+        categories = resolve_partner_categories(instance.user.user_type, ids, legacy_code) if ids is not None or legacy_code else None
         profile = super().update(instance, validated_data)
         if categories is not None:
             profile.user.partner_categories.set(categories)
@@ -168,35 +167,11 @@ class UserSummarySerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
-class EventManagerProfileSerializer(serializers.ModelSerializer):
-    categories = PartnerCategoryLabelSerializer(source="user.partner_categories", many=True, read_only=True)
-
-    class Meta:
-        model = EventManagerProfile
-        fields = ("business_name", "city", "categories")
-
-
-class EventManagerProfileUpdateSerializer(EventManagerProfileSerializer):
-    category_ids = serializers.ListField(child=PortalIDField(), allow_empty=False, required=False, write_only=True)
-
-    class Meta(EventManagerProfileSerializer.Meta):
-        fields = (*EventManagerProfileSerializer.Meta.fields, "category_ids")
-
-    @transaction.atomic
-    def update(self, instance, validated_data):
-        ids = validated_data.pop("category_ids", None)
-        categories = resolve_partner_categories(UserType.EVENT_MANAGER, ids) if ids is not None else None
-        profile = super().update(instance, validated_data)
-        if categories is not None:
-            profile.user.partner_categories.set(categories)
-        return profile
-
-
 class UserProfileSerializer(serializers.ModelSerializer):
     """Detailed serializer for current user profile view and updates."""
     customer_profile = CustomerProfileSerializer(read_only=True)
     vendor_profile = VendorProfileSerializer(read_only=True)
-    event_manager_profile = EventManagerProfileSerializer(read_only=True)
+    event_manager_profile = serializers.SerializerMethodField()
     avatar = serializers.ImageField(required=False, allow_null=True)
 
     class Meta:
@@ -222,6 +197,17 @@ class UserProfileSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
         read_only_fields = ["id", "username", "email", "user_type", "role", "is_verified", "is_superuser", "is_staff", "created_at", "updated_at"]
+
+    def get_event_manager_profile(self, user):
+        if user.user_type == UserType.EVENT_MANAGER and hasattr(user, "vendor_profile"):
+            return VendorProfileSerializer(user.vendor_profile, context=self.context).data
+        return None
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if instance.user_type == UserType.EVENT_MANAGER:
+            data["vendor_profile"] = None
+        return data
 
     def validate_avatar(self, value: Any) -> Any:
         if value:
@@ -267,7 +253,7 @@ class RegisterSerializer(serializers.ModelSerializer):
     password_confirm = serializers.CharField(write_only=True, required=True, style={"input_type": "password"})
     customer_profile = CustomerProfileSerializer(required=False)
     vendor_profile = VendorProfileSerializer(required=False)
-    event_manager_profile = EventManagerProfileSerializer(required=False, write_only=True)
+    event_manager_profile = VendorProfileSerializer(required=False, write_only=True)
     category_ids = serializers.ListField(
         child=PortalIDField(),
         allow_empty=False, required=False, write_only=True,
@@ -331,8 +317,11 @@ class RegisterSerializer(serializers.ModelSerializer):
                 category_ids = vendor_data.get("category_ids")
             attrs["partner_categories"] = resolve_partner_categories(user_type, category_ids, vendor_data.get("business_category"))
         elif user_type == UserType.EVENT_MANAGER:
-            if "event_manager_profile" not in attrs:
+            manager_data = attrs.get("event_manager_profile") or vendor_data
+            if not manager_data:
                 raise serializers.ValidationError({"event_manager_profile": {"business_name": "Provide your studio or business details."}})
+            if category_ids is None:
+                category_ids = manager_data.get("category_ids")
             attrs["partner_categories"] = resolve_partner_categories(user_type, category_ids)
         elif user_type == UserType.PARTICIPANT:
             attrs.pop("customer_profile", None)
@@ -573,8 +562,8 @@ class EventManagerDirectorySerializer(serializers.ModelSerializer):
     categories = PartnerCategoryLabelSerializer(source="user.marketplace_categories", many=True, read_only=True)
 
     class Meta:
-        model = EventManagerProfile
-        fields = ("id", "business_name", "city", "categories")
+        model = VendorProfile
+        fields = ("id", "business_name", "city", "categories", "description")
         read_only_fields = fields
 
 

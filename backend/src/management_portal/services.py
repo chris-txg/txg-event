@@ -170,6 +170,8 @@ def save_record(actor, resource, obj, data):
         if profile:
             obj = profile.save(commit=False)
             obj.user = account
+            if resource.key in ("event-managers", "vendors"):
+                obj.partner_type = "EVENT_MANAGER" if resource.key == "event-managers" else "SERVICE_PROVIDER"
             obj.save()
             profile.save_m2m()
             if "category_ids" in profile.cleaned_data:

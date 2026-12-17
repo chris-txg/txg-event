@@ -18,7 +18,6 @@ from accounts.models import (
     AuditAction,
     AuditLog,
     CustomerProfile,
-    EventManagerProfile,
     InquiryStatus,
     UserType,
     VendorInquiry,
@@ -32,7 +31,6 @@ from accounts.serializers import (
     ChangePasswordSerializer,
     CustomerProfileSerializer,
     EventManagerDirectorySerializer,
-    EventManagerProfileUpdateSerializer,
     LoginSerializer,
     LogoutSerializer,
     ParticipantRegisterSerializer,
@@ -212,7 +210,7 @@ class CurrentUserProfileView(generics.RetrieveUpdateAPIView):
 
     def get_object(self) -> Any:
         from django.contrib.auth import get_user_model
-        return get_user_model().objects.select_related("customer_profile", "vendor_profile", "event_manager_profile").prefetch_related("partner_categories").get(pk=self.request.user.pk)
+        return get_user_model().objects.select_related("customer_profile", "vendor_profile").prefetch_related("partner_categories").get(pk=self.request.user.pk)
 
     def perform_update(self, serializer: UserProfileSerializer) -> None:
         user = serializer.save()
@@ -240,27 +238,22 @@ class CustomerProfileDetailView(generics.RetrieveUpdateAPIView):
 class VendorProfileDetailView(generics.RetrieveUpdateAPIView):
     permission_classes = [IsAuthenticated, IsNotParticipant]
     serializer_class = VendorProfileSerializer
+    account_type = UserType.VENDOR
 
     @extend_schema(
         tags=["Accounts"],
         summary="Retrieve or update vendor business profile",
     )
     def get_object(self) -> Any:
-        if self.request.user.user_type != UserType.VENDOR:
-            self.permission_denied(self.request, message="Only Service Providers have a vendor profile.")
-        profile, _ = VendorProfile.objects.get_or_create(user=self.request.user)
+        if self.request.user.user_type != self.account_type:
+            self.permission_denied(self.request, message=f"Only {self.account_type.label} accounts can access this profile.")
+        partner_type = "EVENT_MANAGER" if self.account_type == UserType.EVENT_MANAGER else "SERVICE_PROVIDER"
+        profile, _ = VendorProfile.objects.get_or_create(user=self.request.user, defaults={"partner_type": partner_type})
         return profile
 
 
-class EventManagerProfileDetailView(generics.RetrieveUpdateAPIView):
-    permission_classes = [IsAuthenticated, IsNotParticipant]
-    serializer_class = EventManagerProfileUpdateSerializer
-
-    def get_object(self):
-        if self.request.user.user_type != UserType.EVENT_MANAGER:
-            self.permission_denied(self.request, message="Only Event Managers have an Event Manager profile.")
-        profile, _ = EventManagerProfile.objects.get_or_create(user=self.request.user)
-        return profile
+class EventManagerProfileDetailView(VendorProfileDetailView):
+    account_type = UserType.EVENT_MANAGER
 
 
 class RoleUpgradeView(APIView):
@@ -551,7 +544,7 @@ class VendorDirectoryListView(generics.ListAPIView):
         ],
     )
     def get_queryset(self) -> Any:
-        qs = VendorProfile.objects.select_related("user").prefetch_related("user__partner_categories")
+        qs = VendorProfile.objects.filter(user__user_type=UserType.VENDOR).select_related("user").prefetch_related("user__partner_categories")
 
         category = self.request.query_params.get("category")
         if category:
@@ -614,7 +607,7 @@ class EventManagerDirectoryListView(generics.ListAPIView):
         return super().get(request, *args, **kwargs)
 
     def get_queryset(self) -> Any:
-        qs = EventManagerProfile.objects.filter(
+        qs = VendorProfile.objects.filter(
             user__user_type=UserType.EVENT_MANAGER, user__is_active=True,
         ).select_related("user").prefetch_related(
             Prefetch(
@@ -634,7 +627,7 @@ class EventManagerDirectoryListView(generics.ListAPIView):
 
         search = self.request.query_params.get("search", "").strip()
         if search:
-            qs = qs.filter(Q(business_name__icontains=search) | Q(city__icontains=search))
+            qs = qs.filter(Q(business_name__icontains=search) | Q(city__icontains=search) | Q(description__icontains=search))
 
         return qs.order_by("business_name", "id")
 
@@ -647,7 +640,7 @@ class VendorPublicDetailView(generics.RetrieveAPIView):
     serializer_class = VendorDirectorySerializer
     lookup_field = "id"
     lookup_url_kwarg = "id"
-    queryset = VendorProfile.objects.select_related("user").prefetch_related("user__partner_categories")
+    queryset = VendorProfile.objects.filter(user__user_type=UserType.VENDOR).select_related("user").prefetch_related("user__partner_categories")
 
     @extend_schema(
         tags=["Vendors Directory"],
@@ -674,7 +667,7 @@ class VendorInquiryCreateView(APIView):
         },
     )
     def post(self, request: Request, id: Any) -> Response:
-        vendor = get_object_or_404(VendorProfile.objects.select_related("user"), id=id)
+        vendor = get_object_or_404(VendorProfile.objects.select_related("user"), id=id, user__user_type=UserType.VENDOR)
 
         serializer = VendorInquiryCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -739,7 +732,7 @@ class VendorInquiryListView(generics.ListAPIView):
         user = self.request.user
         qs = VendorInquiry.objects.select_related("vendor__user", "project").prefetch_related("replies", "vendor__user__partner_categories")
 
-        if hasattr(user, "vendor_profile"):
+        if user.user_type == UserType.VENDOR and hasattr(user, "vendor_profile"):
             qs = qs.filter(vendor=user.vendor_profile)
             if self.request.query_params.get("unread") == "true":
                 qs = qs.filter(unread_for_vendor=True)
@@ -771,7 +764,7 @@ class VendorInquiryDetailView(generics.RetrieveUpdateAPIView):
     def get_queryset(self) -> Any:
         user = self.request.user
         qs = VendorInquiry.objects.select_related("vendor__user", "project").prefetch_related("replies", "vendor__user__partner_categories")
-        if hasattr(user, "vendor_profile"):
+        if user.user_type == UserType.VENDOR and hasattr(user, "vendor_profile"):
             return qs.filter(vendor=user.vendor_profile)
         return qs.filter(Q(sender=user) | Q(sender__isnull=True, sender_email__iexact=user.email))
 
@@ -781,7 +774,7 @@ class VendorInquiryDetailView(generics.RetrieveUpdateAPIView):
         inquiry = serializer.save()
         user = self.request.user
         now = timezone.now()
-        if hasattr(user, "vendor_profile") and inquiry.vendor_id == user.vendor_profile.id:
+        if user.user_type == UserType.VENDOR and hasattr(user, "vendor_profile") and inquiry.vendor_id == user.vendor_profile.id:
             inquiry.unread_for_vendor = False
             inquiry.vendor_last_read_at = now
         else:
@@ -808,7 +801,7 @@ class VendorInquiryReplyView(APIView):
 
     def post(self, request: Request, id: Any) -> Response:
         user = request.user
-        is_vendor = hasattr(user, "vendor_profile")
+        is_vendor = user.user_type == UserType.VENDOR and hasattr(user, "vendor_profile")
         if is_vendor:
             inquiry = get_object_or_404(VendorInquiry, id=id, vendor=user.vendor_profile)
         else:

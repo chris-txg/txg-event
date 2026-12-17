@@ -6,7 +6,7 @@ from django.db import transaction
 from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied
 
-from accounts.models import EventManagerProfile, User, UserType, VendorProfile
+from accounts.models import User, UserType, VendorProfile
 from management_portal.host_credits import apply_event_creation_credit
 from projects.assignment_workflow import PENDING_ASSIGNMENT_STATUSES, change_assignment_status
 from projects.models import EventProject, EventProjectDocument, EventVendor
@@ -366,7 +366,7 @@ class EventVendorListSerializer(EventVendorWorkflowSerializer):
 
     def get_vendor_category(self, assignment) -> str:
         profile = assignment.partner_profile
-        if isinstance(profile, VendorProfile):
+        if profile:
             return profile.service_category_names()
         return ", ".join(category.name for category in assignment.partner.partner_categories.all()
                          if category.is_active and category.for_event_managers)
@@ -417,9 +417,7 @@ class EventVendorCreateSerializer(EventVendorListSerializer):
             raise serializers.ValidationError({"partner_id": "Provide either a partner account ID or a vendor profile ID."})
         identifier = "vendor_id" if vendor_id else "partner_id"
         if vendor_id:
-            profile = VendorProfile.objects.select_related("user").filter(pk=vendor_id).first()
-            if profile is None:
-                profile = EventManagerProfile.objects.select_related("user").filter(pk=vendor_id).first()
+            profile = VendorProfile.objects.select_related("user").filter(pk=vendor_id, user__user_type__in=(UserType.VENDOR, UserType.EVENT_MANAGER)).first()
             if profile is None:
                 raise serializers.ValidationError({identifier: "The specified partner profile does not exist."})
             partner = profile.user
@@ -427,7 +425,7 @@ class EventVendorCreateSerializer(EventVendorListSerializer):
             partner = User.objects.filter(pk=partner_id, user_type__in=(UserType.VENDOR, UserType.EVENT_MANAGER)).first()
             if partner is None:
                 raise serializers.ValidationError({identifier: "The specified partner account does not exist."})
-            profile = getattr(partner, "vendor_profile" if partner.user_type == UserType.VENDOR else "event_manager_profile", None)
+            profile = getattr(partner, "vendor_profile", None)
             if profile is None:
                 raise serializers.ValidationError({identifier: "The partner must have a business profile."})
         if project.owner_id == partner.pk:
@@ -437,19 +435,16 @@ class EventVendorCreateSerializer(EventVendorListSerializer):
                 {identifier: "This partner is already added to this event project."}
             )
         attrs["partner_id"] = partner.pk
-        attrs["vendor_id"] = profile.pk if isinstance(profile, VendorProfile) else None
+        attrs["vendor_id"] = profile.pk if partner.user_type == UserType.VENDOR else None
         category_id = attrs.pop("category_id", None)
         if category_id or not attrs.get("service_type"):
-            categories = (
-                profile.service_categories() if isinstance(profile, VendorProfile)
-                else list(partner.partner_categories.filter(is_active=True, for_event_managers=True))
-            )
+            categories = profile.service_categories()
             if category_id:
                 category = next((category for category in categories if category.pk == category_id), None)
                 if not category:
                     raise serializers.ValidationError({"category_id": "Choose an active category offered by this partner."})
                 attrs["service_type"] = category.name
-            elif isinstance(profile, VendorProfile):
+            elif partner.user_type == UserType.VENDOR:
                 attrs["service_type"] = profile.service_category_code() or "Uncategorized"
             else:
                 attrs["service_type"] = categories[0].name if categories else "Event Manager"

@@ -20,6 +20,7 @@ export interface VendorProfile {
   business_name: string;
   categories: PartnerCategory[];
   city: string;
+  description?: string | null;
   verification_status: VerificationStatus;
   is_verified_vendor?: boolean;
   years_in_business?: number;
@@ -44,7 +45,7 @@ export interface User {
   is_staff?: boolean;
   customer_profile?: CustomerProfile | null;
   vendor_profile?: VendorProfile | null;
-  event_manager_profile?: { business_name: string; city: string; categories: PartnerCategory[] } | null;
+  event_manager_profile?: VendorProfile | null;
   created_at?: string;
 }
 

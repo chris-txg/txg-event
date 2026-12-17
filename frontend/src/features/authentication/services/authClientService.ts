@@ -49,6 +49,7 @@ export const authClientService = {
       password,
       password_confirm,
       business_name,
+      description,
       category_ids,
       city,
     } = data;
@@ -62,7 +63,11 @@ export const authClientService = {
       password_confirm,
       user_type: userType,
       category_ids,
-      [userType === 'VENDOR' ? 'vendor_profile' : 'event_manager_profile']: { business_name, city },
+      [userType === 'VENDOR' ? 'vendor_profile' : 'event_manager_profile']: {
+        business_name,
+        city,
+        ...(description ? { description } : {}),
+      },
     };
     return bffFetch<AuthResponse>(BFF_ENDPOINTS.AUTH.REGISTER, {
       method: 'POST',

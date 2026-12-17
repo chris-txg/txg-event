@@ -19,7 +19,7 @@ import { Button } from '@/components/ui/Button';
 import { Alert } from '@/components/ui/Alert';
 import { Card, CardHeader, CardTitle, CardDescription } from '@/components/ui/Card';
 import { Store, User, Mail, Lock, MapPin, ArrowRight } from 'lucide-react';
-import { scrollToFirstFormError } from '@/lib/utils/formValidation';
+import { FORM_INPUT_BASE, FORM_INPUT_INVALID, FORM_INPUT_VALID, scrollToFirstFormError } from '@/lib/utils/formValidation';
 
 export function PartnerRegisterForm({ userType }: { userType: 'VENDOR' | 'EVENT_MANAGER' }) {
   const router = useRouter();
@@ -40,6 +40,7 @@ export function PartnerRegisterForm({ userType }: { userType: 'VENDOR' | 'EVENT_
     resolver: zodResolver(partnerSignupSchema),
     defaultValues: {
       business_name: '',
+      description: '',
       category_ids: [],
       first_name: '',
       last_name: '',
@@ -145,6 +146,21 @@ export function PartnerRegisterForm({ userType }: { userType: 'VENDOR' | 'EVENT_
               />
             )}
           />
+        </div>
+
+        <div className="space-y-1.5">
+          <label htmlFor="signup-description" className="block text-xs font-semibold uppercase tracking-wider text-[#421827]/80">Brief Description (optional)</label>
+          <textarea
+            id="signup-description"
+            rows={4}
+            placeholder="Tell clients about yourself, your experience and the services you offer."
+            aria-invalid={Boolean(errors.description)}
+            aria-describedby={errors.description ? 'signup-description-help signup-description-error' : 'signup-description-help'}
+            className={`${FORM_INPUT_BASE} ${errors.description ? FORM_INPUT_INVALID : FORM_INPUT_VALID} resize-y`}
+            {...register('description')}
+          />
+          <p id="signup-description-help" className="text-xs text-stone-500">This description will appear on your public marketplace profile. Numbers and phone numbers are not allowed.</p>
+          {errors.description?.message && <p id="signup-description-error" role="alert" className="text-xs text-rose-600">{errors.description.message}</p>}
         </div>
 
         {/* Contact person details */}
