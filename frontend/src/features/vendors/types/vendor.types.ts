@@ -128,12 +128,12 @@ export interface VendorProjectAssignment {
   id: string;
   project_id: string;
   project_name: string;
+  project_created_at: string;
   event_city: string;
   event_country: string;
   proposed_date?: string | null;
   event_format?: string;
   organiser_name?: string;
-  official_email?: string;
   service_type: string;
   status: EventVendorStatus;
   status_display: string;
@@ -141,6 +141,8 @@ export interface VendorProjectAssignment {
   proposed_quote?: string | number | null;
   marketplace_message?: string;
   marketplace_submitted_at?: string | null;
+  created_by?: string | null;
+  recipient_id?: string | null;
   notes: string;
   created_at: string;
   updated_at: string;

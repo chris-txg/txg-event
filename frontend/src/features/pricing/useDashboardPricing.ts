@@ -37,6 +37,8 @@ export type PartnerSubscription = {
   created_at: string;
   current_period_end: string | null;
   cancel_at_period_end: boolean;
+  replacement?: { kind: 'upgraded' | 'switched'; plan_name: string; replaced_at: string } | null;
+  expired?: boolean;
 };
 
 export type PartnerPricing = {
@@ -55,7 +57,9 @@ type DashboardPricing = { kind: 'host'; pricing: HostPricing; remaining_credits:
 export const dashboardPricingKey = (user?: { id: string; user_type: string } | null) => ['dashboard-pricing', user?.id, user?.user_type] as const;
 
 export function hasValidPartnerPlan(pricing?: DashboardPricing) {
-  return Boolean(pricing && pricing.kind !== 'host' && pricing.has_valid_subscription);
+  if (!pricing || pricing.kind === 'host' || !pricing.has_valid_subscription) return false;
+  const expiry = pricing.current_subscription?.current_period_end;
+  return !expiry || Date.parse(expiry) > Date.now();
 }
 
 export async function fetchDashboardPricing(signal?: AbortSignal) {

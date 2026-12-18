@@ -176,6 +176,7 @@ def choose_plan(user, plan_id, *, test_activation=False, replaces_subscription_i
             **snapshot,
             status=PartnerSubscription.Status.ACTIVE,
             billing_cycles=1,
+            current_period_start=period_start,
             current_period_end=period_start + relativedelta(months=plan.billing_period_months),
         )
 
@@ -209,8 +210,14 @@ def reconcile(subscription, remote):
     if not isinstance(count, int) or count < 0:
         raise GatewayError()
     subscription.paid_cycles = count
+    period_start = remote.get("current_start")
     period_end = remote.get("current_end")
+    previous_period_end = subscription.current_period_end
     subscription.current_period_end = datetime.fromtimestamp(period_end, tz=datetime_timezone.utc) if period_end else None
+    if period_start:
+        subscription.current_period_start = datetime.fromtimestamp(period_start, tz=datetime_timezone.utc)
+    elif subscription.current_period_end != previous_period_end:
+        subscription.current_period_start = None
     final_period = (
         remote_status == "completed" and subscription.current_period_end is not None
         and subscription.current_period_end > timezone.now()
@@ -229,7 +236,7 @@ def reconcile(subscription, remote):
         subscription.status = PartnerSubscription.Status.PENDING
     if subscription.status == PartnerSubscription.Status.ENDED:
         subscription.cancel_at_period_end = False
-    subscription.save(update_fields=["status", "paid_cycles", "current_period_end", "cancel_at_period_end"])
+    subscription.save(update_fields=["status", "paid_cycles", "current_period_start", "current_period_end", "cancel_at_period_end"])
     return subscription
 
 
@@ -275,18 +282,25 @@ def refresh_payment_link(subscription, *, cancel):
 
 
 def activate_one_time_subscription(subscription):
-    open_subscriptions(subscription.user).exclude(GATEWAY_CHECKOUT).update(status=PartnerSubscription.Status.ENDED)
     period_start = timezone.localtime(timezone.now(), timezone.get_default_timezone())
-    replaced = subscription.replaces_subscription
+    direct = PartnerSubscription.objects.filter(
+        user=subscription.user, is_test=False, status__in=OPEN_STATUSES,
+    ).exclude(GATEWAY_CHECKOUT)
+    replaced = subscription.replaces_subscription or direct.filter(status=PartnerSubscription.Status.ACTIVE).first()
+    subscription.replaces_subscription = None
     if replaced and replaced.status == PartnerSubscription.Status.ACTIVE:
         replaced.status = PartnerSubscription.Status.ENDED
         if replaced.current_period_end is None or replaced.current_period_end > period_start:
             replaced.current_period_end = period_start
+            subscription.replaces_subscription = replaced
         replaced.save(update_fields=["status", "current_period_end"])
+    # End direct plans that expired during checkout as well as any remaining open direct plans.
+    direct.update(status=PartnerSubscription.Status.ENDED)
     subscription.status = PartnerSubscription.Status.ACTIVE
     subscription.paid_cycles = 1
+    subscription.current_period_start = period_start
     subscription.current_period_end = period_start + relativedelta(months=subscription.billing_period_months)
-    subscription.save(update_fields=["status", "paid_cycles", "current_period_end"])
+    subscription.save(update_fields=["status", "paid_cycles", "current_period_start", "current_period_end", "replaces_subscription"])
 
 
 def request_order_refund(order_id, amount, checkout_id):

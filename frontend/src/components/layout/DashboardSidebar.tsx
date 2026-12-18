@@ -14,10 +14,12 @@ import {
   X,
   Store,
   Mail,
+  LayoutDashboard,
 } from 'lucide-react';
 import { useAuth } from '@/features/authentication/context/AuthContext';
 import { isPartnerAccount } from '@/features/pricing/plan-routing';
 import { vendorClientService } from '@/features/vendors/services/vendorClientService';
+import { useUnreadInquiryCount } from '@/features/vendors/hooks/useUnreadInquiryCount';
 import { APP_ROUTES } from '@/config/endpoints';
 
 export interface DashboardSidebarProps {
@@ -38,19 +40,7 @@ export function DashboardSidebar({ isOpen = false, onClose }: DashboardSidebarPr
   const [modalFeature, setModalFeature] = useState<string | null>(null);
   const [currentYear, setCurrentYear] = useState<string>('');
 
-  const { data: newInquiryCount = 0 } = useQuery({
-    queryKey: ['vendor-inquiries-new-count', user?.id],
-    queryFn: async () => {
-      const res = await vendorClientService.getInquiries({ unread: true });
-      if (!res.ok || !res.data) return 0;
-      const list = Array.isArray(res.data) ? res.data : res.data.results ?? [];
-      return list.length;
-    },
-    enabled: mounted && Boolean(user?.id),
-    refetchOnMount: 'always',
-    refetchInterval: 30 * 1000,
-    staleTime: 30 * 1000,
-  });
+  const { data: newInquiryCount = 0 } = useUnreadInquiryCount(user?.id, mounted);
 
   const { data: pendingProjectRequestCount = 0 } = useQuery({
     queryKey: ['vendor-assignments-pending-count', user?.id],
@@ -111,7 +101,7 @@ export function DashboardSidebar({ isOpen = false, onClose }: DashboardSidebarPr
         <div className="space-y-1">
           <div className="flex items-center justify-between px-3">
             <p className="text-[11px] font-semibold tracking-wider uppercase text-stone-400">
-              {isPartner ? 'Vendor Portal' : 'Workspace'}
+              {isPartner ? 'Partner Workspace' : 'Workspace'}
             </p>
             {onClose && (
               <button
@@ -129,6 +119,18 @@ export function DashboardSidebar({ isOpen = false, onClose }: DashboardSidebarPr
           {isPartner ? (
             <>
               <Link
+                href={APP_ROUTES.SERVICES}
+                aria-current={activePath === APP_ROUTES.SERVICES ? 'page' : undefined}
+                className={`flex items-center gap-2.5 px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
+                  activePath === APP_ROUTES.SERVICES
+                    ? 'bg-[#5C2337] text-white shadow-sm'
+                    : 'text-stone-300 hover:bg-[#5C2337]/50 hover:text-white'
+                }`}
+              >
+                <LayoutDashboard className="w-4 h-4 text-[#A84A63]" aria-hidden="true" />
+                <span>Dashboard</span>
+              </Link>
+              <Link
                 href="/inquiries"
                 className={`flex items-center justify-between px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
                   isInquiriesActive
@@ -138,7 +140,7 @@ export function DashboardSidebar({ isOpen = false, onClose }: DashboardSidebarPr
               >
                 <div className="flex items-center gap-2.5">
                   <Mail className="w-4 h-4 text-[#A84A63]" />
-                  <span>Inquiries Inbox</span>
+                  <span>{user?.user_type === 'EVENT_MANAGER' ? 'Sent Inquiries' : 'Inquiries Inbox'}</span>
                 </div>
                 {newInquiryCount > 0 && (
                   <span className="min-w-[20px] h-5 px-1.5 rounded-full inline-flex items-center justify-center bg-amber-400 text-[#421827] text-[11px] font-extrabold shadow-xs">

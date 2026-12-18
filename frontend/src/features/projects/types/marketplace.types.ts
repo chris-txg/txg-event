@@ -3,6 +3,7 @@ import type { EventVendorStatus } from '@/features/vendors/types/vendor.types';
 export type MarketplaceEvent = {
   id: string;
   project_name: string;
+  created_at: string;
   event_category: string;
   event_city: string;
   event_state: string;
@@ -21,7 +22,7 @@ export type MarketplaceQuota = {
   monthly_limit: number | null;
   used: number;
   remaining: number | null;
-  period_end: string;
+  period_end: string | null;
 };
 
 export type MarketplaceSubmission = {

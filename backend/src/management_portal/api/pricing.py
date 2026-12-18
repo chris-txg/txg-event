@@ -1,5 +1,8 @@
+from dateutil.relativedelta import relativedelta
 from django.db.models import Q
+from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
+from rest_framework.fields import DateTimeField
 
 from accounts.models import UserType
 from management_portal.host_credits import remaining_host_credits
@@ -15,6 +18,53 @@ from management_portal.subscriptions import (
 )
 
 from .serializers import HostPricingSerializer, PartnerPlanSerializer, PartnerSubscriptionSerializer
+
+
+def paid_activation_date(subscription):
+    if not subscription.paid_cycles or subscription.checkout_cancelled_at or subscription.razorpay_refund_id:
+        return None
+    if subscription.current_period_start:
+        return subscription.current_period_start
+    if not subscription.current_period_end:
+        return None
+    # Older paid plans only recorded their expiry. Use it when it represents a full
+    # billing period, and leave ambiguous historical activations unclassified.
+    period_end = timezone.localtime(subscription.current_period_end, timezone.get_default_timezone())
+    start = period_end - relativedelta(months=subscription.billing_period_months)
+    return start if start >= subscription.created_at else None
+
+
+def subscription_history(recent, expired_ids):
+    by_id = {item.pk: item for item in recent}
+    activations = [(paid_activation_date(item), item) for item in recent]
+    activations = sorted((pair for pair in activations if pair[0]), key=lambda pair: pair[0])
+    replacements = {}
+    for activated_at, replacement in activations:
+        previous = by_id.get(replacement.replaces_subscription_id)
+        if previous is None and replacement.replaces_subscription_id is None:
+            # Free-to-paid upgrades before replacement links were recorded kept the
+            # original free expiry. The first paid activation inside that period is its upgrade.
+            previous = next((item for item in recent if (
+                item.price == 0 and item.status == PartnerSubscription.Status.ENDED
+                and item.current_period_end and item.created_at <= activated_at < item.current_period_end
+            )), None)
+        if previous and previous.status == PartnerSubscription.Status.ENDED and (
+            previous.current_period_end is None or activated_at <= previous.current_period_end
+        ):
+            replacements.setdefault(previous.pk, {
+                "kind": "upgraded" if previous.price == 0 else "switched",
+                "plan_name": replacement.plan_name,
+                "replaced_at": DateTimeField().to_representation(activated_at),
+            })
+
+    return [
+        {
+            **PartnerSubscriptionSerializer(item).data,
+            "replacement": replacements.get(item.pk),
+            "expired": item.pk in expired_ids and item.pk not in replacements,
+        }
+        for item in recent
+    ]
 
 
 def dashboard_pricing_data(user):
@@ -50,7 +100,7 @@ def dashboard_pricing_data(user):
             "monthly_quote_limit": current.plan.monthly_quote_limit,
         } if current else None,
         "pending_subscription": PartnerSubscriptionSerializer(pending).data if pending else None,
-        "recent_subscriptions": PartnerSubscriptionSerializer(recent, many=True).data,
+        "recent_subscriptions": subscription_history(recent, expired_ids),
         "has_valid_subscription": any(is_valid_subscription(item) for item in subscriptions),
         "has_used_free_plan": has_used_free_plan(user),
         "checkout_available": checkout_available(),

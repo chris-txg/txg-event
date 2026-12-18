@@ -131,7 +131,7 @@ function PlanEditor({ plan, defaultAudience, onSaved, onCancel }: {
     </div>
     <p className={s.help}>Leave the quotation allowance blank for unlimited quotations.</p>
     <div className={s.registrationRow}>
-      <Field label="Quotations per month">
+      <Field label="Quotations per plan period">
         <input name="monthly_quote_limit" type="number" min="0" step="1" defaultValue={plan?.monthly_quote_limit ?? ''} />
       </Field>
       <Field label="Listing placement"><select name="listing_placement" defaultValue={plan?.listing_placement ?? 'standard'}>
@@ -230,7 +230,7 @@ function PartnerPlansPage({ plans }: { plans: PartnerPlan[] }) {
         </form>
         <div className={s.tableWrap}>
           <table className={s.table}>
-            <thead><tr><th>Plan</th><th>Available to</th><th>Price</th><th>Monthly quote limit</th><th>Status</th><th className={s.actionColumn}>Actions</th></tr></thead>
+            <thead><tr><th>Plan</th><th>Available to</th><th>Price</th><th>Quote limit per plan period</th><th>Status</th><th className={s.actionColumn}>Actions</th></tr></thead>
             <tbody>
               {visiblePlans.length === 0 && <tr><td colSpan={6} className={s.empty}>No plans for this partner type.</td></tr>}
               {visiblePlans.map(plan => <tr key={plan.id}>

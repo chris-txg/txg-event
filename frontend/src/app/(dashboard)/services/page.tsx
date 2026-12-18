@@ -1,70 +1,28 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import {
   ClipboardList,
   Sparkles,
   ArrowRight,
   Lock,
-  Compass,
   Megaphone,
   Palette,
   ShieldCheck,
-  Truck,
   Store,
-  Mail,
   FolderKanban,
 } from 'lucide-react';
 import { useAuth } from '@/features/authentication/context/AuthContext';
+import { isPartnerAccount } from '@/features/pricing/plan-routing';
+import { PartnerDashboard } from '@/features/vendors/components/PartnerDashboard';
 
 export default function ServicesPage() {
   const { user } = useAuth();
-  const router = useRouter();
-  const isVendor = user?.user_type === 'VENDOR';
+  if (!user) return null;
+  if (isPartnerAccount(user)) return <PartnerDashboard user={user} />;
 
-  useEffect(() => {
-    if (isVendor) {
-      router.replace('/inquiries');
-    }
-  }, [isVendor, router]);
-
-  if (isVendor) {
-    return null;
-  }
-
-  const services = isVendor
-    ? [
-        {
-          title: 'Vendor Inquiries Inbox',
-          description:
-            'Review incoming event leads from organisers, update inquiry status, and manage internal notes.',
-          icon: Mail,
-          href: '/inquiries',
-          status: 'active',
-          badge: 'Available Now',
-        },
-        {
-          title: 'Vendor Marketplace Directory',
-          description:
-            'Explore verified event vendors across categories and preview how your public listing appears.',
-          icon: Store,
-          href: '/vendors',
-          status: 'active',
-          badge: 'Available Now',
-        },
-        {
-          title: 'Research & Audience Surveys',
-          description:
-            'Run targeted audience intelligence, survey campaigns, and AI-powered sentiment analysis.',
-          icon: ClipboardList,
-          href: '/surveys',
-          status: 'active',
-          badge: 'Available Now',
-        },
-      ]
-    : [
+  const services = [
         {
           title: 'Research & Audience Surveys',
           description:

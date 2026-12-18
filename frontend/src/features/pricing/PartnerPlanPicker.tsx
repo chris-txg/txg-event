@@ -19,6 +19,7 @@ const formatTerm = (months: number) => months === 1 ? '1 month' : formatPeriod(m
 const billingDate = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeZone: 'Asia/Kolkata' });
 const subscriptionStatus = { pending: 'Pending', active: 'Active', past_due: 'Payment issue', ended: 'Ended' };
 const noticeDuration = 5000;
+const confirmationRetryDelays = [0, 750, 1500, 3000, 5000, 8000];
 
 type PlanAction = { planId: string; action: 'select'; replacesSubscriptionId?: string }
   | { subscriptionId: string; action: 'sync'; automatic?: boolean }
@@ -28,6 +29,44 @@ type PlanAction = { planId: string; action: 'select'; replacesSubscriptionId?: s
 type PlanActionResult = Pick<PartnerSubscription,
   'plan_name' | 'status' | 'is_one_time' | 'cancel_at_period_end' | 'checkout_cancelled_at' | 'refund_requested'
 > & { pricing?: PartnerPricing };
+
+async function requestPlanAction(action: PlanAction, signal?: AbortSignal) {
+  const endpoint = action.action === 'select'
+    ? BFF_ENDPOINTS.PARTNER_SUBSCRIPTIONS.SELECT
+    : BFF_ENDPOINTS.PARTNER_SUBSCRIPTIONS.ACTION(action.subscriptionId, action.action);
+  const body = action.action === 'select'
+    ? { plan_id: action.planId, replaces_subscription_id: action.replacesSubscriptionId }
+    : action.action === 'verify' ? action.payment : {};
+  return bffFetch<PlanActionResult>(endpoint, {
+    method: 'POST', body: JSON.stringify(body), signal,
+  });
+}
+
+async function updatePlan(action: PlanAction): Promise<PlanActionResult> {
+  let nextAction = action;
+  const confirming = action.action === 'verify';
+  const delays = confirming ? confirmationRetryDelays : [0];
+
+  for (const [index, delay] of delays.entries()) {
+    if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+    const result = await requestPlanAction(nextAction, confirming ? AbortSignal.timeout(15_000) : undefined);
+    const lastAttempt = index === delays.length - 1;
+    if (result.ok && result.data) {
+      if (!confirming || result.data.status !== 'pending' || lastAttempt) return result.data;
+      // The signature was accepted. Reconcile the same order until the gateway reports payment.
+      nextAction = { subscriptionId: action.subscriptionId, action: 'sync', automatic: true };
+      continue;
+    }
+    const retryable = result.status === 0 || result.status === 408 || result.status === 429 || result.status >= 500;
+    if (confirming && retryable) {
+      if (!lastAttempt) continue;
+      throw new Error('Payment confirmation is taking longer than expected. Check payment status again shortly.');
+    }
+    const error = result.error as { detail?: unknown } | null;
+    throw new Error(typeof error?.detail === 'string' ? error.detail : 'Unable to update your subscription. Please try again.');
+  }
+  throw new Error('Unable to confirm payment. Check payment status again shortly.');
+}
 
 export function PartnerPlanPicker({ pricing, variant = 'choose-plan' }: {
   pricing: PartnerPricing;
@@ -40,10 +79,12 @@ export function PartnerPlanPicker({ pricing, variant = 'choose-plan' }: {
   const [confirmSwitch, setConfirmSwitch] = useState<string | null>(null);
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [checkoutError, setCheckoutError] = useState('');
+  const [submittedPaymentId, setSubmittedPaymentId] = useState<string | null>(null);
   const checkout = useRef<{ close?: () => void } | null>(null);
   const current = pricing.current_subscription;
   const pending = pricing.pending_subscription;
   const pendingId = pending?.id;
+  const paymentSubmitted = Boolean(pendingId && submittedPaymentId === pendingId);
   const plans = variant === 'choose-plan'
     ? [...pricing.plans].sort((a, b) => placementPriority[b.listing_placement] - placementPriority[a.listing_placement])
     : pricing.plans;
@@ -65,24 +106,12 @@ export function PartnerPlanPicker({ pricing, variant = 'choose-plan' }: {
   }, []);
 
   const { mutate, isPending, isError, error } = useMutation({
-    mutationFn: async (action: PlanAction) => {
-      const endpoint = action.action === 'select'
-        ? BFF_ENDPOINTS.PARTNER_SUBSCRIPTIONS.SELECT
-        : BFF_ENDPOINTS.PARTNER_SUBSCRIPTIONS.ACTION(action.subscriptionId, action.action);
-      const body = action.action === 'select'
-        ? { plan_id: action.planId, replaces_subscription_id: action.replacesSubscriptionId }
-        : action.action === 'verify' ? action.payment : {};
-      const result = await bffFetch<PlanActionResult>(endpoint, {
-        method: 'POST', body: JSON.stringify(body),
-      });
-      if (!result.ok || !result.data) {
-        const error = result.error as { detail?: unknown } | null;
-        throw new Error(typeof error?.detail === 'string' ? error.detail : 'Unable to update your subscription. Please try again.');
-      }
-      return result.data;
-    },
+    mutationFn: updatePlan,
     onSuccess: async (subscription, action) => {
       const queryKey = dashboardPricingKey(user);
+      if (subscription.status === 'active') {
+        void client.invalidateQueries({ queryKey: ['event-marketplace-quota', user?.id] });
+      }
       if (subscription.pricing) {
         await client.cancelQueries({ queryKey });
         client.setQueryData(queryKey, subscription.pricing);
@@ -99,7 +128,7 @@ export function PartnerPlanPicker({ pricing, variant = 'choose-plan' }: {
         : 'Payment cancelled. You can choose a plan whenever you’re ready.');
       else if (subscription.status === 'ended') setNotice(`${subscription.plan_name} has ended.`);
       else if (subscription.status === 'past_due') setNotice('Razorpay reported a payment issue.');
-      else if (action.action === 'verify') setNotice('Payment is being confirmed. Check the payment status in a moment.');
+      else if (action.action === 'verify') setNotice('');
       else if (action.action === 'sync' && !action.automatic) setNotice('Razorpay is still awaiting payment.');
     },
   });
@@ -108,7 +137,7 @@ export function PartnerPlanPicker({ pricing, variant = 'choose-plan' }: {
     if (!pendingId || isPending || isCheckoutOpen) return;
 
     function checkPaymentOnReturn() {
-      if (document.visibilityState === 'visible' && pendingId) {
+      if (document.visibilityState === 'visible' && !checkout.current && pendingId) {
         mutate({ subscriptionId: pendingId, action: 'sync', automatic: true });
       }
     }
@@ -125,7 +154,7 @@ export function PartnerPlanPicker({ pricing, variant = 'choose-plan' }: {
 
   async function openCheckout(subscription: PartnerSubscription) {
     const order = subscription.checkout_order;
-    if (!order || checkout.current) return;
+    if (!order || checkout.current || paymentSubmitted) return;
 
     const activeCheckout: { close?: () => void } = {};
     checkout.current = activeCheckout;
@@ -143,7 +172,7 @@ export function PartnerPlanPicker({ pricing, variant = 'choose-plan' }: {
     try {
       const Razorpay = await loadRazorpayCheckout();
       if (checkout.current !== activeCheckout) return;
-      let paymentSubmitted = false;
+      let callbackHandled = false;
       const paymentModal = new Razorpay({
         key: order.key_id,
         order_id: order.order_id,
@@ -154,9 +183,10 @@ export function PartnerPlanPicker({ pricing, variant = 'choose-plan' }: {
         theme: { color: '#762D46' },
         modal: { ondismiss: finishCheckout },
         handler: payment => {
-          if (paymentSubmitted) return;
-          paymentSubmitted = true;
+          if (callbackHandled) return;
+          callbackHandled = true;
           finishCheckout();
+          setSubmittedPaymentId(subscription.id);
           submit({ subscriptionId: subscription.id, action: 'verify', payment });
         },
       });
@@ -217,7 +247,7 @@ export function PartnerPlanPicker({ pricing, variant = 'choose-plan' }: {
           </dd>
         </div>
         {variant === 'pricing' && <div>
-          <dt className="text-[#75666D]">Quotations per month</dt>
+          <dt className="text-[#75666D]">Quotations per plan period</dt>
           <dd className="mt-1 font-semibold text-[#421827]">
             {current.monthly_quote_limit === undefined ? 'Unavailable' : formatLimit(current.monthly_quote_limit)}
           </dd>
@@ -265,13 +295,16 @@ export function PartnerPlanPicker({ pricing, variant = 'choose-plan' }: {
         </p>
       )}
       <div className="flex flex-wrap items-start gap-2">
-        {pending.checkout_order ? <Button type="button" disabled={isPending || isCheckoutOpen}
+        {pending.checkout_order ? <Button type="button" disabled={isPending || isCheckoutOpen || paymentSubmitted}
           onClick={() => { void openCheckout(pending); }}>Pay with Razorpay</Button>
         : pending.checkout_url && <a href={pending.checkout_url} rel="noreferrer"
           className="inline-flex rounded-xl bg-[#762D46] px-4 py-2 text-sm font-semibold text-white hover:bg-[#542037]">Continue to Razorpay</a>}
         <Button type="button" size="sm" variant="outline" disabled={isPending || isCheckoutOpen} onClick={() => submit({ subscriptionId: pending.id, action: 'sync' })}>Check payment status</Button>
-        {cancelActions(pending)}
+        {!paymentSubmitted && cancelActions(pending)}
       </div>
+      {paymentSubmitted && <Alert variant="info" role="status">
+        {isPending ? 'Payment submitted. Confirming your subscription…' : 'Payment submitted. Check payment status again if your plan is still pending.'}
+      </Alert>}
       {checkoutError && <Alert title="Unable to open checkout">{checkoutError}</Alert>}
     </Card>}
 
@@ -291,7 +324,7 @@ export function PartnerPlanPicker({ pricing, variant = 'choose-plan' }: {
           </p>
           <dl className="my-5 grow divide-y divide-[#F4E5EA] text-sm">
             <div className="flex justify-between gap-3 py-2">
-              <dt className="text-[#75666D]">Quotations per month</dt>
+              <dt className="text-[#75666D]">Quotations per plan period</dt>
               <dd className="text-right font-semibold text-[#421827]">{formatLimit(plan.monthly_quote_limit)}</dd>
             </div>
           </dl>

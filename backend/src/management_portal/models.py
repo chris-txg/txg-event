@@ -142,6 +142,7 @@ class PartnerSubscription(PortalIdentifiedModel):
     checkout_cancelled_at = models.DateTimeField(null=True, blank=True)
     billing_cycles = models.PositiveIntegerField(default=0)
     paid_cycles = models.PositiveIntegerField(default=0)
+    current_period_start = models.DateTimeField(null=True, blank=True)
     current_period_end = models.DateTimeField(null=True, blank=True)
     cancel_at_period_end = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)

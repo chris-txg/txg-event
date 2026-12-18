@@ -20,6 +20,7 @@ import { bffFetch } from '@/lib/api/bff-client';
 import { FORM_INPUT_BASE, FORM_INPUT_VALID } from '@/lib/utils/formValidation';
 
 const dateFormatter = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeZone: 'UTC' });
+const subscriptionDateFormatter = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeZone: 'Asia/Kolkata' });
 const assignmentLabels: Record<EventVendorStatus, string> = {
   SHORTLISTED: 'Shortlisted',
   INQUIRY_SENT: 'Enquiry sent',
@@ -117,6 +118,7 @@ function EnquiryForm({
           required={!hasQuotation} disabled={pending}
           onChange={() => setValidationError('')}
           className={`${FORM_INPUT_BASE} ${FORM_INPUT_VALID} resize-y`} />
+        <p className="text-xs text-muted">Share email addresses and phone numbers directly in chat.</p>
       </div>
       <label className="flex items-center gap-2 text-sm font-medium text-burgundy-deep">
         <input type="checkbox" checked={hasQuotation} disabled={pending || !eventCurrency}
@@ -146,8 +148,9 @@ function EventEnquiryPanel({ event, userId, categories }: {
   const quota = useQuery({
     queryKey: quotaKey,
     queryFn: ({ signal }) => loadMarketplaceData<MarketplaceQuota>(
-      BFF_ENDPOINTS.EVENT_MARKETPLACE_QUOTA, signal, 'Unable to load your monthly allowance.',
+      BFF_ENDPOINTS.EVENT_MARKETPLACE_QUOTA, signal, 'Unable to load your plan allowance.',
     ),
+    refetchOnMount: 'always',
   });
 
   async function markAssigned(assignmentId: string, status: EventVendorStatus) {
@@ -199,8 +202,8 @@ function EventEnquiryPanel({ event, userId, categories }: {
           <p className="font-semibold">
             {quota.data.remaining === null ? 'Unlimited enquiries' : `${quota.data.remaining} of ${quota.data.monthly_limit} enquiries remaining`}
           </p>
-          {quota.data.remaining !== null && (
-            <p className="mt-1 text-xs text-muted">Resets {dateFormatter.format(new Date(quota.data.period_end.slice(0, 10)))}</p>
+          {quota.data.remaining !== null && quota.data.period_end && (
+            <p className="mt-1 text-xs text-muted">Current plan period ends {subscriptionDateFormatter.format(new Date(quota.data.period_end))}</p>
           )}
         </div>
       )}
@@ -218,16 +221,16 @@ function EventEnquiryPanel({ event, userId, categories }: {
         </div>
       )}
       {quota.isPending ? (
-        <Spinner className="py-4" aria-label="Loading monthly allowance" />
+        <Spinner className="py-4" aria-label="Loading plan allowance" />
       ) : quota.isError ? (
-        <Alert title="Unable to load your monthly allowance">
+        <Alert title="Unable to load your plan allowance">
           <Button variant="outline" size="sm" onClick={() => { void quota.refetch(); }}>Retry</Button>
         </Alert>
       ) : !event.already_assigned && (
         !quota.data.has_active_plan ? (
           <Alert variant="info">An active partner plan is required to send an enquiry.</Alert>
         ) : quota.data.remaining === 0 ? (
-          <Alert variant="info">You’ve used your monthly enquiry allowance.</Alert>
+          <Alert variant="info">You’ve used your enquiry allowance for this subscription period.</Alert>
         ) : (
           <EnquiryForm currency={event.currency} categories={categories} pending={submission.isPending}
             error={error} onSubmit={payload => { setError(''); submission.mutate(payload); }} />

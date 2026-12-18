@@ -16,7 +16,7 @@ from rest_framework.views import APIView
 from accounts.models import AuditAction, AuditLog, User, UserType, VendorInquiry
 from accounts.permissions import IsNotParticipant
 from management_portal.subscriptions import AUDIENCES
-from projects.assignment_workflow import change_assignment_status
+from projects.assignment_workflow import PENDING_ASSIGNMENT_STATUSES, change_assignment_status
 from projects.marketplace_services import active_partner_subscription, marketplace_quota, with_existing_assignment
 from projects.models import EventProject, EventProjectDocument, EventVendor
 from projects.permissions import IsMarketplacePartner, IsProjectOwnerOrStaff
@@ -380,7 +380,9 @@ class VendorAssignmentListView(generics.ListAPIView):
         tags=["Event Vendors"],
         summary="List projects the authenticated vendor is assigned to",
         parameters=[
-            OpenApiParameter("status", str, description="Filter by booking status (SHORTLISTED, INQUIRY_SENT, QUOTED, CONFIRMED, COMPLETED, DECLINED)"),
+            OpenApiParameter("status", str, description="Filter by booking status or PENDING for all pending requests"),
+            OpenApiParameter("direction", str, enum=["sent", "received"], description="Filter by who initiated the request"),
+            OpenApiParameter("search", str, description="Search event name, service type, or event city"),
         ],
     )
     def get_queryset(self) -> Any:
@@ -393,10 +395,27 @@ class VendorAssignmentListView(generics.ListAPIView):
             .exclude(project__status=EventProject.Status.DRAFT)
             .select_related("project")
         )
-        status_param = self.request.query_params.get("status")
-        if status_param:
-            qs = qs.filter(status=status_param.upper().strip())
-        return qs.order_by("-created_at")
+        status_param = self.request.query_params.get("status", "").upper().strip()
+        if status_param == "PENDING":
+            qs = qs.filter(status__in=PENDING_ASSIGNMENT_STATUSES)
+        elif status_param:
+            qs = qs.filter(status=status_param)
+
+        direction = self.request.query_params.get("direction", "").lower().strip()
+        sent_request = Q(marketplace_submitted_at__isnull=False) | Q(created_by=user)
+        if direction == "sent":
+            qs = qs.filter(sent_request)
+        elif direction == "received":
+            qs = qs.exclude(sent_request)
+
+        search = self.request.query_params.get("search", "").strip()
+        if search:
+            qs = qs.filter(
+                Q(project__project_name__icontains=search)
+                | Q(service_type__icontains=search)
+                | Q(project__event_city__icontains=search)
+            )
+        return qs.order_by("-created_at", "id")
 
 
 class VendorAssignmentActionView(APIView):
@@ -559,12 +578,17 @@ class EventMarketplaceEnquiryView(APIView):
                     actor=partner, action=AuditAction.MARKETPLACE_SUBMISSION, details={"project_id": str(project.pk)},
                 )
                 quota = marketplace_quota(partner, subscription, audit.timestamp)
+                if not quota["has_active_plan"]:
+                    transaction.set_rollback(True)
+                    return Response({
+                        "code": "active_plan_required", "detail": "An active partner plan is required.",
+                    }, status=status.HTTP_403_FORBIDDEN)
                 if quota["monthly_limit"] is not None and quota["used"] > quota["monthly_limit"]:
                     transaction.set_rollback(True)
                     quota["used"] -= 1
                     return Response({
                         "code": "monthly_limit_reached",
-                        "detail": "You have used your monthly enquiry allowance.",
+                        "detail": "You have used your enquiry allowance for this subscription period.",
                         "quota": EventMarketplaceQuotaSerializer(quota).data,
                     }, status=status.HTTP_429_TOO_MANY_REQUESTS)
 

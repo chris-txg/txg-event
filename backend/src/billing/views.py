@@ -1,4 +1,5 @@
 from django.conf import settings
+from django.db import OperationalError, connection
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.exceptions import NotFound, PermissionDenied
@@ -79,9 +80,15 @@ class PartnerSubscriptionActionView(APIView):
                     subscription = verify_order_payment(subscription, **payment)
             except PartnerSubscription.DoesNotExist:
                 pass  # A concurrent cancellation may have moved the order reference to the audit log.
+            except OperationalError as exc:
+                if connection.vendor != "sqlite" or "locked" not in str(exc).lower() or self.cancel:
+                    raise
+                return Response({
+                    "detail": "Payment confirmation is temporarily unavailable. Please check again shortly.",
+                }, status=status.HTTP_503_SERVICE_UNAVAILABLE, headers={"Cache-Control": "private, no-store"})
             else:
                 data = PartnerSubscriptionSerializer(subscription).data
-                if self.verify and subscription.status == PartnerSubscription.Status.ACTIVE:
+                if subscription.status == PartnerSubscription.Status.ACTIVE:
                     data["pricing"] = dashboard_pricing_data(request.user)
                 return Response(data, headers={"Cache-Control": "private, no-store"})
 

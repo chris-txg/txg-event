@@ -22,11 +22,13 @@ import { VendorProjectDetail } from '@/features/vendors/types/vendor.types';
 import { APP_ROUTES } from '@/config/endpoints';
 import { Spinner } from '@/components/ui/Spinner';
 import { Button } from '@/components/ui/Button';
+import { useAuth } from '@/features/authentication/context/AuthContext';
 
 function VendorProjectDetailContent() {
   const params = useParams();
   const assignmentId = params?.assignmentId as string;
   const queryClient = useQueryClient();
+  const { user } = useAuth();
 
   const { data: detail, isLoading, isError } = useQuery<VendorProjectDetail>({
     queryKey: ['vendor-assignment-detail', assignmentId],
@@ -47,6 +49,7 @@ function VendorProjectDetailContent() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['vendor-assignment-detail', assignmentId] });
       queryClient.invalidateQueries({ queryKey: ['vendor-assignments'] });
+      queryClient.invalidateQueries({ queryKey: ['vendor-assignments-pending-count'] });
     },
   });
 
@@ -76,6 +79,8 @@ function VendorProjectDetailContent() {
     detail.status === 'INQUIRY_SENT' ||
     detail.status === 'SHORTLISTED' ||
     detail.status === 'QUOTED';
+  const isSent = Boolean(detail.marketplace_submitted_at || (user && detail.created_by === user.id));
+  const canRespond = isPending && !isSent && Boolean(user) && (!detail.recipient_id || detail.recipient_id === user?.id);
 
   return (
     <div className="space-y-6 animate-fadeIn text-left max-w-4xl">
@@ -85,7 +90,7 @@ function VendorProjectDetailContent() {
           className="inline-flex items-center gap-1 hover:text-[#762D46] font-medium"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
-          <span>My Projects</span>
+          <span>My Events</span>
         </Link>
         <span>/</span>
         <span className="font-semibold text-[#30232A] truncate">{detail.project_name}</span>
@@ -105,14 +110,14 @@ function VendorProjectDetailContent() {
               )}
               <span
                 className={`px-2.5 py-0.5 rounded-full text-xs font-bold uppercase ${
-                  detail.status === 'CONFIRMED' || detail.status === 'COMPLETED'
+                  detail.status === 'COMPLETED'
                     ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
                     : detail.status === 'DECLINED'
                     ? 'bg-rose-50 text-rose-700 border border-rose-200'
                     : 'bg-amber-50 text-amber-800 border border-amber-200'
                 }`}
               >
-                {detail.status_display || detail.status}
+                {detail.status === 'CONFIRMED' ? 'Open to Chat' : detail.status_display || detail.status}
               </span>
             </div>
             <h1 className="text-2xl font-bold text-[#30232A] flex items-center gap-2">
@@ -121,10 +126,10 @@ function VendorProjectDetailContent() {
             </h1>
           </div>
 
-          {isPending && detail.marketplace_submitted_at && (
+          {isPending && isSent && (
             <p className="text-sm font-medium text-[#75666D]">Awaiting host confirmation</p>
           )}
-          {isPending && !detail.marketplace_submitted_at && (
+          {canRespond && (
             <div className="flex items-center gap-2 shrink-0">
               <Button
                 variant="primary"

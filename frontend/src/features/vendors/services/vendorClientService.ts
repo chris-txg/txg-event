@@ -161,10 +161,15 @@ export const vendorClientService = {
   },
 
   async getVendorAssignments(
-    statusFilter?: string
+    statusFilter?: string,
+    filters?: { direction?: 'sent' | 'received'; search?: string; page?: number; pageSize?: number },
   ): Promise<BffResponse<PaginatedResponse<VendorProjectAssignment> | VendorProjectAssignment[]>> {
     const params = new URLSearchParams();
     if (statusFilter && statusFilter !== 'ALL') params.set('status', statusFilter);
+    if (filters?.direction) params.set('direction', filters.direction);
+    if (filters?.search) params.set('search', filters.search);
+    if (filters?.page) params.set('page', String(filters.page));
+    if (filters?.pageSize) params.set('page_size', String(filters.pageSize));
     return bffFetch<PaginatedResponse<VendorProjectAssignment> | VendorProjectAssignment[]>(
       BFF_ENDPOINTS.VENDORS.ASSIGNMENTS(params.toString()),
       { method: 'GET' }

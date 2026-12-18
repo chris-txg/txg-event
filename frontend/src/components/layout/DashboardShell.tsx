@@ -20,7 +20,7 @@ function DashboardShellContent({ children }: { children: React.ReactNode }) {
   const needsSubscription = !isAdmin && isPartnerAccount(user);
   const pricing = useDashboardPricing(needsSubscription);
   const subscriptionBlocked =
-    needsSubscription && !(pricing.isSuccess && hasValidPartnerPlan(pricing.data));
+    needsSubscription && !hasValidPartnerPlan(pricing.data);
 
   useEffect(() => {
     if (isLoading) return;
