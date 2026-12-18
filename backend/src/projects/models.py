@@ -147,6 +147,7 @@ class EventVendor(models.Model):
         on_delete=models.CASCADE,
         related_name="event_partner_assignments",
         blank=True,
+        null=True,
     )
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
