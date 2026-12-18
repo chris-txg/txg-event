@@ -19,6 +19,10 @@ export const DJANGO_BASE_URL =
 // =================================================================
 
 export const DJANGO_ENDPOINTS = {
+  EVENT_MARKETPLACE: '/api/event-marketplace/',
+  EVENT_MARKETPLACE_DETAIL: (id: string) => `/api/event-marketplace/${encodeURIComponent(id)}/`,
+  EVENT_MARKETPLACE_QUOTA: '/api/event-marketplace/quota/',
+  EVENT_MARKETPLACE_ENQUIRIES: (id: string) => `/api/event-marketplace/${encodeURIComponent(id)}/enquiries/`,
   PRICING: '/api/pricing/',
   SIGNUP_OPTIONS: '/api/signup-options/',
   PARTNER_SUBSCRIPTIONS: {
@@ -137,6 +141,10 @@ export const ADMIN_MARKETPLACE_SETUP_API = {
 } as const;
 
 export const BFF_ENDPOINTS = {
+  EVENT_MARKETPLACE: '/api/event-marketplace',
+  EVENT_MARKETPLACE_DETAIL: (id: string) => `/api/event-marketplace/${encodeURIComponent(id)}`,
+  EVENT_MARKETPLACE_QUOTA: '/api/event-marketplace/quota',
+  EVENT_MARKETPLACE_ENQUIRIES: (id: string) => `/api/event-marketplace/${encodeURIComponent(id)}/enquiries`,
   PRICING: '/api/pricing',
   SIGNUP_OPTIONS: '/api/signup-options',
   PARTNER_SUBSCRIPTIONS: {
@@ -278,6 +286,8 @@ export const APP_ROUTES = {
   VENDOR_DETAIL: (id: string) => `/vendors/${encodeURIComponent(id.trim())}`,
   INQUIRIES: '/inquiries',
   VENDOR_PROJECTS: '/vendor-projects',
+  EVENT_MARKETPLACE: '/event-marketplace',
+  EVENT_MARKETPLACE_DETAIL: (id: string) => `/event-marketplace/${encodeURIComponent(id)}`,
   VENDOR_PROJECT_DETAIL: (assignmentId: string) =>
     `/vendor-projects/${encodeURIComponent(assignmentId.trim())}`,
 } as const;

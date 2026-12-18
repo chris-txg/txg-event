@@ -14,6 +14,11 @@ import { RowActions } from './RowActions';
 import { AccountStatusDialog } from './AccountStatusDialog';
 import s from '../styles/portal.module.css';
 
+function displayCellValue(value: string): string {
+  const trimmedValue = value.trim();
+  return trimmedValue === '' || trimmedValue === '?' ? '-' : value;
+}
+
 export function ResourceList({ resource }: { resource: ResourceKey }) {
   const identity = usePortalIdentity();
   const client = useQueryClient();
@@ -47,6 +52,6 @@ export function ResourceList({ resource }: { resource: ResourceKey }) {
       {data.filters.length > 0 && <label><span className={s.srOnly}>Type or category</span><select name="filter" defaultValue={params.get('filter') ?? ''}><option value="">All types / categories</option>{data.filters.map(choice => <option value={choice.value} key={choice.value}>{choice.label}</option>)}</select></label>}
       <label><span className={s.srOnly}>Account status</span><select name="active" defaultValue={params.get('active') ?? ''}><option value="">All accounts</option><option value="true">Active</option><option value="false">Inactive</option></select></label>
       <button type="submit" className={s.primaryButton}>Apply</button><Link href={resourceUrl(resource)} className={s.secondaryButton}>Clear</Link>
-    </form><div className={s.tableWrap}><table className={s.table}><thead><tr>{data.headers.map(header => <th key={header}>{header}</th>)}<th className={s.actionColumn}>Actions</th></tr></thead><tbody>{data.rows.map(row => <tr key={row.id}>{row.values.map((value, index) => <td key={index}>{value}</td>)}<td className={s.actionColumn}><RowActions resource={resource} row={row} pending={status.isPending} changeStatus={active => changeStatus(row, active)} /></td></tr>)}{!data.rows.length && <tr><td colSpan={data.headers.length + 1} className={s.empty}>No matching records found.</td></tr>}</tbody></table></div><nav className={s.pagination} aria-label="Record pages"><span>Page {data.page} of {data.pages}</span><div>{data.page > 1 && <Link className={s.secondaryButton} href={pageUrl(data.page - 1)}>Previous</Link>}{data.page < data.pages && <Link className={s.secondaryButton} href={pageUrl(data.page + 1)}>Next</Link>}</div></nav>
+    </form><div className={s.tableWrap}><table className={s.table}><thead><tr>{data.headers.map(header => <th key={header}>{header}</th>)}<th className={s.actionColumn}>Actions</th></tr></thead><tbody>{data.rows.map(row => <tr key={row.id}>{row.values.map((value, index) => <td key={index}>{displayCellValue(value)}</td>)}<td className={s.actionColumn}><RowActions resource={resource} row={row} pending={status.isPending} changeStatus={active => changeStatus(row, active)} /></td></tr>)}{!data.rows.length && <tr><td colSpan={data.headers.length + 1} className={s.empty}>No matching records found.</td></tr>}</tbody></table></div><nav className={s.pagination} aria-label="Record pages"><span>Page {data.page} of {data.pages}</span><div>{data.page > 1 && <Link className={s.secondaryButton} href={pageUrl(data.page - 1)}>Previous</Link>}{data.page < data.pages && <Link className={s.secondaryButton} href={pageUrl(data.page + 1)}>Next</Link>}</div></nav>
   </Card>{target && <AccountStatusDialog name={target.row.name} active={target.active} pending={status.isPending} error={status.error} cancel={() => setTarget(null)} confirm={() => status.mutate(target)} />}</>;
 }

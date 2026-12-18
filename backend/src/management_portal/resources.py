@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from accounts.models import CustomerProfile, EventManagerProfile, User, VendorProfile
+from accounts.models import CustomerProfile, User, VendorProfile
 from .policy import administrative_accounts
 
 
@@ -36,9 +36,9 @@ RESOURCES = {resource.key: resource for resource in (
              (("user__username", "Username"), ("user__email", "Email"), ("company_name", "Company"), ("city", "City"), ("user__is_active", "Active")),
              ("company_name", "gst_number", "pan_number", "industry_type", "designation", "billing_address", "city", "state", "postal_code", "country"),
              ("user__username", "user__email", "user__first_name", "user__last_name", "company_name", "city"), "CUSTOMER"),
-    Resource("event-managers", EventManagerProfile, "Event Managers", "event manager", "bi-calendar-event",
+    Resource("event-managers", VendorProfile, "Event Managers", "event manager", "bi-calendar-event",
              (("business_name", "Business name"), ("user__email", "Email"), ("city", "City"), ("user__is_active", "Active")),
-             ("business_name", "city"), ("business_name", "city", "user__username", "user__email"), "EVENT_MANAGER"),
+             ("business_name", "city", "description"), ("business_name", "city", "description", "user__username", "user__email"), "EVENT_MANAGER"),
     Resource("vendors", VendorProfile, "Service Providers", "service provider", "bi-shop",
              (("business_name", "Business"), ("user__email", "Email"), ("service_category_names", "Categories"), ("city", "City"), ("is_verified_vendor", "Verified"), ("user__is_active", "Active")),
              ("business_name", "description", "gst_number", "pan_number", "website", "business_address", "city", "state", "postal_code", "country", "is_verified_vendor", "years_in_business", "service_radius_km"),

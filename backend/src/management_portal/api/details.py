@@ -48,11 +48,12 @@ def record_details(actor, resource, obj):
     elif resource.key == "event-managers":
         sections.append({"title": "Business information", "fields": [
             item(obj, "business_name", "Business name"), item(obj, "city", "City"),
+            item(obj, "description", "Brief description", "multiline"),
         ]})
     elif resource.key == "vendors":
         sections.append({"title": "Business information", "fields": [
             item(obj, "business_name", "Business name"), item(obj, "service_category_names", "Service categories"),
-            item(obj, "description", "Description", "multiline"), item(obj, "website", "Website", "url"),
+            item(obj, "description", "Brief description", "multiline"), item(obj, "website", "Website", "url"),
             item(obj, "gst_number", "GSTIN"), item(obj, "pan_number", "PAN"),
             item(obj, "is_verified_vendor", "Verified business"), item(obj, "years_in_business", "Years in business"),
             item(obj, "service_radius_km", "Service radius (km)"),

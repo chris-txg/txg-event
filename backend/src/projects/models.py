@@ -139,7 +139,24 @@ class EventVendor(models.Model):
         on_delete=models.CASCADE,
         related_name="event_assignments",
         db_index=True,
+        null=True,
+        blank=True,
     )
+    partner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="event_partner_assignments",
+        blank=True,
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="created_event_assignments", editable=False,
+    )
+    confirmed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="confirmed_event_assignments", editable=False,
+    )
+    confirmed_at = models.DateTimeField(null=True, blank=True, editable=False)
     service_type = models.CharField(
         max_length=120,
         db_index=True,
@@ -158,6 +175,9 @@ class EventVendor(models.Model):
         blank=True,
         help_text="Agreed budget or quote for this vendor in INR",
     )
+    proposed_quote = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    marketplace_message = models.TextField(blank=True, default="")
+    marketplace_submitted_at = models.DateTimeField(null=True, blank=True, editable=False)
     notes = models.TextField(blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -167,13 +187,51 @@ class EventVendor(models.Model):
         verbose_name_plural = "Event Vendors"
         ordering = ["-created_at"]
         unique_together = ("project", "vendor")
+        constraints = [
+            models.UniqueConstraint(fields=["project", "partner"], name="unique_event_partner_assignment"),
+        ]
         indexes = [
             models.Index(fields=["project", "service_type"]),
             models.Index(fields=["project", "status"]),
             models.Index(fields=["vendor", "status"]),
         ]
 
+    @property
+    def partner_profile(self):
+        if self.vendor_id:
+            return self.vendor
+        return getattr(self.partner, "vendor_profile", None)
+
+    @property
+    def can_access_organiser_details(self):
+        return self.marketplace_submitted_at is None or self.status in (self.BookingStatus.CONFIRMED, self.BookingStatus.COMPLETED)
+
+    @property
+    def recipient_id(self):
+        if self.marketplace_submitted_at is not None or self.created_by_id == self.partner_id:
+            return self.project.owner_id
+        return self.partner_id
+
+    def clean(self):
+        super().clean()
+        if self.vendor_id and self.partner_id and self.vendor.user_id != self.partner_id:
+            raise ValidationError({"partner": "The vendor must belong to the selected partner."})
+        if not self.vendor_id and not self.partner_id:
+            raise ValidationError({"partner": "Select a partner or vendor."})
+
+    def save(self, *args, **kwargs):
+        # Preserve existing host workflows that create assignments by vendor profile.
+        if self.vendor_id:
+            if self.partner_id and self.vendor.user_id != self.partner_id:
+                raise ValidationError({"partner": "The vendor must belong to the selected partner."})
+            self.partner_id = self.vendor.user_id
+        super().save(*args, **kwargs)
+
     def __str__(self) -> str:
-        return f"{self.project.project_name} - {self.vendor.business_name} ({self.service_type}: {self.status})"
+        profile = self.partner_profile
+        name = profile.business_name if profile else self.partner.username
+        return f"{self.project.project_name} - {name} ({self.service_type}: {self.status})"
+
+
 
 

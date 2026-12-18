@@ -33,7 +33,6 @@ export function DashboardSidebar({ isOpen = false, onClose }: DashboardSidebarPr
   const pathname = usePathname();
   const { user } = useAuth();
   const mounted = useSyncExternalStore(subscribeToHydration, clientSnapshot, serverSnapshot);
-  const isVendor = mounted && user?.user_type === 'VENDOR';
   const isPartner = mounted && isPartnerAccount(user);
 
   const [modalFeature, setModalFeature] = useState<string | null>(null);
@@ -61,12 +60,12 @@ export function DashboardSidebar({ isOpen = false, onClose }: DashboardSidebarPr
       const list = Array.isArray(res.data) ? res.data : res.data.results ?? [];
       return list.filter(
         (a) =>
-          a.status === 'INQUIRY_SENT' ||
-          a.status === 'SHORTLISTED' ||
-          a.status === 'QUOTED'
+          !a.marketplace_submitted_at && (
+            a.status === 'INQUIRY_SENT' || a.status === 'SHORTLISTED' || a.status === 'QUOTED'
+          )
       ).length;
     },
-    enabled: mounted && isVendor && Boolean(user?.id),
+    enabled: mounted && isPartner && Boolean(user?.id),
     refetchOnMount: 'always',
     refetchInterval: 30 * 1000,
     staleTime: 30 * 1000,
@@ -91,6 +90,8 @@ export function DashboardSidebar({ isOpen = false, onClose }: DashboardSidebarPr
   const isServicesActive = activePath.startsWith('/services') || isResearchActive;
   const isProjectsActive = activePath.startsWith('/projects');
   const isVendorProjectsActive = activePath.startsWith('/vendor-projects');
+  const isEventMarketplaceActive = activePath === APP_ROUTES.EVENT_MARKETPLACE ||
+    activePath.startsWith(`${APP_ROUTES.EVENT_MARKETPLACE}/`);
   const isVendorsActive = activePath.startsWith('/vendors');
   const isInquiriesActive = activePath.startsWith('/inquiries');
   const isProfileActive = activePath.startsWith('/profile');
@@ -163,6 +164,19 @@ export function DashboardSidebar({ isOpen = false, onClose }: DashboardSidebarPr
                     {pendingProjectRequestCount}
                   </span>
                 )}
+              </Link>
+
+              <Link
+                href={APP_ROUTES.EVENT_MARKETPLACE}
+                aria-current={activePath === APP_ROUTES.EVENT_MARKETPLACE ? 'page' : isEventMarketplaceActive ? 'location' : undefined}
+                className={`flex items-center gap-2.5 px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
+                  isEventMarketplaceActive
+                    ? 'bg-[#5C2337] text-white shadow-sm'
+                    : 'text-stone-300 hover:bg-[#5C2337]/50 hover:text-white'
+                }`}
+              >
+                <Store className="w-4 h-4 text-[#A84A63]" aria-hidden="true" />
+                <span>Event Marketplace</span>
               </Link>
             </>
           ) : (

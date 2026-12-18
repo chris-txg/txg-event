@@ -1,8 +1,14 @@
 import re
+from unicodedata import category
 from django.core.exceptions import ValidationError
 
 GST_REGEX = re.compile(r"^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$")
 PAN_REGEX = re.compile(r"^[A-Z]{5}[0-9]{4}[A-Z]{1}$")
+
+
+def validate_partner_description(value: str) -> None:
+    if value and any(category(character).startswith("N") for character in value):
+        raise ValidationError("Numbers are not allowed in the description. Please remove any phone numbers or other numeric characters.")
 
 
 def validate_gst_number(value: str) -> str:

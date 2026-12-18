@@ -13,6 +13,8 @@ export function proxy(request: NextRequest) {
   const isProtectedPath =
     pathname === APP_ROUTES.PRICING ||
     pathname === APP_ROUTES.CHOOSE_PLAN ||
+    pathname === APP_ROUTES.EVENT_MARKETPLACE ||
+    pathname.startsWith(`${APP_ROUTES.EVENT_MARKETPLACE}/`) ||
     pathname.startsWith('/profile') ||
     pathname.startsWith('/services') ||
     pathname.startsWith('/projects') ||
@@ -58,6 +60,7 @@ export const config = {
     '/',
     '/pricing',
     '/choose-plan',
+    '/event-marketplace/:path*',
     '/profile/:path*',
     '/services/:path*',
     '/projects/:path*',

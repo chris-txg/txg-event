@@ -4,10 +4,9 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.http import HttpRequest
 
-from accounts.models import AuditLog, CustomerProfile, EventManagerProfile, VendorInquiry, VendorProfile
+from accounts.models import AuditLog, CustomerProfile, VendorInquiry, VendorProfile
 
 User = get_user_model()
-admin.site.register(EventManagerProfile)
 
 
 class CustomerProfileInline(admin.StackedInline):
@@ -28,6 +27,7 @@ class VendorProfileInline(admin.StackedInline):
 class UserAdmin(BaseUserAdmin):
     list_display = (
         "username",
+        "user_id",
         "email",
         "user_type",
         "role",
@@ -48,6 +48,7 @@ class UserAdmin(BaseUserAdmin):
             {
                 "fields": (
                     "id",
+                    "user_id",
                     "created_at",
                     "updated_at",
                 )
@@ -75,6 +76,7 @@ class UserAdmin(BaseUserAdmin):
             {
                 "fields": (
                     "email",
+                    "user_id",
                     "user_type",
                     "role",
                     "phone_number",
@@ -83,6 +85,12 @@ class UserAdmin(BaseUserAdmin):
             },
         ),
     )
+
+    def get_readonly_fields(self, request, obj=None):
+        readonly_fields = super().get_readonly_fields(request, obj)
+        if obj is not None and obj.user_id is not None:
+            return (*readonly_fields, "user_id")
+        return readonly_fields
 
 
 @admin.register(CustomerProfile)
@@ -110,7 +118,7 @@ class VendorProfileAdmin(admin.ModelAdmin):
         "is_verified_vendor",
         "created_at",
     )
-    list_filter = ("is_verified_vendor", "city")
+    list_filter = ("user__user_type", "is_verified_vendor", "city")
     search_fields = ("business_name", "user__username", "user__email", "gst_number", "city")
     ordering = ("-created_at",)
     readonly_fields = ("id", "business_category", "created_at", "updated_at")

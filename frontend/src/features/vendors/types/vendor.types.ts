@@ -5,7 +5,7 @@ export interface VendorDirectoryItem {
   business_name: string;
   categories: PartnerCategory[];
   category_display: string;
-  description: string;
+  description: string | null;
   city: string;
   state: string;
   country: string;
@@ -18,12 +18,7 @@ export interface VendorDirectoryItem {
   created_at: string;
 }
 
-export interface EventManagerDirectoryItem {
-  id: string;
-  business_name: string;
-  city: string;
-  categories: PartnerCategory[];
-}
+export type EventManagerDirectoryItem = Pick<VendorDirectoryItem, 'id' | 'business_name' | 'city' | 'categories' | 'description'>;
 
 export interface DirectoryFilters {
   search?: string;
@@ -143,6 +138,9 @@ export interface VendorProjectAssignment {
   status: EventVendorStatus;
   status_display: string;
   agreed_budget?: string | number | null;
+  proposed_quote?: string | number | null;
+  marketplace_message?: string;
+  marketplace_submitted_at?: string | null;
   notes: string;
   created_at: string;
   updated_at: string;

@@ -1,6 +1,10 @@
 from django.urls import path
 
 from projects.views import (
+    EventMarketplaceDetailView,
+    EventMarketplaceEnquiryView,
+    EventMarketplaceListView,
+    EventMarketplaceQuotaView,
     EventProjectDetailView,
     EventProjectDocumentDeleteView,
     EventProjectListCreateView,
@@ -43,5 +47,11 @@ urlpatterns = [
         VendorAssignmentActionView.as_view(),
         name="vendor_assignment_action",
     ),
+
+    # Marketplace
+    path("api/event-marketplace/", EventMarketplaceListView.as_view(), name="event_marketplace_list"),
+    path("api/event-marketplace/quota/", EventMarketplaceQuotaView.as_view(), name="event_marketplace_quota"),
+    path("api/event-marketplace/<uuid:project_id>/",EventMarketplaceDetailView.as_view(),name="event_marketplace_detail"),
+    path("api/event-marketplace/<uuid:project_id>/enquiries/", EventMarketplaceEnquiryView.as_view(), name="event_marketplace_enquiries"),
 ]
 

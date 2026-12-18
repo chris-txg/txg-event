@@ -3,7 +3,7 @@ import { APP_ROUTES } from '@/config/endpoints';
 const workspacePaths = [
   APP_ROUTES.SERVICES, APP_ROUTES.PROJECTS, APP_ROUTES.PRICING, APP_ROUTES.PROFILE,
   APP_ROUTES.SURVEYS, APP_ROUTES.ANALYTICS, APP_ROUTES.VENDORS, APP_ROUTES.VENDOR_PROJECTS,
-  APP_ROUTES.INQUIRIES, '/reports',
+  APP_ROUTES.INQUIRIES, APP_ROUTES.EVENT_MARKETPLACE, '/reports',
 ];
 
 export function isPartnerAccount(user?: { user_type?: string } | null) {
