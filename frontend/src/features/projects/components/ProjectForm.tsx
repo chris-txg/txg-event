@@ -2,6 +2,7 @@
 
 import React, { useId, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -39,7 +40,7 @@ import { useAuth } from '@/features/authentication/context/AuthContext';
 import { dashboardPricingKey, formatPricingAmount, useDashboardPricing } from '@/features/pricing/useDashboardPricing';
 import { scrollToFirstFormError, preventNonNumericInput, getTodayDateString } from '@/lib/utils/formValidation';
 import { getFieldClass } from '@/lib/utils/formStyles';
-import { EVENT_CATEGORIES, GLOBAL_COUNTRIES, getStatesForCountry } from '@/lib/data/locations';
+import { EVENT_CATEGORIES, GLOBAL_COUNTRIES, getStatesForCountry, getCategoriesForFormat } from '@/lib/data/locations';
 
 export interface ProjectFormProps {
   mode: 'create' | 'edit';
@@ -90,7 +91,15 @@ export function ProjectForm({
   const [deletingDocId, setDeletingDocId] = useState<string | null>(null);
 
   type FormTabId = 'basics' | 'location' | 'budget' | 'research';
-  const [activeFormTab, setActiveFormTab] = useState<FormTabId>('basics');
+  const searchParams = useSearchParams();
+  const initialTabParam = searchParams.get('tab');
+  const initialTab: FormTabId =
+    initialTabParam === 'location' ||
+    initialTabParam === 'budget' ||
+    initialTabParam === 'research'
+      ? initialTabParam
+      : 'basics';
+  const [activeFormTab, setActiveFormTab] = useState<FormTabId>(initialTab);
   const formTabs: { id: FormTabId; label: string; fields: (keyof ProjectFormData)[] }[] = [
     {
       id: 'basics',
@@ -140,7 +149,7 @@ export function ProjectForm({
   const initialServices =
     initialData?.required_services && initialData.required_services.length > 0
       ? initialData.required_services
-      : ['Research', 'Audience Surveys'];
+      : [];
 
   const [selectedServices, setSelectedServices] = useState<string[]>(initialServices);
 
@@ -214,12 +223,16 @@ export function ProjectForm({
   const isExactBudget = watch('is_exact_budget');
   const watchedOrganiserCountry = watch('organiser_country');
   const watchedEventCountry = watch('event_country');
+  const watchedEventFormat = watch('event_format');
   const organiserStates = getStatesForCountry(watchedOrganiserCountry);
   const eventStates = getStatesForCountry(watchedEventCountry);
+  const formatCategories = getCategoriesForFormat(watchedEventFormat);
   const categoryOptions =
-    initialData?.event_category && !EVENT_CATEGORIES.includes(initialData.event_category)
-      ? [initialData.event_category, ...EVENT_CATEGORIES]
-      : EVENT_CATEGORIES;
+    initialData?.event_category &&
+    !formatCategories.includes(initialData.event_category) &&
+    !watchedEventFormat
+      ? [initialData.event_category, ...formatCategories]
+      : formatCategories;
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setFileError(null);
@@ -555,6 +568,34 @@ export function ProjectForm({
 
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-[#30232A]">
+                Event Format <span className="text-stone-400 font-normal">(Optional)</span>
+              </label>
+              <select
+                aria-invalid={Boolean(errors.event_format)}
+                {...register('event_format', {
+                  onChange: (e) => {
+                    const nextFormat = e.target.value;
+                    const allowed = getCategoriesForFormat(nextFormat);
+                    const currentCategory = watch('event_category');
+                    if (currentCategory && !allowed.includes(currentCategory)) {
+                      setValue('event_category', '');
+                    }
+                  },
+                })}
+                className={getFieldClass(Boolean(errors.event_format), 'text-xs sm:text-sm cursor-pointer')}
+              >
+                <option value="">Select event format</option>
+                <option value="Physical / In-Person">Physical / In-Person</option>
+                <option value="Virtual / Online">Virtual / Online</option>
+                <option value="Hybrid">Hybrid</option>
+              </select>
+              {errors.event_format && (
+                <p className="text-xs text-rose-600 font-medium mt-1 leading-tight">{errors.event_format.message}</p>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-[#30232A]">
                 Event Category {!isDraftMode && <span className="text-rose-500 font-bold ml-1">*</span>}
               </label>
               <select
@@ -586,28 +627,9 @@ export function ProjectForm({
               />
             </div>
 
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-[#30232A]">
-                Event Format {!isDraftMode && <span className="text-rose-500 font-bold ml-1">*</span>}
-              </label>
-              <select
-                aria-invalid={Boolean(errors.event_format)}
-                {...register('event_format')}
-                className={getFieldClass(Boolean(errors.event_format), 'text-xs sm:text-sm')}
-              >
-                <option value="">Select event format</option>
-                <option value="Physical / In-Person">Physical / In-Person</option>
-                <option value="Virtual / Online">Virtual / Online</option>
-                <option value="Hybrid">Hybrid</option>
-              </select>
-              {errors.event_format && (
-                <p className="text-xs text-rose-600 font-medium mt-1 leading-tight">{errors.event_format.message}</p>
-              )}
-            </div>
-
             <div className="md:col-span-2 space-y-1.5">
               <label className="text-xs font-semibold text-[#30232A]">
-                Project Description {!isDraftMode && <span className="text-rose-500 font-bold ml-1">*</span>}
+                Event Description <span className="text-stone-400 font-normal">(Optional)</span>
               </label>
               <textarea
                 rows={3}
@@ -623,7 +645,7 @@ export function ProjectForm({
 
             <div className="md:col-span-2 space-y-1.5">
               <label className="text-xs font-semibold text-[#30232A]">
-                Event Objective {!isDraftMode && <span className="text-rose-500 font-bold ml-1">*</span>}
+                Event Objective <span className="text-stone-400 font-normal">(Optional)</span>
               </label>
               <textarea
                 rows={2}
@@ -1058,7 +1080,7 @@ export function ProjectForm({
           <div className="space-y-6">
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-[#30232A]">
-                Research Objective {!isDraftMode && <span className="text-rose-500 font-bold ml-1">*</span>}
+                Research Objective <span className="text-stone-400 font-normal">(Optional)</span>
               </label>
               <textarea
                 rows={3}

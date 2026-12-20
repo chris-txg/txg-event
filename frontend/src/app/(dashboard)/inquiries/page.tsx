@@ -144,6 +144,36 @@ export default function InquiriesPage() {
     },
   });
 
+  const sendEventRequestMutation = useMutation({
+    mutationFn: async (inq: VendorInquiry) => {
+      if (!inq.project_id) {
+        throw new Error('Link an event to send an assignment request.');
+      }
+      const res = await vendorClientService.assignVendorToProject(inq.project_id, {
+        vendor_id: inq.vendor_id,
+        service_type: inq.vendor_category || undefined,
+        status: 'INQUIRY_SENT',
+      });
+      if (!res.ok) {
+        const msg =
+          (res.data as { detail?: string; non_field_errors?: string[] } | null)?.detail ||
+          (res.data as { non_field_errors?: string[] } | null)?.non_field_errors?.[0] ||
+          'Vendor may already be requested for this event.';
+        throw new Error(msg);
+      }
+      return res.data;
+    },
+    onSuccess: (_data, inq) => {
+      if (inq.project_id) {
+        queryClient.invalidateQueries({ queryKey: ['project-vendors', inq.project_id] });
+      }
+      toast.success('Event request sent to vendor.');
+    },
+    onError: (err: Error) => {
+      toast.error(err.message || 'Could not send event request.');
+    },
+  });
+
   const selectedInquiry = inquiries.find((inq) => inq.id === selectedInquiryId) || null;
 
   useEffect(() => {
@@ -361,27 +391,45 @@ export default function InquiriesPage() {
                     </p>
                   </div>
 
-                  {contactPhone && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        navigator.clipboard?.writeText(contactPhone);
-                        setCopiedPhone(true);
-                        toast.success('Phone number copied.');
-                        setTimeout(() => setCopiedPhone(false), 2000);
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 text-xs font-bold shrink-0 cursor-pointer"
-                      title="Copy phone number"
-                    >
-                      <Phone className="w-3.5 h-3.5" />
-                      <span>{contactPhone}</span>
-                      {copiedPhone ? (
-                        <Check className="w-3.5 h-3.5 text-emerald-700" />
-                      ) : (
-                        <Copy className="w-3.5 h-3.5 text-emerald-700" />
-                      )}
-                    </button>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {!isVendor && selectedInquiry.project_id && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={sendEventRequestMutation.isPending}
+                        onClick={() => sendEventRequestMutation.mutate(selectedInquiry)}
+                        className="inline-flex items-center gap-1.5"
+                      >
+                        <FolderKanban className="w-3.5 h-3.5" />
+                        <span>
+                          {sendEventRequestMutation.isPending ? 'Sending...' : 'Send Event Request'}
+                        </span>
+                      </Button>
+                    )}
+
+                    {contactPhone && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(contactPhone);
+                          setCopiedPhone(true);
+                          toast.success('Phone number copied.');
+                          setTimeout(() => setCopiedPhone(false), 2000);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 text-xs font-bold shrink-0 cursor-pointer"
+                        title="Copy phone number"
+                      >
+                        <Phone className="w-3.5 h-3.5" />
+                        <span>{contactPhone}</span>
+                        {copiedPhone ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-700" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5 text-emerald-700" />
+                        )}
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap gap-4 text-xs text-stone-600">

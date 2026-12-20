@@ -99,7 +99,10 @@ export function EventJourneyWorkspace({
   );
 
   const steps: JourneyStep[] = useMemo(() => {
-    const hasSurvey = surveys.length > 0;
+    const isEventActivated = project.status === 'created';
+    const hasPublishedSurvey = surveys.some(
+      (s) => s.status === 'published' || s.status === 'closed'
+    );
     const hasSurveyResponses = surveys.some((s) => s.response_count > 0);
     const hasLocationDateGuests = Boolean(
       project.event_city && project.proposed_date && project.expected_attendance
@@ -108,7 +111,8 @@ export function EventJourneyWorkspace({
     const hasRequirementsOrDocs = Boolean(
       (project.required_services && project.required_services.length > 0) ||
         (project.documents && project.documents.length > 0) ||
-        project.event_objective
+        project.research_objective ||
+        project.project_description
     );
     const hasVendors = assignments.length > 0;
     const hasChat = projectInquiries.length > 0;
@@ -128,9 +132,13 @@ export function EventJourneyWorkspace({
         items: [
           {
             id: 'event-created',
-            title: 'Create event and set the event type',
-            description: 'Add the occasion, date, venue city, and expected guest count.',
-            done: true,
+            title: isEventActivated
+              ? 'Create event and set the event type'
+              : 'Finalize draft and activate your event',
+            description: isEventActivated
+              ? 'Core event brief, category, and organiser contact are set.'
+              : 'This event is still a Draft — complete required fields to activate it.',
+            done: isEventActivated,
             ownerLabel: 'Your step',
           },
         ],
@@ -145,9 +153,9 @@ export function EventJourneyWorkspace({
         items: [
           {
             id: 'create-survey',
-            title: 'Create and share a guest survey',
-            description: 'Collect preferences, feedback, and audience requirements.',
-            done: hasSurvey,
+            title: 'Create and publish a guest survey',
+            description: 'Publish and share a survey to collect audience preferences.',
+            done: hasPublishedSurvey,
             ownerLabel: 'Your step',
           },
           {
@@ -466,11 +474,11 @@ export function EventJourneyWorkspace({
             <div className="flex flex-wrap items-center gap-2 pt-1">
               {currentStep.number === 1 && (
                 <Link
-                  href={`/projects/${project.id}/edit`}
+                  href={`/projects/${project.id}/edit?tab=basics`}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#762D46] hover:bg-[#542037] text-white text-xs font-semibold shadow-xs transition-colors"
                 >
                   <FileText className="w-3.5 h-3.5" />
-                  <span>Edit Event Brief</span>
+                  <span>{project.status === 'draft' ? 'Continue Draft' : 'Edit Event Brief'}</span>
                 </Link>
               )}
 
@@ -503,11 +511,17 @@ export function EventJourneyWorkspace({
               {currentStep.number === 3 && (
                 <>
                   <Link
-                    href={`/projects/${project.id}/edit`}
+                    href={`/projects/${project.id}/edit?tab=budget`}
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#762D46] hover:bg-[#542037] text-white text-xs font-semibold shadow-xs transition-colors"
                   >
                     <Wallet className="w-3.5 h-3.5" />
-                    <span>Add Budget, Location &amp; Requirements</span>
+                    <span>Add Budget &amp; Services</span>
+                  </Link>
+                  <Link
+                    href={`/projects/${project.id}/edit?tab=location`}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-[#E9DDE1] hover:bg-[#F8EFF2] text-[#30232A] text-xs font-semibold transition-colors"
+                  >
+                    <span>Edit Location &amp; Timeline</span>
                   </Link>
                   <button
                     type="button"

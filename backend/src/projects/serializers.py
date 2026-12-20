@@ -1,6 +1,5 @@
 import json
 import os
-import re
 from decimal import Decimal
 from typing import Any
 from django.db import transaction
@@ -30,14 +29,10 @@ REQUIRED_PROJECT_FIELDS = (
     "project_name",
     "event_segment",
     "event_category",
-    "project_description",
-    "event_objective",
     "organiser_name",
     "official_email",
     "event_country",
     "event_city",
-    "event_format",
-    "research_objective",
 )
 
 
@@ -502,47 +497,15 @@ class EventVendorBudgetSummarySerializer(serializers.Serializer):
     by_service_type = serializers.DictField()
 
 
-CONTACT_EMAIL = re.compile(r"[\w.!#$%&'*+/=?^_`{|}~-]+@[\w.-]+\.[a-z]{2,}", re.IGNORECASE)
-CONTACT_PHONE = re.compile(r"(?<!\w)\+?\(?\d(?:[ .()\t-]*\d){9,14}(?!\w)")
-
-
-def redact_contact_text(value: str) -> str:
-    value = CONTACT_EMAIL.sub("[contact hidden]", value)
-    return CONTACT_PHONE.sub("[contact hidden]", value)
-
-
-class PartnerEventContactPrivacyMixin:
-    """Keep recognizable contact details out of partner event previews and briefs."""
-
-    contact_text_fields = (
-        "project_name", "project_description", "event_objective", "target_audience",
-        "organiser_name", "designation", "event_segment", "event_category", "event_subcategory",
-        "event_country", "event_state", "event_city", "event_locality", "event_format",
-        "duration", "expected_attendance", "service_type", "marketplace_message", "message", "notes",
-    )
-
-    def to_representation(self, instance):
-        data = super().to_representation(instance)
-        for field in self.contact_text_fields:
-            if isinstance(data.get(field), str):
-                data[field] = redact_contact_text(data[field])
-        if isinstance(data.get("required_services"), list):
-            data["required_services"] = [
-                redact_contact_text(service) if isinstance(service, str) else service
-                for service in data["required_services"]
-            ]
-        return data
-
-
-class VendorAssignmentSerializer(PartnerEventContactPrivacyMixin, EventVendorWorkflowSerializer):
+class VendorAssignmentSerializer(EventVendorWorkflowSerializer):
     """Serializer for a vendor viewing the event projects they are assigned to."""
     project_name = serializers.CharField(source="project.project_name", read_only=True)
-    project_created_at = serializers.DateTimeField(source="project.created_at", read_only=True)
     event_city = serializers.CharField(source="project.event_city", read_only=True)
     event_country = serializers.CharField(source="project.event_country", read_only=True)
     proposed_date = serializers.DateField(source="project.proposed_date", read_only=True)
     event_format = serializers.CharField(source="project.event_format", read_only=True)
     organiser_name = serializers.CharField(source="project.organiser_name", read_only=True)
+    official_email = serializers.EmailField(source="project.official_email", read_only=True)
     status_display = serializers.CharField(source="get_status_display", read_only=True)
 
     class Meta:
@@ -551,12 +514,12 @@ class VendorAssignmentSerializer(PartnerEventContactPrivacyMixin, EventVendorWor
             "id",
             "project_id",
             "project_name",
-            "project_created_at",
             "event_city",
             "event_country",
             "proposed_date",
             "event_format",
             "organiser_name",
+            "official_email",
             "service_type",
             "status",
             "status_display",
@@ -578,13 +541,13 @@ class VendorAssignmentSerializer(PartnerEventContactPrivacyMixin, EventVendorWor
         data = super().to_representation(instance)
         if not instance.can_access_organiser_details:
             data["organiser_name"] = ""
+            data["official_email"] = ""
         return data
 
 
-class VendorProjectDetailSerializer(PartnerEventContactPrivacyMixin, EventVendorWorkflowSerializer):
+class VendorProjectDetailSerializer(EventVendorWorkflowSerializer):
     """Non-confidential project brief for an assigned vendor."""
     project_name = serializers.CharField(source="project.project_name", read_only=True)
-    project_created_at = serializers.DateTimeField(source="project.created_at", read_only=True)
     event_segment = serializers.CharField(source="project.event_segment", read_only=True)
     event_category = serializers.CharField(source="project.event_category", read_only=True)
     event_subcategory = serializers.CharField(source="project.event_subcategory", read_only=True)
@@ -610,7 +573,6 @@ class VendorProjectDetailSerializer(PartnerEventContactPrivacyMixin, EventVendor
             "id",
             "project_id",
             "project_name",
-            "project_created_at",
             "event_segment",
             "event_category",
             "event_subcategory",
@@ -653,7 +615,7 @@ class VendorProjectDetailSerializer(PartnerEventContactPrivacyMixin, EventVendor
         return data
 
 
-class EventMarketplaceSerializer(PartnerEventContactPrivacyMixin, serializers.ModelSerializer):
+class EventMarketplaceSerializer(serializers.ModelSerializer):
     already_assigned = serializers.SerializerMethodField()
     existing_assignment_id = serializers.UUIDField(read_only=True, allow_null=True)
     existing_assignment_status = serializers.CharField(read_only=True, allow_null=True)
@@ -663,7 +625,6 @@ class EventMarketplaceSerializer(PartnerEventContactPrivacyMixin, serializers.Mo
         fields = (
             "id",
             "project_name",
-            "created_at",
             "event_category",
             "event_city",
             "event_state",
@@ -722,8 +683,6 @@ class EventMarketplaceEnquirySerializer(serializers.Serializer):
     def validate(self, attrs):
         if not attrs["message"] and attrs.get("proposed_quote") is None:
             raise serializers.ValidationError({"message": "Enter a message or quotation amount."})
-        if redact_contact_text(attrs["message"]) != attrs["message"]:
-            raise serializers.ValidationError({"message": "Share email addresses and phone numbers through chat."})
         return attrs
 
 
@@ -732,11 +691,11 @@ class EventMarketplaceQuotaSerializer(serializers.Serializer):
     monthly_limit = serializers.IntegerField(allow_null=True)
     used = serializers.IntegerField()
     remaining = serializers.IntegerField(allow_null=True)
-    period_start = serializers.DateTimeField(allow_null=True)
-    period_end = serializers.DateTimeField(allow_null=True)
+    period_start = serializers.DateTimeField()
+    period_end = serializers.DateTimeField()
 
 
-class EventMarketplaceAssignmentSerializer(PartnerEventContactPrivacyMixin, EventVendorWorkflowSerializer):
+class EventMarketplaceAssignmentSerializer(EventVendorWorkflowSerializer):
     project_id = serializers.UUIDField(read_only=True)
     partner_id = serializers.UUIDField(read_only=True)
     message = serializers.CharField(source="marketplace_message", read_only=True)

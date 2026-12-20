@@ -106,12 +106,6 @@ export const projectFormSchema = z
       if (!data.event_category || data.event_category.trim() === '') {
         ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Event category is required', path: ['event_category'] });
       }
-      if (!data.project_description || data.project_description.trim() === '') {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Project description is required', path: ['project_description'] });
-      }
-      if (!data.event_objective || data.event_objective.trim() === '') {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Event objective is required', path: ['event_objective'] });
-      }
       if (!data.organiser_name || data.organiser_name.trim() === '') {
         ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Organiser name is required', path: ['organiser_name'] });
       }
@@ -128,12 +122,6 @@ export const projectFormSchema = z
       }
       if (!data.event_city || data.event_city.trim() === '') {
         ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Event city is required', path: ['event_city'] });
-      }
-      if (!data.event_format || data.event_format.trim() === '') {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Event format is required', path: ['event_format'] });
-      }
-      if (!data.research_objective || data.research_objective.trim() === '') {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Research objective is required', path: ['research_objective'] });
       }
     }
 

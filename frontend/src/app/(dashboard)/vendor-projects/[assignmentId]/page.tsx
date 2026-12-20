@@ -16,19 +16,18 @@ import {
   Users,
   Check,
   X,
+  MessageSquare,
 } from 'lucide-react';
 import { vendorClientService } from '@/features/vendors/services/vendorClientService';
 import { VendorProjectDetail } from '@/features/vendors/types/vendor.types';
 import { APP_ROUTES } from '@/config/endpoints';
 import { Spinner } from '@/components/ui/Spinner';
 import { Button } from '@/components/ui/Button';
-import { useAuth } from '@/features/authentication/context/AuthContext';
 
 function VendorProjectDetailContent() {
   const params = useParams();
   const assignmentId = params?.assignmentId as string;
   const queryClient = useQueryClient();
-  const { user } = useAuth();
 
   const { data: detail, isLoading, isError } = useQuery<VendorProjectDetail>({
     queryKey: ['vendor-assignment-detail', assignmentId],
@@ -49,7 +48,6 @@ function VendorProjectDetailContent() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['vendor-assignment-detail', assignmentId] });
       queryClient.invalidateQueries({ queryKey: ['vendor-assignments'] });
-      queryClient.invalidateQueries({ queryKey: ['vendor-assignments-pending-count'] });
     },
   });
 
@@ -79,8 +77,6 @@ function VendorProjectDetailContent() {
     detail.status === 'INQUIRY_SENT' ||
     detail.status === 'SHORTLISTED' ||
     detail.status === 'QUOTED';
-  const isSent = Boolean(detail.marketplace_submitted_at || (user && detail.created_by === user.id));
-  const canRespond = isPending && !isSent && Boolean(user) && (!detail.recipient_id || detail.recipient_id === user?.id);
 
   return (
     <div className="space-y-6 animate-fadeIn text-left max-w-4xl">
@@ -90,7 +86,7 @@ function VendorProjectDetailContent() {
           className="inline-flex items-center gap-1 hover:text-[#762D46] font-medium"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
-          <span>My Events</span>
+          <span>My Projects</span>
         </Link>
         <span>/</span>
         <span className="font-semibold text-[#30232A] truncate">{detail.project_name}</span>
@@ -110,14 +106,14 @@ function VendorProjectDetailContent() {
               )}
               <span
                 className={`px-2.5 py-0.5 rounded-full text-xs font-bold uppercase ${
-                  detail.status === 'COMPLETED'
+                  detail.status === 'CONFIRMED' || detail.status === 'COMPLETED'
                     ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
                     : detail.status === 'DECLINED'
                     ? 'bg-rose-50 text-rose-700 border border-rose-200'
                     : 'bg-amber-50 text-amber-800 border border-amber-200'
                 }`}
               >
-                {detail.status === 'CONFIRMED' ? 'Open to Chat' : detail.status_display || detail.status}
+                {detail.status_display || detail.status}
               </span>
             </div>
             <h1 className="text-2xl font-bold text-[#30232A] flex items-center gap-2">
@@ -126,32 +122,78 @@ function VendorProjectDetailContent() {
             </h1>
           </div>
 
-          {isPending && isSent && (
-            <p className="text-sm font-medium text-[#75666D]">Awaiting host confirmation</p>
-          )}
-          {canRespond && (
-            <div className="flex items-center gap-2 shrink-0">
-              <Button
-                variant="primary"
-                size="sm"
-                isLoading={respondMutation.isPending}
-                onClick={() => respondMutation.mutate('CONFIRMED')}
-              >
-                <Check className="w-3.5 h-3.5 mr-1" />
-                <span>Accept Project</span>
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                isLoading={respondMutation.isPending}
-                onClick={() => respondMutation.mutate('DECLINED')}
-              >
-                <X className="w-3.5 h-3.5 mr-1" />
-                <span>Decline</span>
-              </Button>
-            </div>
-          )}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Link
+              href={APP_ROUTES.INQUIRIES}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E9DDE1] bg-[#FAF0F4] hover:bg-[#F3E2E8] text-xs font-semibold text-[#762D46] transition-colors"
+            >
+              <MessageSquare className="w-3.5 h-3.5" />
+              <span>Open Inquiries Inbox</span>
+            </Link>
+
+            {isPending && detail.marketplace_submitted_at && (
+              <p className="text-sm font-medium text-[#75666D]">Awaiting host confirmation</p>
+            )}
+            {isPending && !detail.marketplace_submitted_at && (
+              <div className="flex items-center gap-2 shrink-0">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  isLoading={respondMutation.isPending}
+                  onClick={() => respondMutation.mutate('CONFIRMED')}
+                >
+                  <Check className="w-3.5 h-3.5 mr-1" />
+                  <span>Accept Project</span>
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  isLoading={respondMutation.isPending}
+                  onClick={() => respondMutation.mutate('DECLINED')}
+                >
+                  <X className="w-3.5 h-3.5 mr-1" />
+                  <span>Decline</span>
+                </Button>
+              </div>
+            )}
+          </div>
         </div>
+
+        {/* Status Progression Bar */}
+        {detail.status === 'DECLINED' ? (
+          <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-semibold">
+            <X className="w-4 h-4 shrink-0" />
+            <span>Request Declined — no further action required.</span>
+          </div>
+        ) : (
+          <div className="grid grid-cols-3 gap-2">
+            {[
+              { key: 'REQUESTED', label: '1. Requested', active: true },
+              {
+                key: 'CONFIRMED',
+                label: '2. Confirmed',
+                active: detail.status === 'CONFIRMED' || detail.status === 'COMPLETED',
+              },
+              {
+                key: 'COMPLETED',
+                label: '3. Completed',
+                active: detail.status === 'COMPLETED',
+              },
+            ].map((stage) => (
+              <div
+                key={stage.key}
+                className={`px-3 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 ${
+                  stage.active
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    : 'bg-[#FBF7F8] border-[#E9DDE1] text-[#75666D]'
+                }`}
+              >
+                <Check className={`w-3.5 h-3.5 shrink-0 ${stage.active ? 'opacity-100' : 'opacity-30'}`} />
+                <span className="truncate">{stage.label}</span>
+              </div>
+            ))}
+          </div>
+        )}
 
         {/* Key Event Specs */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
