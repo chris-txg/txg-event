@@ -104,8 +104,9 @@ export function EventJourneyWorkspace({
       (s) => s.status === 'published' || s.status === 'closed'
     );
     const hasSurveyResponses = surveys.some((s) => s.response_count > 0);
+    const isVirtual = project.event_format === 'Virtual / Online';
     const hasLocationDateGuests = Boolean(
-      project.event_city && project.proposed_date && project.expected_attendance
+      (isVirtual || project.event_city) && project.proposed_date && project.expected_attendance
     );
     const hasBudget = Boolean(project.estimated_budget_range);
     const hasRequirementsOrDocs = Boolean(
@@ -177,7 +178,10 @@ export function EventJourneyWorkspace({
         items: [
           {
             id: 'confirm-basics',
-            title: 'Confirm location, date and guest count',
+            title:
+              project.event_format === 'Virtual / Online'
+                ? 'Confirm date and guest count'
+                : 'Confirm location, date and guest count',
             description: 'Keep practical event details accurate for every vendor.',
             done: hasLocationDateGuests,
             ownerLabel: 'Your step',

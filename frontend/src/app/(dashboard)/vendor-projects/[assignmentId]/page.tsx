@@ -23,6 +23,7 @@ import { VendorProjectDetail } from '@/features/vendors/types/vendor.types';
 import { APP_ROUTES } from '@/config/endpoints';
 import { Spinner } from '@/components/ui/Spinner';
 import { Button } from '@/components/ui/Button';
+import { BackButton } from '@/components/ui/BackButton';
 
 function VendorProjectDetailContent() {
   const params = useParams();
@@ -64,11 +65,12 @@ function VendorProjectDetailContent() {
     return (
       <div className="bg-rose-50 border border-rose-200 rounded-2xl p-8 text-center max-w-lg mx-auto my-12 space-y-3">
         <h3 className="text-base font-bold text-rose-900">Event Not Found</h3>
-        <Link href={APP_ROUTES.VENDOR_PROJECTS}>
-          <Button variant="outline" size="sm">
-            Back to My Events
-          </Button>
-        </Link>
+        <BackButton
+          fallbackHref={APP_ROUTES.VENDOR_PROJECTS}
+          className="inline-flex items-center justify-center rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-50"
+        >
+          Back to My Events
+        </BackButton>
       </div>
     );
   }
@@ -81,13 +83,13 @@ function VendorProjectDetailContent() {
   return (
     <div className="space-y-6 animate-fadeIn text-left max-w-4xl">
       <div className="flex items-center gap-2 text-xs text-[#75666D]">
-        <Link
-          href={APP_ROUTES.VENDOR_PROJECTS}
+        <BackButton
+          fallbackHref={APP_ROUTES.VENDOR_PROJECTS}
           className="inline-flex items-center gap-1 hover:text-[#762D46] font-medium"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
-          <span>My Projects</span>
-        </Link>
+          <span>Back</span>
+        </BackButton>
         <span>/</span>
         <span className="font-semibold text-[#30232A] truncate">{detail.project_name}</span>
       </div>

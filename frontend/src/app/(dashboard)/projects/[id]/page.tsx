@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { Spinner } from '@/components/ui/Spinner';
 import { Button } from '@/components/ui/Button';
+import { BackButton } from '@/components/ui/BackButton';
 import { useToast } from '@/components/ui/Toast';
 import { ProjectSurveysTab } from '@/features/surveys/components/ProjectSurveysTab';
 import { ProjectVendorsTab } from '@/features/vendors/components/ProjectVendorsTab';
@@ -120,12 +121,12 @@ function ProjectWorkspaceContent() {
           >
             Retry
           </button>
-          <Link
-            href="/projects"
+          <BackButton
+            fallbackHref="/projects"
             className="px-4 py-2 bg-white border border-stone-200 hover:bg-stone-50 text-stone-700 rounded-lg text-xs font-semibold"
           >
             Back to Projects
-          </Link>
+          </BackButton>
         </div>
       </div>
     );
@@ -136,12 +137,13 @@ function ProjectWorkspaceContent() {
       {/* Top Banner Navigation & Summary */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#E9DDE1]">
         <div className="flex items-center gap-3">
-          <Link
-            href="/projects"
+          <BackButton
+            fallbackHref="/projects"
+            aria-label="Go back"
             className="w-9 h-9 rounded-xl bg-white border border-[#E9DDE1] text-stone-600 hover:text-[#762D46] hover:border-[#762D46] flex items-center justify-center transition-colors shadow-xs"
           >
             <ArrowLeft className="w-4 h-4" />
-          </Link>
+          </BackButton>
           <div>
             <div className="flex items-center gap-2 mb-1">
               <span className="text-xs font-medium text-[#75666D]">
@@ -329,22 +331,14 @@ function ProjectWorkspaceContent() {
               <h3 className="text-sm font-bold text-[#30232A]">Event Scope & Narrative</h3>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
               <div>
-                <p className="text-[#75666D] font-medium">Project Name</p>
+                <p className="text-[#75666D] font-medium">Event Name</p>
                 <p className="font-semibold text-[#30232A] mt-0.5">{project.project_name}</p>
-              </div>
-              <div>
-                <p className="text-[#75666D] font-medium">Event Segment</p>
-                <p className="font-semibold text-[#30232A] mt-0.5">{project.event_segment || '—'}</p>
               </div>
               <div>
                 <p className="text-[#75666D] font-medium">Event Category</p>
                 <p className="font-semibold text-[#30232A] mt-0.5">{project.event_category || '—'}</p>
-              </div>
-              <div>
-                <p className="text-[#75666D] font-medium">Event Subcategory</p>
-                <p className="font-semibold text-[#30232A] mt-0.5">{project.event_subcategory || '—'}</p>
               </div>
               <div>
                 <p className="text-[#75666D] font-medium">Format</p>
@@ -382,14 +376,10 @@ function ProjectWorkspaceContent() {
               <h3 className="text-sm font-bold text-[#30232A]">Organiser & Representation</h3>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
               <div>
                 <p className="text-[#75666D] font-medium">Organiser Name</p>
                 <p className="font-semibold text-[#30232A] mt-0.5">{project.organiser_name || '—'}</p>
-              </div>
-              <div>
-                <p className="text-[#75666D] font-medium">Designation</p>
-                <p className="font-semibold text-[#30232A] mt-0.5">{project.designation || '—'}</p>
               </div>
               <div>
                 <p className="text-[#75666D] font-medium">Official Email</p>
@@ -398,14 +388,6 @@ function ProjectWorkspaceContent() {
               <div>
                 <p className="text-[#75666D] font-medium">Contact Number</p>
                 <p className="font-semibold text-[#30232A] mt-0.5">{project.contact_number || '—'}</p>
-              </div>
-              <div>
-                <p className="text-[#75666D] font-medium">Organiser Country</p>
-                <p className="font-semibold text-[#30232A] mt-0.5">{project.organiser_country || '—'}</p>
-              </div>
-              <div>
-                <p className="text-[#75666D] font-medium">Organiser Region</p>
-                <p className="font-semibold text-[#30232A] mt-0.5">{project.organiser_region || '—'}</p>
               </div>
             </div>
           </div>
@@ -470,14 +452,6 @@ function ProjectWorkspaceContent() {
                     ? `${project.currency || 'USD'} ${project.estimated_budget_range}`
                     : '—'}
                 </p>
-              </div>
-              <div>
-                <p className="text-[#75666D] font-medium">Research Start Date</p>
-                <p className="font-semibold text-[#30232A] mt-0.5">{project.research_start_date || '—'}</p>
-              </div>
-              <div>
-                <p className="text-[#75666D] font-medium">Research End Date</p>
-                <p className="font-semibold text-[#30232A] mt-0.5">{project.research_end_date || '—'}</p>
               </div>
               <div>
                 <p className="text-[#75666D] font-medium">Associated Surveys</p>

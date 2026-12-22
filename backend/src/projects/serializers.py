@@ -27,12 +27,10 @@ BLOCKED_DOCUMENT_EXTENSIONS = {
 
 REQUIRED_PROJECT_FIELDS = (
     "project_name",
-    "event_segment",
+    "event_format",
     "event_category",
     "organiser_name",
     "official_email",
-    "event_country",
-    "event_city",
 )
 
 
@@ -268,6 +266,29 @@ class EventProjectCreateUpdateSerializer(serializers.ModelSerializer):
                 val = attrs.get(field, getattr(self.instance, field, ""))
                 if not str(val or "").strip():
                     missing[field] = "This field is required when creating a project."
+
+            event_format = str(
+                attrs.get("event_format", getattr(self.instance, "event_format", "")) or ""
+            ).strip()
+            if event_format != "Virtual / Online":
+                event_country = str(
+                    attrs.get("event_country", getattr(self.instance, "event_country", "")) or ""
+                ).strip()
+                event_state = str(
+                    attrs.get("event_state", getattr(self.instance, "event_state", "")) or ""
+                ).strip()
+                event_city = str(
+                    attrs.get("event_city", getattr(self.instance, "event_city", "")) or ""
+                ).strip()
+                event_locality = str(
+                    attrs.get("event_locality", getattr(self.instance, "event_locality", "")) or ""
+                ).strip()
+                if event_state or event_locality or event_city:
+                    if not event_country:
+                        missing["event_country"] = "Event country is required when setting an offline event location."
+                    if not event_city:
+                        missing["event_city"] = "Event city is required when setting an offline event location."
+
             if missing:
                 raise serializers.ValidationError(missing)
 

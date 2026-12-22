@@ -8,6 +8,7 @@ import { useCreateSurvey } from '@/features/surveys/hooks/useSurveys';
 import { SurveyForm } from '@/features/surveys/components/SurveyForm';
 import { projectClientService } from '@/features/projects/services/projectClientService';
 import { Spinner } from '@/components/ui/Spinner';
+import { BackButton } from '@/components/ui/BackButton';
 import {
   ArrowLeft,
 } from 'lucide-react';
@@ -59,13 +60,13 @@ function NewSurveyContent() {
           </p>
         </div>
 
-        <Link
-          href={projectIdParam ? `/projects/${projectIdParam}` : '/surveys'}
+        <BackButton
+          fallbackHref={projectIdParam ? `/projects/${projectIdParam}` : '/surveys'}
           className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-stone-600 hover:text-stone-900 bg-white hover:bg-stone-100 rounded-xl border border-stone-200 transition-colors shrink-0"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
-          <span>{projectIdParam ? 'Back to Project' : 'Back to Surveys'}</span>
-        </Link>
+          <span>Back</span>
+        </BackButton>
       </div>
 
       {/* Form Card */}

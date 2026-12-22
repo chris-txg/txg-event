@@ -10,6 +10,7 @@ import { useSurvey, useUpdateSurvey } from '@/features/surveys/hooks/useSurveys'
 import { SurveyForm } from '@/features/surveys/components/SurveyForm';
 import { Spinner } from '@/components/ui/Spinner';
 import { Alert } from '@/components/ui/Alert';
+import { BackButton } from '@/components/ui/BackButton';
 
 function EditSurveyContent() {
   const params = useParams();
@@ -75,13 +76,13 @@ function EditSurveyContent() {
           >
             Retry Fetch
           </button>
-          <Link
-            href="/surveys"
+          <BackButton
+            fallbackHref="/surveys"
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#762D46] text-white font-semibold text-xs hover:bg-[#5C2337] transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Return to Surveys</span>
-          </Link>
+            <span>Go Back</span>
+          </BackButton>
         </div>
       </div>
     );
@@ -100,13 +101,13 @@ function EditSurveyContent() {
           </p>
         </div>
 
-        <Link
-          href={`/surveys/${survey.id}`}
+        <BackButton
+          fallbackHref={`/surveys/${survey.id}`}
           className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-stone-600 hover:text-stone-900 bg-white hover:bg-stone-100 rounded-xl border border-stone-200 transition-colors shrink-0"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
           <span>Cancel & Return</span>
-        </Link>
+        </BackButton>
       </div>
 
       {/* Form Card */}

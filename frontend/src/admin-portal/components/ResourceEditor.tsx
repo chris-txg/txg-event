@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Card } from '@/components/ui/Card';
+import { BackButton } from '@/components/ui/BackButton';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
@@ -71,14 +72,14 @@ function EditorForm({ data }: { data: EditorData }) {
     field?.focus();
   }, [save.error]);
   const busy = save.isPending;
-  return <><div className={s.pageHeading}><h1>{data.id ? 'Edit' : 'Add'} {data.singular}</h1><p>{data.id ? 'Update account information and profile details.' : 'The account holder must verify their email before signing in.'}</p></div><p className={s.backLink}><Link href={resourceUrl(data.resource, data.id ?? undefined)}><ArrowLeft size={15} />{data.id ? 'Back to details' : `Back to ${data.title.toLowerCase()}`}</Link></p>
+  return <><div className={s.pageHeading}><h1>{data.id ? 'Edit' : 'Add'} {data.singular}</h1><p>{data.id ? 'Update account information and profile details.' : 'The account holder must verify their email before signing in.'}</p></div><p className={s.backLink}><BackButton fallbackHref={resourceUrl(data.resource, data.id ?? undefined)} className="inline-flex items-center gap-1.5 text-inherit hover:underline"><ArrowLeft size={15} />Back</BackButton></p>
     {notice && <div className={s.success} role="status">{notice}</div>}
     <Card className={s.card}>{!data.editable ? <><p className={s.muted}>Only a superuser can edit this privileged account.</p><dl className={s.details}>{data.details.map(item => <div key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}</dl></> : <form ref={formRef} className={s.form} noValidate onSubmit={event => { event.preventDefault(); setNotice(''); save.mutate(); }}>
       {save.error && <div className={s.error} role="alert">{save.error instanceof PortalError && save.error.status === 400 ? 'Please correct the highlighted fields.' : save.error.message}</div>}
       {data.resource === 'users' ? data.sections.map(section => <fieldset className={`${s.formSection} ${!data.id ? s.userCreateSection : ''}`} key={section.key} disabled={busy}><legend>{section.title}</legend>{errorsFor(save.error, section.key, '__all__') && <div className={s.error} role="alert">{errorsFor(save.error, section.key, '__all__')}</div>}{section.fields.filter(field => data.id ? USER_EDIT_FIELDS.has(field.name) : USER_CREATE_FIELDS.has(field.name)).map(field => <Field key={field.name} field={field.name === 'phone_number' && !field.required ? { ...field, label: `${field.label} (optional)` } : field} section={section.key} value={values[section.key]?.[field.name] ?? field.value} change={value => setValues(current => ({ ...current, [section.key]: { ...current[section.key], [field.name]: value } }))} error={errorsFor(save.error, section.key, field.name)} disabled={busy || (Boolean(data.id) && READ_ONLY_USER_EDIT_FIELDS.has(field.name))} />)}</fieldset>) : <AccountProfileFields data={data} values={values} disabled={busy}
         change={(section, name, value) => setValues(current => ({ ...current, [section]: { ...current[section], [name]: value } }))}
         errorFor={(section, name) => errorsFor(save.error, section, name)} />}
-      <div className={s.formActions}><button className={s.primaryButton} type="submit" disabled={busy}>{save.isPending ? 'Saving...' : data.id ? 'Save changes' : `Add ${data.singular}`}</button><Link className={s.secondaryButton} href={resourceUrl(data.resource, data.id ?? undefined)}>Cancel</Link></div>
+      <div className={s.formActions}><button className={s.primaryButton} type="submit" disabled={busy}>{save.isPending ? 'Saving...' : data.id ? 'Save changes' : `Add ${data.singular}`}</button><BackButton className={s.secondaryButton} fallbackHref={resourceUrl(data.resource, data.id ?? undefined)}>Cancel</BackButton></div>
     </form>}</Card>
   </>;
 }

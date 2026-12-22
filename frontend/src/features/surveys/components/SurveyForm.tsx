@@ -21,6 +21,7 @@ import { projectClientService } from '@/features/projects/services/projectClient
 import { useAuth } from '@/features/authentication/context/AuthContext';
 import { SurveyApiError } from '@/features/surveys/hooks/useSurveys';
 import { Button } from '@/components/ui/Button';
+import { BackButton } from '@/components/ui/BackButton';
 import { Input } from '@/components/ui/Input';
 import { Alert } from '@/components/ui/Alert';
 import { Spinner } from '@/components/ui/Spinner';
@@ -533,20 +534,20 @@ export function SurveyForm({
 
       {/* Form Submission Actions */}
       <div className="flex items-center justify-between pt-4 border-t border-stone-200">
-        <Link
-          href={
+        <BackButton
+          fallbackHref={
             lockedProjectId
               ? `/projects/${lockedProjectId}`
               : initialData?.id
               ? `/surveys/${initialData.id}`
               : '/surveys'
           }
+          disabled={isSubmitting}
+          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium text-stone-700 hover:bg-stone-100 transition-colors disabled:opacity-50"
         >
-          <Button variant="ghost" type="button" disabled={isSubmitting}>
-            <ArrowLeft className="w-4 h-4 mr-1.5" />
-            <span>Cancel</span>
-          </Button>
-        </Link>
+          <ArrowLeft className="w-4 h-4" />
+          <span>Cancel</span>
+        </BackButton>
 
         <Button
           type="submit"

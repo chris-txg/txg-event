@@ -27,6 +27,7 @@ import { vendorInquirySchema } from '@/features/vendors/schemas/inquiry.schema';
 import { getTodayDateString } from '@/lib/utils/formValidation';
 import { Spinner } from '@/components/ui/Spinner';
 import { Button } from '@/components/ui/Button';
+import { BackButton } from '@/components/ui/BackButton';
 import { Alert } from '@/components/ui/Alert';
 import { PhoneInput } from '@/components/ui/PhoneInput';
 import { useToast } from '@/components/ui/Toast';
@@ -313,11 +314,12 @@ function VendorDetailContent() {
     return (
       <div className="bg-rose-50 border border-rose-200 rounded-2xl p-8 text-center max-w-lg mx-auto my-12 space-y-3">
         <h3 className="text-base font-bold text-rose-900">Vendor Not Found</h3>
-        <Link href={APP_ROUTES.VENDORS}>
-          <Button variant="outline" size="sm">
-            Back to Vendor Marketplace
-          </Button>
-        </Link>
+        <BackButton
+          fallbackHref={APP_ROUTES.VENDORS}
+          className="inline-flex items-center justify-center rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-50"
+        >
+          Back to Vendor Marketplace
+        </BackButton>
       </div>
     );
   }
@@ -326,13 +328,13 @@ function VendorDetailContent() {
     <div className="space-y-6 animate-fadeIn text-left w-full">
       {/* Breadcrumb */}
       <div className="flex items-center gap-2 text-xs text-[#75666D]">
-        <Link
-          href={APP_ROUTES.VENDORS}
+        <BackButton
+          fallbackHref={APP_ROUTES.VENDORS}
           className="inline-flex items-center gap-1 hover:text-[#762D46] font-medium"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Vendor Marketplace</span>
-        </Link>
+          <span>Back</span>
+        </BackButton>
         <span>/</span>
         <span className="font-semibold text-[#30232A] truncate">{vendor.business_name}</span>
       </div>

@@ -17,6 +17,7 @@ import {
   FolderKanban,
 } from 'lucide-react';
 import { useSurvey } from '@/features/surveys/hooks/useSurveys';
+import { BackButton } from '@/components/ui/BackButton';
 import { surveyClientService } from '@/features/surveys/services/surveyClientService';
 import { projectClientService } from '@/features/projects/services/projectClientService';
 import {
@@ -185,13 +186,13 @@ function SurveyDetailContent() {
           >
             Retry Fetch
           </button>
-          <Link
-            href="/surveys"
+          <BackButton
+            fallbackHref="/surveys"
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#762D46] text-white font-semibold text-xs hover:bg-[#5C2337] transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Return to Surveys</span>
-          </Link>
+            <span>Go Back</span>
+          </BackButton>
         </div>
       </div>
     );

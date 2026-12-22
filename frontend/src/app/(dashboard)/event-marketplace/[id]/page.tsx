@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
+import { BackButton } from '@/components/ui/BackButton';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { Spinner } from '@/components/ui/Spinner';
@@ -259,13 +260,13 @@ export default function EventMarketplaceDetailPage() {
 
   return (
     <div className="max-w-6xl space-y-5">
-      <Link
-        href={APP_ROUTES.EVENT_MARKETPLACE}
+      <BackButton
+        fallbackHref={APP_ROUTES.EVENT_MARKETPLACE}
         className="inline-flex items-center gap-2 rounded-md text-sm font-semibold text-burgundy hover:underline focus-visible:outline-2 focus-visible:outline-burgundy"
       >
         <ArrowLeft className="size-4" aria-hidden="true" />
-        Back to Event Marketplace
-      </Link>
+        Back
+      </BackButton>
       {event.isPending ? (
         <Spinner className="py-12" aria-label="Loading event details" />
       ) : event.isError ? (
