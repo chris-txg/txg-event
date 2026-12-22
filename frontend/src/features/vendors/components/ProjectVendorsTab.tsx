@@ -1,25 +1,32 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Store,
-  IndianRupee,
   BadgeCheck,
   Trash2,
   Save,
   Search,
+  Star,
+  CheckCircle2,
+  Pencil,
 } from 'lucide-react';
 import { vendorClientService } from '@/features/vendors/services/vendorClientService';
 import {
   EventVendorAssignment,
   EventVendorBudgetSummary,
+  PartnerReviewInput,
 } from '@/features/vendors/types/vendor.types';
 import { APP_ROUTES } from '@/config/endpoints';
 import { Spinner } from '@/components/ui/Spinner';
 import { Button } from '@/components/ui/Button';
+import { ConfirmActionModal } from '@/components/ui/ConfirmActionModal';
 import { useToast } from '@/components/ui/Toast';
+import { BudgetAllocationBar } from '@/features/vendors/components/BudgetAllocationBar';
+import { PartnerRatingModal } from '@/features/vendors/components/PartnerRatingModal';
 
 export interface ProjectVendorsTabProps {
   projectId: string;
@@ -29,8 +36,23 @@ export interface ProjectVendorsTabProps {
 export function ProjectVendorsTab({ projectId, eventCity }: ProjectVendorsTabProps) {
   const queryClient = useQueryClient();
   const toast = useToast();
+  const searchParams = useSearchParams();
   const [draftBudgets, setDraftBudgets] = useState<Record<string, string>>({});
   const [draftNotes, setDraftNotes] = useState<Record<string, string>>({});
+  const [pendingDelete, setPendingDelete] = useState<{ id: string; vendorName: string } | null>(null);
+  const [pendingSave, setPendingSave] = useState<{
+    assignmentId: string;
+    vendorName: string;
+    agreed_budget: number | null;
+    notes: string;
+  } | null>(null);
+  const [pendingComplete, setPendingComplete] = useState<{ id: string; vendorName: string } | null>(null);
+  const [ratingModalState, setRatingModalState] = useState<{
+    mode: 'single' | 'batch';
+    assignments: EventVendorAssignment[];
+  } | null>(null);
+  const [ratingError, setRatingError] = useState<string | null>(null);
+  const [autoOpenedRateModal, setAutoOpenedRateModal] = useState(false);
 
   const { data: assignments = [], isLoading } = useQuery<EventVendorAssignment[]>({
     queryKey: ['project-vendors', projectId],
@@ -65,11 +87,13 @@ export function ProjectVendorsTab({ projectId, eventCity }: ProjectVendorsTabPro
       return res.data;
     },
     onSuccess: () => {
+      setPendingSave(null);
       queryClient.invalidateQueries({ queryKey: ['project-vendors', projectId] });
       queryClient.invalidateQueries({ queryKey: ['project-vendor-budget', projectId] });
       toast.success('Vendor budget & notes saved.');
     },
     onError: (err: Error) => {
+      setPendingSave(null);
       toast.error(err.message || 'Could not save vendor changes.');
     },
   });
@@ -80,28 +104,140 @@ export function ProjectVendorsTab({ projectId, eventCity }: ProjectVendorsTabPro
       if (!res.ok) throw new Error('Failed to remove vendor');
     },
     onSuccess: () => {
+      setPendingDelete(null);
       queryClient.invalidateQueries({ queryKey: ['project-vendors', projectId] });
       queryClient.invalidateQueries({ queryKey: ['project-vendor-budget', projectId] });
       toast.success('Vendor removed from project.');
     },
     onError: (err: Error) => {
+      setPendingDelete(null);
       toast.error(err.message || 'Could not remove vendor.');
     },
   });
 
-  const findVendorsHref = eventCity
-    ? `${APP_ROUTES.VENDORS}?city=${encodeURIComponent(eventCity)}`
-    : APP_ROUTES.VENDORS;
+  const completeMutation = useMutation({
+    mutationFn: async (assignmentId: string) => {
+      const res = await vendorClientService.updateProjectVendor(projectId, assignmentId, {
+        status: 'COMPLETED',
+      });
+      if (!res.ok) {
+        const msg =
+          typeof res.error === 'object' && res.error && 'detail' in res.error
+            ? String((res.error as { detail: unknown }).detail)
+            : 'Could not mark assignment as completed.';
+        throw new Error(msg);
+      }
+      return res.data;
+    },
+    onSuccess: () => {
+      setPendingComplete(null);
+      queryClient.invalidateQueries({ queryKey: ['project-vendors', projectId] });
+      queryClient.invalidateQueries({ queryKey: ['project-vendor-budget', projectId] });
+      queryClient.invalidateQueries({ queryKey: ['host-pending-reviews'] });
+      toast.success('Marked as completed! You can now rate this partner.');
+    },
+    onError: (err: Error) => {
+      setPendingComplete(null);
+      toast.error(err.message || 'Could not mark assignment as completed.');
+    },
+  });
 
-  const estimatedBudgetNum = summary?.estimated_budget_range
-    ? Number(String(summary.estimated_budget_range).replace(/[^0-9.]/g, '')) || 0
-    : 0;
-  const allocated = summary?.total_allocated_budget ?? 0;
-  const progressPct =
-    estimatedBudgetNum > 0 ? Math.min(100, Math.round((allocated / estimatedBudgetNum) * 100)) : 0;
+  const submitReviewsMutation = useMutation({
+    mutationFn: async (items: PartnerReviewInput[]) => {
+      const res = await vendorClientService.submitProjectReviews(projectId, items);
+      if (!res.ok) {
+        const msg =
+          typeof res.error === 'object' && res.error && 'detail' in res.error
+            ? String((res.error as { detail: unknown }).detail)
+            : 'Could not submit rating.';
+        throw new Error(msg);
+      }
+      return res.data;
+    },
+    onSuccess: (_data, items) => {
+      setRatingError(null);
+      setRatingModalState(null);
+      queryClient.invalidateQueries({ queryKey: ['project-vendors', projectId] });
+      queryClient.invalidateQueries({ queryKey: ['host-pending-reviews'] });
+      queryClient.invalidateQueries({ queryKey: ['marketplace-directory'] });
+      queryClient.invalidateQueries({ queryKey: ['vendor-reviews'] });
+      queryClient.invalidateQueries({ queryKey: ['vendor-detail'] });
+      toast.success(
+        items.length > 1
+          ? `Submitted ${items.length} partner ratings. Thank you!`
+          : 'Partner rating submitted. Thank you!'
+      );
+    },
+    onError: (err: Error) => {
+      setRatingError(err.message || 'Could not submit rating.');
+    },
+  });
+
+  const editReviewMutation = useMutation({
+    mutationFn: async (vars: {
+      reviewId: string;
+      rating: number;
+      tags: string[];
+      comment: string;
+    }) => {
+      const res = await vendorClientService.updateProjectReview(projectId, vars.reviewId, {
+        rating: vars.rating,
+        tags: vars.tags,
+        comment: vars.comment,
+      });
+      if (!res.ok) {
+        const msg =
+          typeof res.error === 'object' && res.error && 'detail' in res.error
+            ? String((res.error as { detail: unknown }).detail)
+            : 'Could not update rating.';
+        throw new Error(msg);
+      }
+      return res.data;
+    },
+    onSuccess: () => {
+      setRatingError(null);
+      setRatingModalState(null);
+      queryClient.invalidateQueries({ queryKey: ['project-vendors', projectId] });
+      queryClient.invalidateQueries({ queryKey: ['marketplace-directory'] });
+      queryClient.invalidateQueries({ queryKey: ['vendor-reviews'] });
+      queryClient.invalidateQueries({ queryKey: ['vendor-detail'] });
+      toast.success('Rating updated.');
+    },
+    onError: (err: Error) => {
+      setRatingError(err.message || 'Could not update rating.');
+    },
+  });
+
+  const unratedEligible = assignments.filter((a) => a.can_rate && !a.review);
+
+  useEffect(() => {
+    if (autoOpenedRateModal || isLoading) return;
+    if (searchParams.get('rate') === '1' && unratedEligible.length > 0) {
+      setAutoOpenedRateModal(true);
+      setRatingError(null);
+      setRatingModalState({
+        mode: unratedEligible.length > 1 ? 'batch' : 'single',
+        assignments: unratedEligible,
+      });
+    }
+  }, [searchParams, unratedEligible, autoOpenedRateModal, isLoading]);
+
+  const findVendorsParams = new URLSearchParams({ projectId });
+  if (eventCity) {
+    findVendorsParams.set('city', eventCity);
+  }
+  const findVendorsHref = `${APP_ROUTES.VENDORS}?${findVendorsParams.toString()}`;
 
   const renderRequestBadge = (status: string) => {
-    if (status === 'CONFIRMED' || status === 'COMPLETED') {
+    if (status === 'COMPLETED') {
+      return (
+        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-900 border border-emerald-300 inline-flex items-center gap-1">
+          <CheckCircle2 className="w-3 h-3" />
+          Completed
+        </span>
+      );
+    }
+    if (status === 'CONFIRMED') {
       return (
         <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
           Accepted
@@ -125,39 +261,44 @@ export function ProjectVendorsTab({ projectId, eventCity }: ProjectVendorsTabPro
   return (
     <div className="space-y-6 text-left">
       {summary && (
-        <div className="bg-white rounded-2xl border border-[#E9DDE1] p-5 shadow-xs space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <BudgetAllocationBar summary={summary} assignments={assignments} />
+      )}
+
+      {unratedEligible.length > 0 && (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <span className="w-9 h-9 rounded-xl bg-amber-100 border border-amber-200 flex items-center justify-center shrink-0">
+              <Star className="w-4 h-4 fill-amber-400 text-amber-500" />
+            </span>
             <div>
-              <h3 className="text-sm font-bold text-[#30232A] flex items-center gap-1.5">
-                <IndianRupee className="w-4 h-4 text-[#762D46]" />
-                <span>Vendor Budget Allocation</span>
-              </h3>
-              <p className="text-xs text-[#75666D]">
-                {summary.confirmed_vendors_count} accepted of {summary.total_vendors_count} requested vendors
+              <p className="text-sm font-bold text-amber-950">
+                {unratedEligible.length === 1
+                  ? `1 partner is ready for your rating`
+                  : `${unratedEligible.length} partners are ready for your rating`}
               </p>
-            </div>
-            <div className="text-right">
-              <p className="text-lg font-extrabold text-[#421827]">
-                ₹{allocated.toLocaleString('en-IN')}
+              <p className="text-xs text-amber-900/80">
+                Rate them all in one quick screen — tap stars, optional 1-click highlights, and submit.
               </p>
-              {summary.estimated_budget_range && (
-                <p className="text-[11px] text-[#75666D]">
-                  Target Budget: {summary.estimated_budget_range}
-                </p>
-              )}
             </div>
           </div>
-
-          {estimatedBudgetNum > 0 && (
-            <div className="w-full h-2.5 rounded-full bg-stone-100 overflow-hidden">
-              <div
-                className={`h-full rounded-full transition-all ${
-                  allocated > estimatedBudgetNum ? 'bg-rose-600' : 'bg-[#762D46]'
-                }`}
-                style={{ width: `${progressPct}%` }}
-              />
-            </div>
-          )}
+          <Button
+            type="button"
+            variant="primary"
+            size="sm"
+            onClick={() => {
+              setRatingError(null);
+              setRatingModalState({
+                mode: unratedEligible.length > 1 ? 'batch' : 'single',
+                assignments: unratedEligible,
+              });
+            }}
+            className="shrink-0"
+          >
+            <Star className="w-3.5 h-3.5 mr-1.5 fill-amber-300 text-amber-200" />
+            <span>
+              {unratedEligible.length > 1 ? 'Rate Event Team' : 'Rate Partner'}
+            </span>
+          </Button>
         </div>
       )}
 
@@ -201,7 +342,7 @@ export function ProjectVendorsTab({ projectId, eventCity }: ProjectVendorsTabPro
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
                     <Link
-                      href={APP_ROUTES.VENDOR_DETAIL(item.vendor_id)}
+                      href={`${APP_ROUTES.VENDOR_DETAIL(item.vendor_id)}?projectId=${encodeURIComponent(projectId)}`}
                       className="text-sm font-bold text-[#30232A] hover:text-[#762D46]"
                     >
                       {item.vendor_name}
@@ -219,11 +360,64 @@ export function ProjectVendorsTab({ projectId, eventCity }: ProjectVendorsTabPro
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   {renderRequestBadge(item.status)}
+
+                  {item.status === 'CONFIRMED' && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        setPendingComplete({ id: item.id, vendorName: item.vendor_name })
+                      }
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5 mr-1 text-emerald-600" />
+                      <span>Mark Completed</span>
+                    </Button>
+                  )}
+
+                  {item.review ? (
+                    <div className="inline-flex items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold bg-amber-50 text-amber-900 border border-amber-200">
+                        <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" />
+                        <span>{item.review.rating}/5</span>
+                      </span>
+                      {item.review.can_edit && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setRatingError(null);
+                            setRatingModalState({ mode: 'single', assignments: [item] });
+                          }}
+                        >
+                          <Pencil className="w-3 h-3 mr-1" />
+                          <span>Edit Rating</span>
+                        </Button>
+                      )}
+                    </div>
+                  ) : (
+                    item.can_rate && (
+                      <Button
+                        type="button"
+                        variant="primary"
+                        size="sm"
+                        onClick={() => {
+                          setRatingError(null);
+                          setRatingModalState({ mode: 'single', assignments: [item] });
+                        }}
+                      >
+                        <Star className="w-3.5 h-3.5 mr-1 fill-amber-300 text-amber-200" />
+                        <span>Rate Partner</span>
+                      </Button>
+                    )
+                  )}
+
                   <button
                     type="button"
-                    onClick={() => deleteMutation.mutate(item.id)}
+                    onClick={() => setPendingDelete({ id: item.id, vendorName: item.vendor_name })}
                     className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 border border-rose-200 cursor-pointer"
                     title="Remove vendor from project"
                   >
@@ -231,6 +425,31 @@ export function ProjectVendorsTab({ projectId, eventCity }: ProjectVendorsTabPro
                   </button>
                 </div>
               </div>
+
+              {item.review && (item.review.tags.length > 0 || item.review.comment) && (
+                <div className="rounded-xl bg-[#FDF9FA] border border-[#E9DDE1] px-3.5 py-2.5 space-y-1.5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      {item.review.tags.map((tag) => (
+                        <span
+                          key={tag}
+                          className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#FAF0F4] text-[#762D46] border border-[#E9DDE1]"
+                        >
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                    {item.review.can_edit && (
+                      <span className="text-[10px] text-stone-500">
+                        Editable until {new Date(item.review.editable_until).toLocaleString()}
+                      </span>
+                    )}
+                  </div>
+                  {item.review.comment && (
+                    <p className="text-[#30232A] leading-relaxed">{item.review.comment}</p>
+                  )}
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-[#F8EFF2]">
                 <input
@@ -265,8 +484,9 @@ export function ProjectVendorsTab({ projectId, eventCity }: ProjectVendorsTabPro
                       (item.agreed_budget !== null && item.agreed_budget !== undefined
                         ? String(item.agreed_budget)
                         : '');
-                    updateMutation.mutate({
+                    setPendingSave({
                       assignmentId: item.id,
+                      vendorName: item.vendor_name,
                       agreed_budget: bVal ? Number(bVal) : null,
                       notes: draftNotes[item.id] ?? item.notes ?? '',
                     });
@@ -280,6 +500,93 @@ export function ProjectVendorsTab({ projectId, eventCity }: ProjectVendorsTabPro
           ))}
         </div>
       )}
+
+      <ConfirmActionModal
+        open={Boolean(pendingDelete)}
+        variant="danger"
+        title="Remove vendor from project?"
+        description={
+          <>
+            Are you sure you want to remove{' '}
+            <strong className="text-[#30232A]">{pendingDelete?.vendorName}</strong> from this
+            project? Any agreed budget allocated to this vendor will be removed from the budget bar.
+          </>
+        }
+        confirmLabel="Yes, Remove Vendor"
+        isLoading={deleteMutation.isPending}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => {
+          if (pendingDelete) deleteMutation.mutate(pendingDelete.id);
+        }}
+      />
+
+      <ConfirmActionModal
+        open={Boolean(pendingSave)}
+        variant="primary"
+        title="Save budget & notes?"
+        description={
+          <>
+            Save the updated budget
+            {pendingSave?.agreed_budget !== null && pendingSave?.agreed_budget !== undefined
+              ? ` (₹${pendingSave.agreed_budget.toLocaleString('en-IN')})`
+              : ''}{' '}
+            and notes for <strong className="text-[#30232A]">{pendingSave?.vendorName}</strong>?
+          </>
+        }
+        confirmLabel="Yes, Save Changes"
+        isLoading={updateMutation.isPending}
+        onCancel={() => setPendingSave(null)}
+        onConfirm={() => {
+          if (pendingSave) {
+            updateMutation.mutate({
+              assignmentId: pendingSave.assignmentId,
+              agreed_budget: pendingSave.agreed_budget,
+              notes: pendingSave.notes,
+            });
+          }
+        }}
+      />
+      <ConfirmActionModal
+        open={Boolean(pendingComplete)}
+        variant="primary"
+        title="Mark assignment as completed?"
+        description={
+          <>
+            Mark <strong className="text-[#30232A]">{pendingComplete?.vendorName}</strong>&apos;s
+            engagement as completed? This notifies the partner and unlocks verified star rating for
+            their work.
+          </>
+        }
+        confirmLabel="Yes, Mark Completed"
+        isLoading={completeMutation.isPending}
+        onCancel={() => setPendingComplete(null)}
+        onConfirm={() => {
+          if (pendingComplete) completeMutation.mutate(pendingComplete.id);
+        }}
+      />
+
+      <PartnerRatingModal
+        open={Boolean(ratingModalState)}
+        mode={ratingModalState?.mode ?? 'single'}
+        assignments={ratingModalState?.assignments ?? []}
+        isSubmitting={submitReviewsMutation.isPending || editReviewMutation.isPending}
+        errorMessage={ratingError}
+        onClose={() => {
+          setRatingError(null);
+          setRatingModalState(null);
+        }}
+        onSubmitBatch={async (items) => {
+          await submitReviewsMutation.mutateAsync(items);
+        }}
+        onSubmitEdit={async (reviewId, payload) => {
+          await editReviewMutation.mutateAsync({
+            reviewId,
+            rating: payload.rating,
+            tags: payload.tags,
+            comment: payload.comment,
+          });
+        }}
+      />
     </div>
   );
 }

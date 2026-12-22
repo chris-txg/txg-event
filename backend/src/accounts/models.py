@@ -198,6 +198,16 @@ class VendorProfile(PortalIdentifiedModel):
     years_in_business = models.PositiveIntegerField(default=0)
     service_radius_km = models.PositiveIntegerField(default=50, help_text="Operating radius in kilometers")
 
+    # Cached Verified Rating Aggregates (updated atomically when PartnerReview changes)
+    average_rating = models.DecimalField(
+        max_digits=3,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        db_index=True,
+    )
+    rating_count = models.PositiveIntegerField(default=0, db_index=True)
+
     created_at = models.DateTimeField(default=timezone.now, db_index=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -356,6 +366,12 @@ class VendorInquiry(models.Model):
         return f"Inquiry from {self.sender_name} to {self.vendor.business_name} ({self.status})"
 
 
+class QuotationStatus(models.TextChoices):
+    PENDING = "PENDING", "Pending"
+    ACCEPTED = "ACCEPTED", "Accepted"
+    DECLINED = "DECLINED", "Declined"
+
+
 class VendorInquiryReply(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     inquiry = models.ForeignKey(
@@ -374,6 +390,20 @@ class VendorInquiryReply(models.Model):
     sender_name = models.CharField(max_length=150)
     is_vendor_reply = models.BooleanField(default=False)
     body = models.TextField()
+    quotation_amount = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True,
+    )
+    quotation_status = models.CharField(
+        max_length=20,
+        choices=QuotationStatus.choices,
+        blank=True,
+        default="",
+        db_index=True,
+    )
+    quotation_responded_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
 
     class Meta:
@@ -383,4 +413,49 @@ class VendorInquiryReply(models.Model):
 
     def __str__(self) -> str:
         return f"Reply by {self.sender_name} on {self.inquiry_id}"
+
+
+class NotificationCategory(models.TextChoices):
+    PROJECT_REQUEST = "PROJECT_REQUEST", "Project Request"
+    MARKETPLACE = "MARKETPLACE", "Event Marketplace"
+    CHAT = "CHAT", "Chat & Messages"
+    QUOTATION = "QUOTATION", "Quotation"
+    SURVEY = "SURVEY", "Survey & AI Insights"
+    BILLING = "BILLING", "Billing & Plans"
+    ACCOUNT = "ACCOUNT", "Account & Security"
+
+
+class Notification(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    recipient = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="notifications",
+        db_index=True,
+    )
+    category = models.CharField(
+        max_length=32,
+        choices=NotificationCategory.choices,
+        default=NotificationCategory.ACCOUNT,
+        db_index=True,
+    )
+    title = models.CharField(max_length=180)
+    message = models.TextField(blank=True, default="")
+    link = models.CharField(max_length=500, blank=True, default="")
+    is_read = models.BooleanField(default=False, db_index=True)
+    read_at = models.DateTimeField(null=True, blank=True)
+    metadata = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        verbose_name = "Notification"
+        verbose_name_plural = "Notifications"
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["recipient", "is_read", "-created_at"]),
+            models.Index(fields=["recipient", "-created_at"]),
+        ]
+
+    def __str__(self) -> str:
+        return f"[{self.category}] {self.title} -> {self.recipient_id}"
 

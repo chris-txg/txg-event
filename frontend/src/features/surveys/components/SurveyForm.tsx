@@ -21,6 +21,7 @@ import { projectClientService } from '@/features/projects/services/projectClient
 import { useAuth } from '@/features/authentication/context/AuthContext';
 import { SurveyApiError } from '@/features/surveys/hooks/useSurveys';
 import { Button } from '@/components/ui/Button';
+import { ConfirmActionModal } from '@/components/ui/ConfirmActionModal';
 import { BackButton } from '@/components/ui/BackButton';
 import { Input } from '@/components/ui/Input';
 import { Alert } from '@/components/ui/Alert';
@@ -173,23 +174,40 @@ export function SurveyForm({
 
   const watchedAllowAnonymous = watch('allow_anonymous');
   const watchedVisibility = watch('visibility');
+  const [pendingPayload, setPendingPayload] = useState<{
+    project: string | null;
+    title: string;
+    description?: string;
+    visibility: SurveyVisibility;
+    allow_anonymous: boolean;
+    duplicate_rule: DuplicateRule;
+    start_date: string | null;
+    end_date: string | null;
+  } | null>(null);
 
-  const handleFormSubmit = async (data: SurveyFormInput) => {
+  const handleFormSubmit = (data: SurveyFormInput) => {
+    setGeneralError(null);
+    const validated = data as SurveyFormOutput;
+    const formattedPayload = {
+      project: validated.project ? validated.project : null,
+      title: validated.title.trim(),
+      description: validated.description?.trim() || undefined,
+      visibility: validated.visibility,
+      allow_anonymous: validated.allow_anonymous,
+      duplicate_rule: validated.duplicate_rule,
+      start_date: toBackendIsoString(validated.start_date),
+      end_date: toBackendIsoString(validated.end_date),
+    };
+    setPendingPayload(formattedPayload);
+  };
+
+  const executeFormSubmit = async () => {
+    if (!pendingPayload) return;
+    const payload = pendingPayload;
+    setPendingPayload(null);
     setGeneralError(null);
     try {
-      const validated = data as SurveyFormOutput;
-      const formattedPayload = {
-        project: validated.project ? validated.project : null,
-        title: validated.title.trim(),
-        description: validated.description?.trim() || undefined,
-        visibility: validated.visibility,
-        allow_anonymous: validated.allow_anonymous,
-        duplicate_rule: validated.duplicate_rule,
-        start_date: toBackendIsoString(validated.start_date),
-        end_date: toBackendIsoString(validated.end_date),
-      };
-
-      await onSubmit(formattedPayload);
+      await onSubmit(payload);
     } catch (err) {
       if (err instanceof SurveyApiError) {
         setGeneralError(err.message);
@@ -559,6 +577,32 @@ export function SurveyForm({
           <span>{mode === 'create' ? 'Create Survey & Continue' : 'Save Changes'}</span>
         </Button>
       </div>
+
+      <ConfirmActionModal
+        open={Boolean(pendingPayload)}
+        variant="primary"
+        title={mode === 'create' ? 'Create this survey?' : 'Save survey changes?'}
+        description={
+          mode === 'create' ? (
+            <>
+              Create the survey{' '}
+              <strong className="text-[#30232A]">{pendingPayload?.title}</strong> and proceed to
+              add questions?
+            </>
+          ) : (
+            <>
+              Save your updated settings for{' '}
+              <strong className="text-[#30232A]">{pendingPayload?.title}</strong>?
+            </>
+          )
+        }
+        confirmLabel={mode === 'create' ? 'Yes, Create Survey' : 'Yes, Save Changes'}
+        isLoading={isSubmitting}
+        onCancel={() => setPendingPayload(null)}
+        onConfirm={() => {
+          void executeFormSubmit();
+        }}
+      />
     </form>
   );
 }

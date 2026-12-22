@@ -13,6 +13,7 @@ import { PartnerCategoryDropdown } from '@/features/authentication/components/Pa
 import { useAuth } from '@/features/authentication/context/AuthContext';
 import { isPartnerAccount } from '@/features/pricing/plan-routing';
 import { EventCreatedDate } from '@/features/projects/components/EventCreatedDate';
+import { BudgetTierBadge } from '@/features/projects/components/BudgetTierBadge';
 import type { MarketplaceEvent } from '@/features/projects/types/marketplace.types';
 import { bffFetch } from '@/lib/api/bff-client';
 import { EVENT_CATEGORIES } from '@/lib/data/locations';
@@ -95,7 +96,6 @@ function EventFilters({ onApply }: { onApply: (filters: string) => void }) {
 
 function EventCard({ event }: { event: MarketplaceEvent }) {
   const location = [event.event_city, event.event_state, event.event_country].filter(Boolean).join(', ');
-  const budget = [event.currency, event.estimated_budget_range].filter(Boolean).join(' ');
 
   return (
     <li className="min-w-0 rounded-2xl border border-border-subtle bg-white p-5 shadow-sm sm:p-6">
@@ -127,7 +127,9 @@ function EventCard({ event }: { event: MarketplaceEvent }) {
         </div>
         <div className="min-w-0">
           <dt className="font-medium text-muted">Estimated budget</dt>
-          <dd className="mt-0.5 break-words">{event.estimated_budget_range ? budget : 'To be confirmed'}</dd>
+          <dd className="mt-0.5 break-words">
+            <BudgetTierBadge budgetRange={event.estimated_budget_range} />
+          </dd>
         </div>
         <div className="min-w-0">
           <dt className="font-medium text-muted">Expected attendance</dt>

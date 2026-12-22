@@ -12,6 +12,7 @@ import {
 import { authClientService } from '@/features/authentication/services/authClientService';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
+import { ConfirmActionModal } from '@/components/ui/ConfirmActionModal';
 import { Alert } from '@/components/ui/Alert';
 import { Card, CardHeader, CardTitle, CardDescription } from '@/components/ui/Card';
 import { Lock, CheckCircle2, ArrowRight } from 'lucide-react';
@@ -24,6 +25,8 @@ export function ResetPasswordForm() {
 
   const [success, setSuccess] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [pendingData, setPendingData] = useState<ResetPasswordConfirmFormData | null>(null);
+  const [isUpdating, setIsUpdating] = useState(false);
 
   const {
     register,
@@ -39,7 +42,7 @@ export function ResetPasswordForm() {
     },
   });
 
-  const onSubmit = async (data: ResetPasswordConfirmFormData) => {
+  const onSubmit = (data: ResetPasswordConfirmFormData) => {
     setErrorMessage(null);
 
     if (!data.uid || !data.token) {
@@ -47,6 +50,13 @@ export function ResetPasswordForm() {
       return;
     }
 
+    setPendingData(data);
+  };
+
+  const executeResetPassword = async () => {
+    if (!pendingData) return;
+    const data = pendingData;
+    setIsUpdating(true);
     try {
       const res = await authClientService.resetPassword(data);
       if (!res.ok) {
@@ -62,11 +72,16 @@ export function ResetPasswordForm() {
           }
         }
         setErrorMessage(msg);
+        setPendingData(null);
         return;
       }
+      setPendingData(null);
       setSuccess(true);
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : 'Network error. Please try again.');
+      setPendingData(null);
+    } finally {
+      setIsUpdating(false);
     }
   };
 
@@ -157,13 +172,26 @@ export function ResetPasswordForm() {
             variant="primary"
             size="lg"
             className="w-full"
-            isLoading={isSubmitting}
+            isLoading={isSubmitting || isUpdating}
           >
             <span>Update Password</span>
             <ArrowRight className="h-4 w-4 ml-1" />
           </Button>
         </form>
       )}
+
+      <ConfirmActionModal
+        open={Boolean(pendingData)}
+        variant="primary"
+        title="Reset your password?"
+        description="Are you sure you want to set this new password for your account?"
+        confirmLabel="Yes, Reset Password"
+        isLoading={isUpdating}
+        onCancel={() => setPendingData(null)}
+        onConfirm={() => {
+          void executeResetPassword();
+        }}
+      />
     </Card>
   );
 }

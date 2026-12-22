@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
+import { ConfirmActionModal } from '@/components/ui/ConfirmActionModal';
 import { BackButton } from '@/components/ui/BackButton';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
@@ -15,6 +16,7 @@ import { APP_ROUTES, BFF_ENDPOINTS } from '@/config/endpoints';
 import { useAuth } from '@/features/authentication/context/AuthContext';
 import type { PartnerCategory } from '@/features/authentication/types/auth.types';
 import { isPartnerAccount } from '@/features/pricing/plan-routing';
+import { BudgetTierBadge } from '@/features/projects/components/BudgetTierBadge';
 import type { MarketplaceEventDetail, MarketplaceQuota, MarketplaceSubmission } from '@/features/projects/types/marketplace.types';
 import type { EventVendorStatus } from '@/features/vendors/types/vendor.types';
 import { bffFetch } from '@/lib/api/bff-client';
@@ -41,15 +43,20 @@ async function loadMarketplaceData<T>(endpoint: string, signal: AbortSignal, mes
 
 function EventDetails({ event }: { event: MarketplaceEventDetail }) {
   const location = [event.event_locality, event.event_city, event.event_state, event.event_country].filter(Boolean).join(', ');
-  const budget = [event.currency, event.estimated_budget_range].filter(Boolean).join(' ');
   const classification = [event.event_segment, event.event_category, event.event_subcategory].filter(Boolean).join(' / ');
-  const details = [
-    { label: 'Location', value: location },
-    { label: 'Proposed date', value: event.proposed_date && dateFormatter.format(new Date(event.proposed_date)) },
-    { label: 'Estimated budget', value: event.estimated_budget_range && budget },
-    { label: 'Expected attendance', value: event.expected_attendance },
-    { label: 'Event format', value: event.event_format },
-    { label: 'Duration', value: event.duration },
+  const details: Array<{ label: string; value: React.ReactNode }> = [
+    { label: 'Location', value: location || 'To be confirmed' },
+    {
+      label: 'Proposed date',
+      value: event.proposed_date ? dateFormatter.format(new Date(event.proposed_date)) : 'To be confirmed',
+    },
+    {
+      label: 'Estimated budget',
+      value: <BudgetTierBadge budgetRange={event.estimated_budget_range} />,
+    },
+    { label: 'Expected attendance', value: event.expected_attendance || 'To be confirmed' },
+    { label: 'Event format', value: event.event_format || 'To be confirmed' },
+    { label: 'Duration', value: event.duration || 'To be confirmed' },
   ];
 
   return (
@@ -65,7 +72,7 @@ function EventDetails({ event }: { event: MarketplaceEventDetail }) {
         {details.map(({ label, value }) => (
           <div key={label} className="min-w-0">
             <dt className="font-medium text-muted">{label}</dt>
-            <dd className="mt-0.5 break-words">{value || 'To be confirmed'}</dd>
+            <dd className="mt-0.5 break-words">{value}</dd>
           </div>
         ))}
       </dl>
@@ -144,6 +151,7 @@ function EventEnquiryPanel({ event, userId, categories }: {
 }) {
   const queryClient = useQueryClient();
   const [error, setError] = useState('');
+  const [pendingPayload, setPendingPayload] = useState<EnquiryPayload | null>(null);
   const quotaKey = ['event-marketplace-quota', userId] as const;
   const detailKey = ['event-marketplace-detail', userId, event.id] as const;
   const quota = useQuery({
@@ -172,6 +180,7 @@ function EventEnquiryPanel({ event, userId, categories }: {
       { method: 'POST', body: JSON.stringify(payload) },
     ),
     onSuccess: async result => {
+      setPendingPayload(null);
       if (result.ok && result.data) {
         await queryClient.cancelQueries({ queryKey: quotaKey });
         queryClient.setQueryData(quotaKey, result.data.quota);
@@ -234,9 +243,37 @@ function EventEnquiryPanel({ event, userId, categories }: {
           <Alert variant="info">You’ve used your enquiry allowance for this subscription period.</Alert>
         ) : (
           <EnquiryForm currency={event.currency} categories={categories} pending={submission.isPending}
-            error={error} onSubmit={payload => { setError(''); submission.mutate(payload); }} />
+            error={error} onSubmit={payload => { setError(''); setPendingPayload(payload); }} />
         )
       )}
+
+      <ConfirmActionModal
+        open={Boolean(pendingPayload)}
+        variant="primary"
+        title={pendingPayload?.quoted_amount ? 'Send quotation to event host?' : 'Send enquiry to event host?'}
+        description={
+          <>
+            Are you sure you want to send your{' '}
+            {pendingPayload?.quoted_amount
+              ? `quotation (${event.currency} ${Number(pendingPayload.quoted_amount).toLocaleString('en-IN')})`
+              : 'enquiry'}{' '}
+            for <strong className="text-[#30232A]">{event.project_name}</strong>?
+          </>
+        }
+        note={
+          quota.data?.remaining !== null && quota.data?.remaining !== undefined
+            ? `This will use 1 of your ${quota.data.remaining} remaining enquiries for this plan period.`
+            : undefined
+        }
+        confirmLabel={pendingPayload?.quoted_amount ? 'Yes, Send Quotation' : 'Yes, Send Enquiry'}
+        isLoading={submission.isPending}
+        onCancel={() => setPendingPayload(null)}
+        onConfirm={() => {
+          if (pendingPayload) {
+            submission.mutate(pendingPayload);
+          }
+        }}
+      />
     </section>
   );
 }

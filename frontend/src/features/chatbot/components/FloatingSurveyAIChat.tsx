@@ -20,6 +20,7 @@ import {
   CitedResponse,
 } from '@/features/chatbot/types/chatbot.types';
 import { Spinner } from '@/components/ui/Spinner';
+import { ConfirmActionModal } from '@/components/ui/ConfirmActionModal';
 
 interface ChatMessageItem {
   id: string;
@@ -215,14 +216,25 @@ export function FloatingSurveyAIChat({
     setShowSessions(false);
   };
 
-  const handleDeleteSession = async (sessionId: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    await chatbotClientService.deleteSession(surveyId, sessionId);
-    if (activeSessionId === sessionId) {
-      setActiveSessionId(null);
-      setMessages([]);
+  const [pendingDeleteSession, setPendingDeleteSession] = useState<{
+    id: string;
+    title: string;
+  } | null>(null);
+  const [isDeletingSession, setIsDeletingSession] = useState(false);
+
+  const handleDeleteSession = async (sessionId: string) => {
+    setIsDeletingSession(true);
+    try {
+      await chatbotClientService.deleteSession(surveyId, sessionId);
+      if (activeSessionId === sessionId) {
+        setActiveSessionId(null);
+        setMessages([]);
+      }
+      refetchSessions();
+    } finally {
+      setIsDeletingSession(false);
+      setPendingDeleteSession(null);
     }
-    refetchSessions();
   };
 
   const handleSend = async (textOverride?: string) => {
@@ -469,7 +481,10 @@ export function FloatingSurveyAIChat({
                   </div>
                   <button
                     type="button"
-                    onClick={(e) => handleDeleteSession(s.id, e)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setPendingDeleteSession({ id: s.id, title: s.title });
+                    }}
                     className="p-1 rounded hover:bg-black/10 shrink-0 cursor-pointer"
                     title="Delete session"
                   >
@@ -627,6 +642,27 @@ export function FloatingSurveyAIChat({
           </form>
         </div>
       </div>
+
+      <ConfirmActionModal
+        open={Boolean(pendingDeleteSession)}
+        variant="danger"
+        title="Delete chat session?"
+        description={
+          <>
+            Are you sure you want to permanently delete the AI chat session{' '}
+            <strong className="text-[#30232A]">&ldquo;{pendingDeleteSession?.title}&rdquo;</strong>?
+            This action cannot be undone.
+          </>
+        }
+        confirmLabel="Yes, Delete Session"
+        isLoading={isDeletingSession}
+        onCancel={() => setPendingDeleteSession(null)}
+        onConfirm={() => {
+          if (pendingDeleteSession) {
+            void handleDeleteSession(pendingDeleteSession.id);
+          }
+        }}
+      />
     </div>
   );
 }

@@ -9,12 +9,16 @@ import {
   EventVendorBudgetSummary,
   EventVendorStatus,
   InquiryStatus,
+  PartnerReview,
+  PartnerReviewInput,
+  PendingReviewsResponse,
   VendorDirectoryFilters,
   VendorDirectoryItem,
   VendorInquiry,
   VendorInquiryReply,
   VendorProjectAssignment,
   VendorProjectDetail,
+  VendorReviewsSummaryResponse,
 } from '@/features/vendors/types/vendor.types';
 
 function directoryParams(filters?: DirectoryFilters) {
@@ -50,6 +54,7 @@ export const vendorClientService = {
   async getVendorById(vendorId: string): Promise<BffResponse<VendorDirectoryItem>> {
     return bffFetch<VendorDirectoryItem>(BFF_ENDPOINTS.VENDORS.DETAIL(vendorId), {
       method: 'GET',
+      cache: 'no-store',
     });
   },
 
@@ -92,11 +97,33 @@ export const vendorClientService = {
 
   async replyToInquiry(
     inquiryId: string,
-    body: string
+    body: string,
+    quotationAmount?: number | string | null
   ): Promise<BffResponse<VendorInquiryReply>> {
+    const payload: Record<string, unknown> = { body };
+    if (quotationAmount !== undefined && quotationAmount !== null && String(quotationAmount).trim() !== '') {
+      payload.quotation_amount = quotationAmount;
+    }
     return bffFetch<VendorInquiryReply>(BFF_ENDPOINTS.VENDORS.INQUIRY_REPLY(inquiryId), {
       method: 'POST',
-      body: JSON.stringify({ body }),
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async respondToQuotation(
+    inquiryId: string,
+    replyId: string,
+    action: 'ACCEPT' | 'DECLINE'
+  ): Promise<
+    BffResponse<{
+      reply: VendorInquiryReply;
+      project_id: string | null;
+      agreed_budget: number | null;
+    }>
+  > {
+    return bffFetch(BFF_ENDPOINTS.VENDORS.INQUIRY_QUOTATION_ACTION(inquiryId, replyId), {
+      method: 'PATCH',
+      body: JSON.stringify({ action }),
     });
   },
 
@@ -195,6 +222,55 @@ export const vendorClientService = {
         method: 'PATCH',
         body: JSON.stringify({ status }),
       }
+    );
+  },
+
+  async submitProjectReviews(
+    projectId: string,
+    reviews: PartnerReviewInput[]
+  ): Promise<BffResponse<{ reviews: PartnerReview[] }>> {
+    return bffFetch<{ reviews: PartnerReview[] }>(
+      BFF_ENDPOINTS.PROJECTS.REVIEWS(projectId),
+      {
+        method: 'POST',
+        body: JSON.stringify({ reviews }),
+      }
+    );
+  },
+
+  async updateProjectReview(
+    projectId: string,
+    reviewId: string,
+    payload: { rating: number; tags?: string[]; comment?: string }
+  ): Promise<BffResponse<PartnerReview>> {
+    return bffFetch<PartnerReview>(
+      BFF_ENDPOINTS.PROJECTS.REVIEW_DETAIL(projectId, reviewId),
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }
+    );
+  },
+
+  async getPendingReviews(): Promise<BffResponse<PendingReviewsResponse>> {
+    return bffFetch<PendingReviewsResponse>(
+      BFF_ENDPOINTS.PROJECTS.PENDING_REVIEWS,
+      { method: 'GET', cache: 'no-store' }
+    );
+  },
+
+  async getVendorReviews(
+    vendorId: string,
+    page = 1,
+    pageSize = 10
+  ): Promise<BffResponse<VendorReviewsSummaryResponse>> {
+    const params = new URLSearchParams({
+      page: String(page),
+      page_size: String(pageSize),
+    });
+    return bffFetch<VendorReviewsSummaryResponse>(
+      BFF_ENDPOINTS.VENDORS.REVIEWS(vendorId, params.toString()),
+      { method: 'GET', cache: 'no-store' }
     );
   },
 };

@@ -64,17 +64,22 @@ function MarketplaceSettingsForm({ path, method, legend, payload, children, onSa
 }) {
   const identity = usePortalIdentity();
   const client = useQueryClient();
+  const [pendingValues, setPendingValues] = useState<object | null>(null);
   const save = useMutation({
     mutationFn: (values: object) => portalFetch(path, { method, body: JSON.stringify(values) }),
     onSuccess: async () => {
+      setPendingValues(null);
       await client.invalidateQueries({ queryKey: marketplaceSettingsKey(identity) });
       onSaved?.();
+    },
+    onError: () => {
+      setPendingValues(null);
     },
   });
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    save.mutate(payload(new FormData(event.currentTarget)));
+    setPendingValues(payload(new FormData(event.currentTarget)));
   }
 
   return <>
@@ -95,6 +100,17 @@ function MarketplaceSettingsForm({ path, method, legend, payload, children, onSa
         </div>
       </form>
     </Card>
+    {pendingValues && <ConfirmDialog
+      title={method === 'POST' ? `Create ${legend.toLowerCase()}?` : `Save ${legend.toLowerCase()}?`}
+      description="Are you sure you want to save these marketplace settings?"
+      confirmLabel="Save changes"
+      pendingLabel="Saving…"
+      pending={save.isPending}
+      error={null}
+      destructive={false}
+      cancel={() => setPendingValues(null)}
+      confirm={() => save.mutate(pendingValues)}
+    />}
   </>;
 }
 
@@ -182,6 +198,7 @@ function PartnerPlansPage({ plans }: { plans: PartnerPlan[] }) {
   const [audienceFilter, setAudienceFilter] = useState<PlanAudience | 'all'>('all');
   const [notice, setNotice] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<PartnerPlan | null>(null);
+  const [toggleTarget, setToggleTarget] = useState<{ plan: PartnerPlan; action: 'activate' | 'deactivate' } | null>(null);
   const selectedPlan = plans.find(plan => plan.id === planEditor);
   const visiblePlans = plans.filter(plan => audience === 'all' || plan.audience === audience);
   const planAction = useMutation({
@@ -194,6 +211,7 @@ function PartnerPlansPage({ plans }: { plans: PartnerPlan[] }) {
     onSuccess: async (_, { plan, action }) => {
       await client.invalidateQueries({ queryKey: marketplaceSettingsKey(identity) });
       setDeleteTarget(null);
+      setToggleTarget(null);
       setNotice(`${plan.name} ${action === 'delete' ? 'deleted' : action === 'activate' ? 'activated' : 'deactivated'}.`);
     },
   });
@@ -210,7 +228,7 @@ function PartnerPlansPage({ plans }: { plans: PartnerPlan[] }) {
       <p>{planEditor === null ? 'Manage subscription plans by partner type.' : 'Set the plan price, limits, and availability.'}</p>
     </header>
     {notice && <p role="status" className={s.success}>{notice}</p>}
-    {planAction.isError && !deleteTarget && <PortalErrorMessage error={planAction.error} />}
+    {planAction.isError && !deleteTarget && !toggleTarget && <PortalErrorMessage error={planAction.error} />}
     {planEditor !== null
       ? <PlanEditor key={planEditor} plan={selectedPlan} defaultAudience={audience === 'all' ? '' : audience} onCancel={() => setPlanEditor(null)} onSaved={() => { setPlanEditor(null); setNotice('Partner plan saved.'); }} />
       : <Card className={s.card}>
@@ -241,7 +259,7 @@ function PartnerPlansPage({ plans }: { plans: PartnerPlan[] }) {
                   <RowActionsMenu name={`${plan.name} plan for ${planAudiences[plan.audience]}`} disabled={planAction.isPending}>
                     <button role="menuitem" tabIndex={-1} type="button" onClick={() => openEditor(plan.id)}><Pencil size={15} />Edit</button>
                     <button role="menuitem" tabIndex={-1} type="button"
-                      onClick={() => { setNotice(''); planAction.mutate({ plan, action: plan.is_published ? 'deactivate' : 'activate' }); }}>
+                      onClick={() => { setNotice(''); planAction.reset(); setToggleTarget({ plan, action: plan.is_published ? 'deactivate' : 'activate' }); }}>
                       {plan.is_published ? <><X size={15} />Deactivate</> : <><Check size={15} />Activate</>}
                     </button>
                     <button role="menuitem" tabIndex={-1} type="button" className={s.actionMenuDanger}
@@ -258,6 +276,19 @@ function PartnerPlansPage({ plans }: { plans: PartnerPlan[] }) {
       confirmLabel="Delete plan" pendingLabel="Deleting…" pending={planAction.isPending} error={planAction.error}
       cancel={() => { planAction.reset(); setDeleteTarget(null); }}
       confirm={() => planAction.mutate({ plan: deleteTarget, action: 'delete' })} />}
+    {toggleTarget && <ConfirmDialog
+      title={`${toggleTarget.action === 'activate' ? 'Activate' : 'Deactivate'} ${toggleTarget.plan.name}?`}
+      description={toggleTarget.action === 'activate'
+        ? `Make ${toggleTarget.plan.name} available for ${planAudiences[toggleTarget.plan.audience]} to purchase?`
+        : `Deactivate ${toggleTarget.plan.name} so new ${planAudiences[toggleTarget.plan.audience]} cannot select it?`}
+      confirmLabel={toggleTarget.action === 'activate' ? 'Activate plan' : 'Deactivate plan'}
+      pendingLabel={toggleTarget.action === 'activate' ? 'Activating…' : 'Deactivating…'}
+      pending={planAction.isPending}
+      error={planAction.error}
+      destructive={toggleTarget.action === 'deactivate'}
+      cancel={() => { planAction.reset(); setToggleTarget(null); }}
+      confirm={() => planAction.mutate(toggleTarget)}
+    />}
   </>;
 }
 
@@ -266,6 +297,7 @@ function ServicesAndSpecialtiesPage({ categories }: { categories: Category[] }) 
   const client = useQueryClient();
   const [categoryEditor, setCategoryEditor] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [toggleCategory, setToggleCategory] = useState<{ category: Category; active: boolean } | null>(null);
   const defaultFilters = { search: '', partnerType: 'all', status: 'all' } as const;
   const [filterInputs, setFilterInputs] = useState<{ search: string; partnerType: PlanAudience | 'all'; status: string }>(defaultFilters);
   const [filters, setFilters] = useState(filterInputs);
@@ -273,7 +305,10 @@ function ServicesAndSpecialtiesPage({ categories }: { categories: Category[] }) 
     mutationFn: ({ id, active }: { id: string; active: boolean }) => portalFetch<Category>(marketplaceApi.SERVICE_OR_SPECIALTY(id), {
       method: 'PATCH', body: JSON.stringify({ is_active: active }),
     }),
-    onSuccess: () => client.invalidateQueries({ queryKey: marketplaceSettingsKey(identity) }),
+    onSuccess: async () => {
+      setToggleCategory(null);
+      await client.invalidateQueries({ queryKey: marketplaceSettingsKey(identity) });
+    },
   });
   const selectedCategory = categories.find(category => category.id === categoryEditor);
   const normalizedSearch = filters.search.trim().toLowerCase();
@@ -295,7 +330,7 @@ function ServicesAndSpecialtiesPage({ categories }: { categories: Category[] }) 
       <p>{categoryEditor === null ? 'Manage the services and specialties available to each partner type.' : 'Set the category name, partner types, and status.'}</p>
     </header>
     {saved && <p role="status" className={s.success}>Category saved.</p>}
-    {statusChange.isError && <PortalErrorMessage error={statusChange.error} />}
+    {statusChange.isError && !toggleCategory && <PortalErrorMessage error={statusChange.error} />}
     {statusChange.isSuccess && <p role="status" className={s.success}>{statusChange.data.name} {statusChange.data.is_active ? 'activated' : 'deactivated'}.</p>}
     {categoryEditor !== null
       ? <CategoryEditor key={categoryEditor} category={selectedCategory} onCancel={() => setCategoryEditor(null)} onSaved={() => { setCategoryEditor(null); setSaved(true); }} />
@@ -337,7 +372,7 @@ function ServicesAndSpecialtiesPage({ categories }: { categories: Category[] }) 
                   <RowActionsMenu name={category.name} disabled={statusChange.isPending}>
                     <button type="button" role="menuitem" tabIndex={-1} onClick={() => openEditor(category.id)}><Pencil size={15} />Edit</button>
                     <button type="button" role="menuitem" tabIndex={-1} className={category.is_active ? s.actionMenuDanger : undefined}
-                      onClick={() => { setSaved(false); statusChange.mutate({ id: category.id, active: !category.is_active }); }}>
+                      onClick={() => { setSaved(false); statusChange.reset(); setToggleCategory({ category, active: !category.is_active }); }}>
                       {category.is_active ? <><X size={15} />Deactivate</> : <><Check size={15} />Activate</>}
                     </button>
                   </RowActionsMenu>
@@ -347,6 +382,19 @@ function ServicesAndSpecialtiesPage({ categories }: { categories: Category[] }) 
           </table>
         </div>
       </Card>}
+    {toggleCategory && <ConfirmDialog
+      title={`${toggleCategory.active ? 'Activate' : 'Deactivate'} ${toggleCategory.category.name}?`}
+      description={toggleCategory.active
+        ? `Make "${toggleCategory.category.name}" available for partners to select?`
+        : `Deactivate "${toggleCategory.category.name}" so partners can no longer choose it?`}
+      confirmLabel={toggleCategory.active ? 'Activate category' : 'Deactivate category'}
+      pendingLabel={toggleCategory.active ? 'Activating…' : 'Deactivating…'}
+      pending={statusChange.isPending}
+      error={statusChange.error}
+      destructive={!toggleCategory.active}
+      cancel={() => { statusChange.reset(); setToggleCategory(null); }}
+      confirm={() => statusChange.mutate({ id: toggleCategory.category.id, active: toggleCategory.active })}
+    />}
   </>;
 }
 

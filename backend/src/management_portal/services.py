@@ -168,6 +168,7 @@ def save_record(actor, resource, obj, data):
         if needs_verification:
             queue_verification_email(account)
         if profile:
+            was_verified_vendor = bool(getattr(obj, "is_verified_vendor", False)) if obj is not None else False
             obj = profile.save(commit=False)
             obj.user = account
             if resource.key in ("event-managers", "vendors"):
@@ -176,6 +177,17 @@ def save_record(actor, resource, obj, data):
             profile.save_m2m()
             if "category_ids" in profile.cleaned_data:
                 account.partner_categories.set(profile.cleaned_data["category_ids"])
+            if not was_verified_vendor and getattr(obj, "is_verified_vendor", False):
+                from accounts.models import NotificationCategory
+                from accounts.notifications import create_notification
+
+                create_notification(
+                    recipient=account,
+                    category=NotificationCategory.ACCOUNT,
+                    title="Your business profile is now Verified!",
+                    message="An administrator verified your business profile. Your Verified badge is now live in the marketplace.",
+                    link="/profile",
+                )
         else:
             obj = account
         if plan := account_form.cleaned_data.get("plan_id"):

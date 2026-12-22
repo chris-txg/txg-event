@@ -20,6 +20,7 @@ import {
 } from '@/features/surveys/types/survey.types';
 import { createQuestionSchema, updateQuestionSchema } from '@/features/surveys/schemas/survey.schema';
 import { Button } from '@/components/ui/Button';
+import { ConfirmActionModal } from '@/components/ui/ConfirmActionModal';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { Alert } from '@/components/ui/Alert';
@@ -82,6 +83,22 @@ function QuestionModalContent({
   const [newChoiceText, setNewChoiceText] = useState('');
   const [deletingChoiceId, setDeletingChoiceId] = useState<string | null>(null);
   const [isAddingChoice, setIsAddingChoice] = useState(false);
+  const [pendingChoiceDelete, setPendingChoiceDelete] = useState<{ id: string; text: string } | null>(null);
+  const [pendingSubmitPayload, setPendingSubmitPayload] = useState<
+    | { mode: 'create'; payload: CreateQuestionPayload }
+    | {
+        mode: 'edit';
+        questionId: string;
+        payload: {
+          text: string;
+          is_required: boolean;
+          is_rating: boolean;
+          min_rating: number | null;
+          max_rating: number | null;
+        };
+      }
+    | null
+  >(null);
 
   // Validation & Error states
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -214,17 +231,7 @@ function QuestionModalContent({
         return;
       }
 
-      try {
-        await addQuestionMutation.mutateAsync(payload);
-        onClose();
-        if (onSuccess) onSuccess();
-      } catch (err) {
-        if (err instanceof SurveyApiError) {
-          setApiError(err.message);
-        } else {
-          setApiError('Failed to create question. Please check inputs.');
-        }
-      }
+      setPendingSubmitPayload({ mode: 'create', payload });
     } else {
       // Update Question validation
       if (!question) return;
@@ -249,10 +256,32 @@ function QuestionModalContent({
         return;
       }
 
+      setPendingSubmitPayload({ mode: 'edit', questionId: question.id, payload });
+    }
+  };
+
+  const executeConfirmedSubmit = async () => {
+    if (!pendingSubmitPayload) return;
+    const action = pendingSubmitPayload;
+    setPendingSubmitPayload(null);
+
+    if (action.mode === 'create') {
+      try {
+        await addQuestionMutation.mutateAsync(action.payload);
+        onClose();
+        if (onSuccess) onSuccess();
+      } catch (err) {
+        if (err instanceof SurveyApiError) {
+          setApiError(err.message);
+        } else {
+          setApiError('Failed to create question. Please check inputs.');
+        }
+      }
+    } else {
       try {
         await updateQuestionMutation.mutateAsync({
-          questionId: question.id,
-          payload,
+          questionId: action.questionId,
+          payload: action.payload,
         });
         onClose();
         if (onSuccess) onSuccess();
@@ -561,7 +590,9 @@ function QuestionModalContent({
                         {!hasResponses && (
                           <button
                             type="button"
-                            onClick={() => handleDeleteExistingChoice(choice.id)}
+                            onClick={() =>
+                              setPendingChoiceDelete({ id: choice.id, text: choice.text })
+                            }
                             disabled={
                               existingChoices.length <= 2 ||
                               deletingChoiceId === choice.id ||
@@ -646,6 +677,44 @@ function QuestionModalContent({
           </div>
         </form>
       </div>
+
+      <ConfirmActionModal
+        open={Boolean(pendingChoiceDelete)}
+        variant="danger"
+        title="Delete choice option?"
+        description={
+          <>
+            Are you sure you want to delete the option{' '}
+            <strong className="text-[#30232A]">&ldquo;{pendingChoiceDelete?.text}&rdquo;</strong>?
+          </>
+        }
+        confirmLabel="Yes, Delete Option"
+        isLoading={Boolean(pendingChoiceDelete && deletingChoiceId === pendingChoiceDelete.id)}
+        onCancel={() => setPendingChoiceDelete(null)}
+        onConfirm={async () => {
+          if (!pendingChoiceDelete) return;
+          const id = pendingChoiceDelete.id;
+          await handleDeleteExistingChoice(id);
+          setPendingChoiceDelete(null);
+        }}
+      />
+
+      <ConfirmActionModal
+        open={Boolean(pendingSubmitPayload)}
+        variant="primary"
+        title={pendingSubmitPayload?.mode === 'edit' ? 'Save question changes?' : 'Add this question?'}
+        description={
+          pendingSubmitPayload?.mode === 'edit'
+            ? 'Save your updated question text and settings?'
+            : 'Add this new question to the survey?'
+        }
+        confirmLabel={pendingSubmitPayload?.mode === 'edit' ? 'Yes, Save Changes' : 'Yes, Add Question'}
+        isLoading={isSaving}
+        onCancel={() => setPendingSubmitPayload(null)}
+        onConfirm={() => {
+          void executeConfirmedSubmit();
+        }}
+      />
     </div>
   );
 }

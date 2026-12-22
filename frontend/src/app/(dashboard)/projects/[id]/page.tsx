@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, Suspense } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { projectClientService } from '@/features/projects/services/projectClientService';
@@ -24,6 +24,8 @@ import {
   Search,
   Trash2,
   X,
+  Globe,
+  Lock,
 } from 'lucide-react';
 import { Spinner } from '@/components/ui/Spinner';
 import { Button } from '@/components/ui/Button';
@@ -37,11 +39,16 @@ import { APP_ROUTES } from '@/config/endpoints';
 function ProjectWorkspaceContent() {
   const params = useParams();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const queryClient = useQueryClient();
   const toast = useToast();
   const id = params?.id as string;
 
-  const [activeTab, setActiveTab] = useState<string>('journey');
+  const initialTab = searchParams.get('tab');
+  const validTabs = ['journey', 'details', 'surveys', 'vendors'];
+  const [activeTab, setActiveTab] = useState<string>(
+    initialTab && validTabs.includes(initialTab) ? initialTab : 'journey'
+  );
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
@@ -158,6 +165,17 @@ function ProjectWorkspaceContent() {
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
                   Created
+                </span>
+              )}
+              {project.visibility === 'private' ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-900 border border-amber-200">
+                  <Lock className="w-2.5 h-2.5" />
+                  Private
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sky-50 text-sky-800 border border-sky-200">
+                  <Globe className="w-2.5 h-2.5" />
+                  Public
                 </span>
               )}
             </div>

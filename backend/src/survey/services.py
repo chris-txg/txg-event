@@ -177,6 +177,17 @@ class SurveyService:
             note=f"Granted on publish ({survey.pricing_option.code if survey.pricing_option else 'default'})",
         )
         survey.refresh_from_db(fields=["ai_credits_allocated", "ai_credits_used"])
+        from accounts.models import NotificationCategory
+        from accounts.notifications import create_notification
+
+        create_notification(
+            recipient=survey.created_by,
+            category=NotificationCategory.SURVEY,
+            title=f"Survey published: {survey.title}",
+            message="Your survey is now live and accepting participant responses.",
+            link=f"/surveys/{survey.id}",
+            metadata={"survey_id": str(survey.id)},
+        )
         return survey
 
     @staticmethod
@@ -184,6 +195,17 @@ class SurveyService:
         survey.status = Survey.Status.CLOSED
         survey.end_date = timezone.now()
         survey.save(update_fields=["status", "end_date", "updated_at"])
+        from accounts.models import NotificationCategory
+        from accounts.notifications import create_notification
+
+        create_notification(
+            recipient=survey.created_by,
+            category=NotificationCategory.SURVEY,
+            title=f"Survey closed: {survey.title}",
+            message="Your survey is now closed and no longer accepting new responses.",
+            link=f"/surveys/{survey.id}",
+            metadata={"survey_id": str(survey.id)},
+        )
         return survey
 
     @staticmethod
@@ -216,6 +238,23 @@ class SurveyService:
                 for item in validated_answers
             ]
             Answer.objects.bulk_create(answers_to_create, batch_size=500)
+            total_responses = locked_survey.responses.count()
+            if total_responses in (1, 5, 10, 25, 50) or (total_responses > 50 and total_responses % 50 == 0):
+                from accounts.models import NotificationCategory
+                from accounts.notifications import create_notification
+
+                create_notification(
+                    recipient=locked_survey.created_by,
+                    category=NotificationCategory.SURVEY,
+                    title=(
+                        f"First response received on {locked_survey.title}"
+                        if total_responses == 1
+                        else f"{total_responses} responses reached on {locked_survey.title}"
+                    ),
+                    message=f"Your survey now has {total_responses} recorded response{'s' if total_responses != 1 else ''}.",
+                    link=f"/surveys/{locked_survey.id}",
+                    metadata={"survey_id": str(locked_survey.id), "total_responses": total_responses},
+                )
 
         return response_instance
 
@@ -499,6 +538,17 @@ class RazorpayService:
                 survey=locked_survey,
                 actor=payment.user,
                 note=f"Granted on Razorpay payment ({payment.pricing_option.code if payment.pricing_option else 'paid'})",
+            )
+            from accounts.models import NotificationCategory
+            from accounts.notifications import create_notification
+
+            create_notification(
+                recipient=payment.user,
+                category=NotificationCategory.BILLING,
+                title=f"Payment confirmed for {locked_survey.title}",
+                message=f"Payment of INR {payment.amount:,.2f} was verified. Your survey is ready to publish.",
+                link=f"/surveys/{locked_survey.id}",
+                metadata={"survey_id": str(locked_survey.id), "payment_id": str(payment.id)},
             )
 
         return payment

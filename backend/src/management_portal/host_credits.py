@@ -41,10 +41,22 @@ def apply_event_creation_credit(user, event_id, confirmed_price):
         balance = grant_signup_credits(host)
 
     if balance:
+        new_balance = balance - 1
         history.create(
             action=HostEventCreditTransaction.Action.REDEEM, credits_delta=-1,
-            balance_after=balance - 1, event_id=event_id,
+            balance_after=new_balance, event_id=event_id,
         )
+        if new_balance == 0:
+            from accounts.models import NotificationCategory
+            from accounts.notifications import create_notification
+
+            create_notification(
+                recipient=user,
+                category=NotificationCategory.BILLING,
+                title="Free event credits used up",
+                message="You have redeemed your last complimentary event credit. Future events use standard event pricing.",
+                link="/pricing",
+            )
         return
 
     event_price = HostPricing.get_current().event_price

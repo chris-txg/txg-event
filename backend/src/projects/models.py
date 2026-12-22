@@ -1,10 +1,13 @@
 import os
 import uuid
+from datetime import timedelta
 from typing import Any
 from django.conf import settings
 from django.contrib.postgres.indexes import GinIndex
 from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
+from django.utils import timezone
 
 
 def project_document_upload_path(instance: Any, filename: str) -> str:
@@ -18,6 +21,10 @@ class EventProject(models.Model):
         DRAFT = "draft", "Draft"
         CREATED = "created", "Created"
 
+    class Visibility(models.TextChoices):
+        PUBLIC = "public", "Public"
+        PRIVATE = "private", "Private"
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -29,6 +36,12 @@ class EventProject(models.Model):
         max_length=20,
         choices=Status.choices,
         default=Status.CREATED,
+        db_index=True,
+    )
+    visibility = models.CharField(
+        max_length=20,
+        choices=Visibility.choices,
+        default=Visibility.PUBLIC,
         db_index=True,
     )
 
@@ -78,7 +91,7 @@ class EventProject(models.Model):
         ordering = ["-created_at"]
         indexes = [
             models.Index(fields=["owner", "status", "-created_at"]),
-            models.Index(fields=["status", "event_city"]),
+            models.Index(fields=["status", "visibility", "event_city"]),
             GinIndex(fields=["required_services"]),
         ]
 
@@ -232,6 +245,75 @@ class EventVendor(models.Model):
         profile = self.partner_profile
         name = profile.business_name if profile else self.partner.username
         return f"{self.project.project_name} - {name} ({self.service_type}: {self.status})"
+
+
+class PartnerReview(models.Model):
+    """
+    Verified post-event rating submitted by an event host for a confirmed or
+    completed Vendor / Event Manager assignment. Editable for 24 hours.
+    """
+    EDIT_WINDOW_HOURS = 24
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    assignment = models.OneToOneField(
+        EventVendor,
+        on_delete=models.CASCADE,
+        related_name="review",
+        db_index=True,
+    )
+    project = models.ForeignKey(
+        EventProject,
+        on_delete=models.CASCADE,
+        related_name="partner_reviews",
+        db_index=True,
+    )
+    reviewer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="given_partner_reviews",
+        db_index=True,
+    )
+    partner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="received_partner_reviews",
+        db_index=True,
+    )
+    vendor_profile = models.ForeignKey(
+        "accounts.VendorProfile",
+        on_delete=models.CASCADE,
+        related_name="reviews",
+        db_index=True,
+    )
+    rating = models.PositiveSmallIntegerField(
+        validators=[MinValueValidator(1), MaxValueValidator(5)],
+        db_index=True,
+    )
+    tags = models.JSONField(default=list, blank=True)
+    comment = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Partner Review"
+        verbose_name_plural = "Partner Reviews"
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["vendor_profile", "-created_at"]),
+            models.Index(fields=["partner", "-created_at"]),
+            models.Index(fields=["reviewer", "-created_at"]),
+        ]
+
+    @property
+    def editable_until(self):
+        return self.created_at + timedelta(hours=self.EDIT_WINDOW_HOURS)
+
+    @property
+    def can_edit(self) -> bool:
+        return timezone.now() <= self.editable_until
+
+    def __str__(self) -> str:
+        return f"{self.rating}★ for {self.vendor_profile.business_name} on {self.project.project_name}"
 
 
 

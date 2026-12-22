@@ -19,11 +19,15 @@ from accounts.models import (
     AuditLog,
     CustomerProfile,
     InquiryStatus,
+    Notification,
+    NotificationCategory,
+    QuotationStatus,
     UserType,
     VendorInquiry,
     VendorInquiryReply,
     VendorProfile,
 )
+from accounts.notifications import create_notification
 from accounts.partner_categories import CATEGORY_AUDIENCES
 from accounts.permissions import IsNotParticipant
 from accounts.serializers import (
@@ -33,6 +37,7 @@ from accounts.serializers import (
     EventManagerDirectorySerializer,
     LoginSerializer,
     LogoutSerializer,
+    NotificationSerializer,
     ParticipantRegisterSerializer,
     PasswordResetConfirmSerializer,
     PasswordResetRequestSerializer,
@@ -43,11 +48,13 @@ from accounts.serializers import (
     UserSummarySerializer,
     VendorDirectorySerializer,
     VendorInquiryCreateSerializer,
+    VendorInquiryQuotationActionSerializer,
     VendorInquiryReplyCreateSerializer,
     VendorInquiryReplySerializer,
     VendorInquirySerializer,
     VendorInquiryUpdateSerializer,
     VendorProfileSerializer,
+    VendorPublicDetailSerializer,
     VerifyEmailSerializer,
 )
 from accounts.services import AccountSignInError, AuthService, record_audit_log
@@ -149,11 +156,18 @@ class LoginView(APIView):
         except AccountSignInError as error:
             return Response({"detail": str(error), "code": error.code}, status=status.HTTP_400_BAD_REQUEST)
 
-        user = serializer.validated_data["user"]
+        from django.contrib.auth import get_user_model
+
+        user = (
+            get_user_model()
+            .objects.select_related("customer_profile", "vendor_profile")
+            .prefetch_related("partner_categories")
+            .get(pk=serializer.validated_data["user"].pk)
+        )
         return Response(
             {
                 "message": "Login successful.",
-                "user": UserSummarySerializer(user, context={"request": request}).data,
+                "user": UserProfileSerializer(user, context={"request": request}).data,
                 "tokens": {
                     "access": serializer.validated_data["access"],
                     "refresh": serializer.validated_data["refresh"],
@@ -544,7 +558,10 @@ class VendorDirectoryListView(generics.ListAPIView):
         ],
     )
     def get_queryset(self) -> Any:
-        qs = VendorProfile.objects.filter(user__user_type=UserType.VENDOR).select_related("user").prefetch_related("user__partner_categories")
+        qs = VendorProfile.objects.filter(
+            user__user_type=UserType.VENDOR,
+            user__is_active=True,
+        ).select_related("user").prefetch_related("user__partner_categories")
 
         category = self.request.query_params.get("category")
         if category:
@@ -637,10 +654,13 @@ class VendorPublicDetailView(generics.RetrieveAPIView):
     Public profile of a single vendor by UUID.
     """
     permission_classes = [AllowAny]
-    serializer_class = VendorDirectorySerializer
+    serializer_class = VendorPublicDetailSerializer
     lookup_field = "id"
     lookup_url_kwarg = "id"
-    queryset = VendorProfile.objects.filter(user__user_type=UserType.VENDOR).select_related("user").prefetch_related("user__partner_categories")
+    queryset = VendorProfile.objects.filter(
+        user__user_type__in=[UserType.VENDOR, UserType.EVENT_MANAGER],
+        user__is_active=True,
+    ).select_related("user").prefetch_related("user__partner_categories")
 
     @extend_schema(
         tags=["Vendors Directory"],
@@ -667,17 +687,35 @@ class VendorInquiryCreateView(APIView):
         },
     )
     def post(self, request: Request, id: Any) -> Response:
-        vendor = get_object_or_404(VendorProfile.objects.select_related("user"), id=id, user__user_type=UserType.VENDOR)
+        if not request.user.is_authenticated:
+            return Response(
+                {"detail": "You must sign in and have an accepted project request before sending an inquiry."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        vendor = get_object_or_404(
+            VendorProfile.objects.select_related("user"),
+            id=id,
+            user__user_type__in=[UserType.VENDOR, UserType.EVENT_MANAGER],
+            user__is_active=True,
+        )
 
         serializer = VendorInquiryCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
 
+        from projects.models import EventProject, EventVendor
+
+        accepted_assignments = EventVendor.objects.filter(
+            project__owner=request.user,
+            partner_id=vendor.user_id,
+            status__in=(EventVendor.BookingStatus.CONFIRMED, EventVendor.BookingStatus.COMPLETED),
+        ).exclude(project__status=EventProject.Status.DRAFT)
+
         project_id = data.get("project_id")
         project = None
         if project_id:
-            from projects.models import EventProject
-            project = EventProject.objects.filter(id=project_id).first()
+            project = EventProject.objects.filter(id=project_id, owner=request.user).first()
             if project is None:
                 return Response(
                     {"project_id": ["Event project not found."]},
@@ -688,6 +726,16 @@ class VendorInquiryCreateView(APIView):
                     {"project_id": ["Vendors cannot be contacted while the event project is in draft state."]},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
+            if not accepted_assignments.filter(project_id=project.id).exists():
+                return Response(
+                    {"detail": "You can only send an inquiry after the vendor accepts your project request for this event."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+        elif not accepted_assignments.exists():
+            return Response(
+                {"detail": "You can only send an inquiry after the vendor accepts a project request from you."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
 
         sender = request.user if request.user.is_authenticated else None
 
@@ -706,6 +754,14 @@ class VendorInquiryCreateView(APIView):
                 status=InquiryStatus.NEW,
             )
             transaction.on_commit(lambda: send_vendor_inquiry_notification.delay(str(inquiry.id)))
+            create_notification(
+                recipient=vendor.user,
+                category=NotificationCategory.CHAT,
+                title=f"New inquiry from {inquiry.sender_name}",
+                message=(inquiry.message or "")[:160],
+                link=f"/inquiries?inquiry={inquiry.id}",
+                metadata={"inquiry_id": str(inquiry.id)},
+            )
 
         output_serializer = VendorInquirySerializer(inquiry)
         return Response(output_serializer.data, status=status.HTTP_201_CREATED)
@@ -732,7 +788,7 @@ class VendorInquiryListView(generics.ListAPIView):
         user = self.request.user
         qs = VendorInquiry.objects.select_related("vendor__user", "project").prefetch_related("replies", "vendor__user__partner_categories")
 
-        if user.user_type == UserType.VENDOR and hasattr(user, "vendor_profile"):
+        if user.user_type in (UserType.VENDOR, UserType.EVENT_MANAGER) and hasattr(user, "vendor_profile"):
             qs = qs.filter(vendor=user.vendor_profile)
             if self.request.query_params.get("unread") == "true":
                 qs = qs.filter(unread_for_vendor=True)
@@ -764,7 +820,7 @@ class VendorInquiryDetailView(generics.RetrieveUpdateAPIView):
     def get_queryset(self) -> Any:
         user = self.request.user
         qs = VendorInquiry.objects.select_related("vendor__user", "project").prefetch_related("replies", "vendor__user__partner_categories")
-        if user.user_type == UserType.VENDOR and hasattr(user, "vendor_profile"):
+        if user.user_type in (UserType.VENDOR, UserType.EVENT_MANAGER) and hasattr(user, "vendor_profile"):
             return qs.filter(vendor=user.vendor_profile)
         return qs.filter(Q(sender=user) | Q(sender__isnull=True, sender_email__iexact=user.email))
 
@@ -774,7 +830,7 @@ class VendorInquiryDetailView(generics.RetrieveUpdateAPIView):
         inquiry = serializer.save()
         user = self.request.user
         now = timezone.now()
-        if user.user_type == UserType.VENDOR and hasattr(user, "vendor_profile") and inquiry.vendor_id == user.vendor_profile.id:
+        if user.user_type in (UserType.VENDOR, UserType.EVENT_MANAGER) and hasattr(user, "vendor_profile") and inquiry.vendor_id == user.vendor_profile.id:
             inquiry.unread_for_vendor = False
             inquiry.vendor_last_read_at = now
         else:
@@ -801,7 +857,7 @@ class VendorInquiryReplyView(APIView):
 
     def post(self, request: Request, id: Any) -> Response:
         user = request.user
-        is_vendor = user.user_type == UserType.VENDOR and hasattr(user, "vendor_profile")
+        is_vendor = user.user_type in (UserType.VENDOR, UserType.EVENT_MANAGER) and hasattr(user, "vendor_profile")
         if is_vendor:
             inquiry = get_object_or_404(VendorInquiry, id=id, vendor=user.vendor_profile)
         else:
@@ -815,6 +871,7 @@ class VendorInquiryReplyView(APIView):
         serializer = VendorInquiryReplyCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         body = serializer.validated_data["body"]
+        quotation_amount = serializer.validated_data.get("quotation_amount")
 
         sender_display = (
             user.vendor_profile.business_name
@@ -832,6 +889,8 @@ class VendorInquiryReplyView(APIView):
                 sender_name=sender_display,
                 is_vendor_reply=is_vendor,
                 body=body,
+                quotation_amount=quotation_amount,
+                quotation_status=QuotationStatus.PENDING if quotation_amount is not None else "",
             )
             if is_vendor:
                 inquiry.status = InquiryStatus.RESPONDED
@@ -852,6 +911,261 @@ class VendorInquiryReplyView(APIView):
                     "updated_at",
                 ]
             )
+            recipient_id = inquiry.sender_id if is_vendor else inquiry.vendor.user_id
+            if quotation_amount is not None:
+                proj_prefix = f"{inquiry.project.project_name}: " if inquiry.project_id else ""
+                create_notification(
+                    recipient_id=recipient_id,
+                    category=NotificationCategory.QUOTATION,
+                    title=f"New quotation offer: ₹{quotation_amount:,.0f} from {sender_display}",
+                    message=f"{proj_prefix}{body[:140]}",
+                    link=f"/inquiries?inquiry={inquiry.id}",
+                    metadata={"inquiry_id": str(inquiry.id), "reply_id": str(reply.id)},
+                )
+            else:
+                create_notification(
+                    recipient_id=recipient_id,
+                    category=NotificationCategory.CHAT,
+                    title=f"New message from {sender_display}",
+                    message=body[:160],
+                    link=f"/inquiries?inquiry={inquiry.id}",
+                    metadata={"inquiry_id": str(inquiry.id), "reply_id": str(reply.id)},
+                )
 
         return Response(VendorInquiryReplySerializer(reply).data, status=status.HTTP_201_CREATED)
+
+
+class VendorInquiryQuotationActionView(APIView):
+    """
+    Allows the recipient of a quotation in an inquiry chat to ACCEPT or DECLINE it.
+    Accepting a quotation atomically updates the linked EventVendor's agreed_budget
+    so the event project's budget progress bar reflects the agreed amount immediately.
+    """
+    permission_classes = [IsAuthenticated]
+
+    def patch(self, request: Request, id: Any, reply_id: Any) -> Response:
+        from django.utils import timezone
+        from projects.models import EventVendor
+
+        user = request.user
+        is_vendor = user.user_type in (UserType.VENDOR, UserType.EVENT_MANAGER) and hasattr(user, "vendor_profile")
+        if is_vendor:
+            inquiry_qs = VendorInquiry.objects.select_related("vendor__user", "project").filter(
+                id=id, vendor=user.vendor_profile
+            )
+        else:
+            inquiry_qs = VendorInquiry.objects.select_related("vendor__user", "project").filter(
+                Q(sender=user) | Q(sender__isnull=True, sender_email__iexact=user.email),
+                id=id,
+            )
+
+        serializer = VendorInquiryQuotationActionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        action = serializer.validated_data["action"]
+
+        with transaction.atomic():
+            inquiry = get_object_or_404(inquiry_qs.select_for_update(of=("self",)))
+            reply = get_object_or_404(
+                VendorInquiryReply.objects.select_for_update(),
+                id=reply_id,
+                inquiry=inquiry,
+            )
+
+            if reply.quotation_amount is None:
+                return Response(
+                    {"detail": "This message is not a quotation."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if reply.quotation_status != QuotationStatus.PENDING:
+                return Response(
+                    {"detail": f"This quotation has already been {reply.quotation_status.lower()}."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if is_vendor == reply.is_vendor_reply:
+                return Response(
+                    {"detail": "You cannot accept or decline your own quotation."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
+            now = timezone.now()
+            updated_agreed_budget = None
+            if action == "ACCEPT":
+                reply.quotation_status = QuotationStatus.ACCEPTED
+                reply.quotation_responded_at = now
+                reply.save(update_fields=["quotation_status", "quotation_responded_at"])
+
+                # Auto-decline any other older pending quotations in this thread
+                VendorInquiryReply.objects.filter(
+                    inquiry=inquiry,
+                    quotation_status=QuotationStatus.PENDING,
+                ).exclude(id=reply.id).update(
+                    quotation_status=QuotationStatus.DECLINED,
+                    quotation_responded_at=now,
+                )
+
+                # Sync accepted quotation amount into the project's EventVendor agreed_budget
+                if inquiry.project_id:
+                    assignment = (
+                        EventVendor.objects.select_for_update()
+                        .filter(project_id=inquiry.project_id, partner_id=inquiry.vendor.user_id)
+                        .first()
+                    )
+                    if assignment is not None:
+                        assignment.agreed_budget = reply.quotation_amount
+                        assignment.save(update_fields=["agreed_budget", "updated_at"])
+                        updated_agreed_budget = float(assignment.agreed_budget)
+            else:
+                reply.quotation_status = QuotationStatus.DECLINED
+                reply.quotation_responded_at = now
+                reply.save(update_fields=["quotation_status", "quotation_responded_at"])
+
+            if is_vendor:
+                inquiry.unread_for_sender = True
+                inquiry.unread_for_vendor = False
+                inquiry.vendor_last_read_at = now
+            else:
+                inquiry.unread_for_vendor = True
+                inquiry.unread_for_sender = False
+                inquiry.sender_last_read_at = now
+            inquiry.save(
+                update_fields=[
+                    "unread_for_sender",
+                    "unread_for_vendor",
+                    "vendor_last_read_at",
+                    "sender_last_read_at",
+                    "updated_at",
+                ]
+            )
+            actor_name = (
+                user.vendor_profile.business_name
+                if is_vendor
+                else (user.get_full_name().strip() or user.username or inquiry.sender_name)
+            )
+            quote_sender_id = (
+                inquiry.vendor.user_id if reply.is_vendor_reply else inquiry.sender_id
+            )
+            proj_name = inquiry.project.project_name if inquiry.project_id else "your inquiry"
+            if action == "ACCEPT":
+                create_notification(
+                    recipient_id=quote_sender_id,
+                    category=NotificationCategory.QUOTATION,
+                    title=f"Quotation of ₹{reply.quotation_amount:,.0f} accepted!",
+                    message=f"{actor_name} accepted your offer for {proj_name}. Project budget has been updated.",
+                    link=f"/inquiries?inquiry={inquiry.id}",
+                    metadata={"inquiry_id": str(inquiry.id), "reply_id": str(reply.id)},
+                )
+            else:
+                create_notification(
+                    recipient_id=quote_sender_id,
+                    category=NotificationCategory.QUOTATION,
+                    title=f"Quotation of ₹{reply.quotation_amount:,.0f} declined",
+                    message=f"{actor_name} declined your offer for {proj_name}. You can send a counter-offer in chat.",
+                    link=f"/inquiries?inquiry={inquiry.id}",
+                    metadata={"inquiry_id": str(inquiry.id), "reply_id": str(reply.id)},
+                )
+
+        return Response(
+            {
+                "reply": VendorInquiryReplySerializer(reply).data,
+                "project_id": str(inquiry.project_id) if inquiry.project_id else None,
+                "agreed_budget": updated_agreed_budget,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class NotificationListView(generics.ListAPIView):
+    """
+    Paginated list of in-app notifications for the authenticated user.
+    Supports ?unread=true and ?page_size=10 (or up to 50).
+    """
+    permission_classes = [IsAuthenticated]
+    serializer_class = NotificationSerializer
+
+    @extend_schema(
+        tags=["Notifications"],
+        summary="List authenticated user's notifications",
+        parameters=[
+            OpenApiParameter("unread", bool, description="Filter to unread notifications only"),
+            OpenApiParameter("page_size", int, description="Number of notifications per page (default 20, max 50)"),
+        ],
+    )
+    def get(self, request: Request, *args: Any, **kwargs: Any) -> Response:
+        from projects.reviews import sync_post_event_rating_notifications
+
+        sync_post_event_rating_notifications(request.user)
+        response = super().get(request, *args, **kwargs)
+        if isinstance(response.data, dict):
+            response.data["unread_count"] = Notification.objects.filter(
+                recipient=request.user,
+                is_read=False,
+            ).count()
+        response["Cache-Control"] = "private, no-store"
+        return response
+
+    def get_queryset(self) -> Any:
+        qs = Notification.objects.filter(recipient=self.request.user)
+        if self.request.query_params.get("unread") in ("true", "1"):
+            qs = qs.filter(is_read=False)
+        return qs.order_by("-created_at")
+
+
+class NotificationUnreadCountView(APIView):
+    """
+    Lightweight unread notification counter for the header bell badge.
+    """
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(tags=["Notifications"], summary="Get unread notification count")
+    def get(self, request: Request) -> Response:
+        from projects.reviews import sync_post_event_rating_notifications
+
+        sync_post_event_rating_notifications(request.user)
+        count = Notification.objects.filter(
+            recipient=request.user,
+            is_read=False,
+        ).count()
+        return Response(
+            {"unread_count": count},
+            status=status.HTTP_200_OK,
+            headers={"Cache-Control": "private, no-store"},
+        )
+
+
+class NotificationMarkReadView(APIView):
+    """
+    Mark a single notification belonging to the authenticated user as read.
+    """
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(tags=["Notifications"], summary="Mark a single notification as read")
+    def patch(self, request: Request, id: Any) -> Response:
+        from django.utils import timezone
+
+        notification = get_object_or_404(Notification, id=id, recipient=request.user)
+        if not notification.is_read:
+            notification.is_read = True
+            notification.read_at = timezone.now()
+            notification.save(update_fields=["is_read", "read_at"])
+        return Response(NotificationSerializer(notification).data, status=status.HTTP_200_OK)
+
+
+class NotificationMarkAllReadView(APIView):
+    """
+    Mark all unread notifications belonging to the authenticated user as read.
+    """
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(tags=["Notifications"], summary="Mark all notifications as read")
+    def post(self, request: Request) -> Response:
+        from django.utils import timezone
+
+        updated = Notification.objects.filter(
+            recipient=request.user,
+            is_read=False,
+        ).update(is_read=True, read_at=timezone.now())
+        return Response(
+            {"marked_read": updated, "unread_count": 0},
+            status=status.HTTP_200_OK,
+        )
 

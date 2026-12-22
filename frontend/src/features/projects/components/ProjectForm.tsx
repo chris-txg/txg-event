@@ -31,10 +31,13 @@ import {
   Clock,
   Trash2,
   Download,
+  Globe,
+  Lock,
 } from 'lucide-react';
 import { Spinner } from '@/components/ui/Spinner';
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
+import { ConfirmActionModal } from '@/components/ui/ConfirmActionModal';
 import { BackButton } from '@/components/ui/BackButton';
 import { PhoneInput } from '@/components/ui/PhoneInput';
 import { useAuth } from '@/features/authentication/context/AuthContext';
@@ -90,6 +93,12 @@ export function ProjectForm({
   const [fileError, setFileError] = useState<string | null>(null);
   const [localSubmitError, setLocalSubmitError] = useState<string | null>(null);
   const [deletingDocId, setDeletingDocId] = useState<string | null>(null);
+  const [pendingDocDelete, setPendingDocDelete] = useState<{ id: string; filename: string } | null>(null);
+  const [pendingSubmitAction, setPendingSubmitAction] = useState<{
+    status: 'draft' | 'created';
+    formData: FormData;
+    projectName: string;
+  } | null>(null);
 
   type FormTabId = 'basics' | 'location' | 'budget' | 'research';
   const searchParams = useSearchParams();
@@ -148,6 +157,7 @@ export function ProjectForm({
       : [];
 
   const [selectedServices, setSelectedServices] = useState<string[]>(initialServices);
+  const [pendingVisibility, setPendingVisibility] = useState<'public' | 'private' | null>(null);
 
   // Parse initial budget range if present (e.g. "50000 - 100000" or single exact "75000")
   const initialBudgetRaw = (initialData?.estimated_budget_range || '').trim();
@@ -180,6 +190,7 @@ export function ProjectForm({
     resolver: zodResolver(projectFormSchema),
     defaultValues: {
       status: initialData?.status ?? 'created',
+      visibility: initialData?.visibility ?? 'public',
       project_name: initialData?.project_name ?? '',
       event_category: initialData?.event_category ?? '',
       project_description: initialData?.project_description ?? '',
@@ -210,6 +221,7 @@ export function ProjectForm({
   });
 
   const isExactBudget = watch('is_exact_budget');
+  const watchedVisibility = watch('visibility') ?? 'public';
   const watchedEventCountry = watch('event_country');
   const watchedEventFormat = watch('event_format');
   const eventStates = getStatesForCountry(watchedEventCountry);
@@ -254,6 +266,7 @@ export function ProjectForm({
   const buildFormData = (data: ProjectFormData, status: 'draft' | 'created'): FormData => {
     const fd = new FormData();
     fd.append('status', status);
+    fd.append('visibility', data.visibility || 'public');
     fd.append('project_name', data.project_name.trim());
 
     if (data.event_category) fd.append('event_category', data.event_category.trim());
@@ -312,6 +325,15 @@ export function ProjectForm({
       return;
     }
     const formData = buildFormData(data, 'draft');
+    setPendingSubmitAction({
+      status: 'draft',
+      formData,
+      projectName: data.project_name.trim(),
+    });
+  };
+
+  const executeSaveDraft = async (formData: FormData) => {
+    if (submissionInProgress.current) return;
     submissionInProgress.current = true;
     try {
       await onSubmit(formData, 'draft');
@@ -340,7 +362,11 @@ export function ProjectForm({
       checkoutDialog.current?.showModal();
       return;
     }
-    await submitCreated(formData);
+    setPendingSubmitAction({
+      status: 'created',
+      formData,
+      projectName: data.project_name.trim(),
+    });
   };
 
   const continueWithoutPayment = () => {
@@ -610,6 +636,81 @@ export function ProjectForm({
               {errors.event_objective && (
                 <p className="text-xs text-rose-600 font-medium mt-1 leading-tight">{errors.event_objective.message}</p>
               )}
+            </div>
+
+            {/* Event Marketplace Visibility Toggle (Public / Private) */}
+            <div className="md:col-span-2 rounded-2xl border border-[#E9DDE1] bg-[#FBF7F8] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <span
+                  className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
+                    watchedVisibility === 'public'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                      : 'bg-amber-50 border-amber-200 text-amber-800'
+                  }`}
+                >
+                  {watchedVisibility === 'public' ? (
+                    <Globe className="w-4 h-4" />
+                  ) : (
+                    <Lock className="w-4 h-4" />
+                  )}
+                </span>
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <p className="text-xs sm:text-sm font-bold text-[#30232A]">
+                      Event Visibility
+                    </p>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                        watchedVisibility === 'public'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-amber-100 text-amber-900'
+                      }`}
+                    >
+                      {watchedVisibility === 'public' ? 'Public' : 'Private'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#75666D] leading-relaxed">
+                    {watchedVisibility === 'public'
+                      ? 'Visible in the Event Marketplace so Service Providers and Event Managers can discover and send enquiries.'
+                      : 'Hidden from the Event Marketplace. Only vendors and partners you directly invite can view this event.'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="inline-flex items-center rounded-xl border border-[#E9DDE1] bg-white p-1 shrink-0 self-start sm:self-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (watchedVisibility !== 'public') {
+                      setPendingVisibility('public');
+                    }
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    watchedVisibility === 'public'
+                      ? 'bg-[#762D46] text-white shadow-xs'
+                      : 'text-[#594951] hover:bg-[#FAF0F4]'
+                  }`}
+                >
+                  <Globe className="w-3.5 h-3.5" />
+                  <span>Public</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (watchedVisibility !== 'private') {
+                      setPendingVisibility('private');
+                    }
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    watchedVisibility === 'private'
+                      ? 'bg-[#762D46] text-white shadow-xs'
+                      : 'text-[#594951] hover:bg-[#FAF0F4]'
+                  }`}
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>Private</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -1047,7 +1148,12 @@ export function ProjectForm({
                           <button
                             type="button"
                             disabled={deletingDocId === doc.id}
-                            onClick={() => handleDeleteExistingDoc(doc.id)}
+                            onClick={() =>
+                              setPendingDocDelete({
+                                id: doc.id,
+                                filename: doc.original_filename,
+                              })
+                            }
                             className="p-1.5 text-stone-400 hover:text-red-600 hover:bg-red-50 rounded-md transition-colors cursor-pointer disabled:opacity-50"
                             title="Delete this document"
                           >
@@ -1193,6 +1299,159 @@ export function ProjectForm({
           </div>
         </div>
       </form>
+
+      {/* Visibility Toggle Confirmation Modal */}
+      {pendingVisibility && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="visibility-confirm-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fadeIn"
+        >
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-[#E9DDE1] space-y-4 text-left">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span
+                  className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
+                    pendingVisibility === 'private'
+                      ? 'bg-amber-50 border-amber-200 text-amber-800'
+                      : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                  }`}
+                >
+                  {pendingVisibility === 'private' ? (
+                    <Lock className="w-4 h-4" />
+                  ) : (
+                    <Globe className="w-4 h-4" />
+                  )}
+                </span>
+                <h3
+                  id="visibility-confirm-title"
+                  className="text-base font-bold text-[#30232A]"
+                >
+                  {pendingVisibility === 'private'
+                    ? 'Make this event Private?'
+                    : 'Make this event Public?'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingVisibility(null)}
+                aria-label="Close confirmation dialog"
+                className="p-1.5 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs sm:text-sm text-[#594951] leading-relaxed">
+              {pendingVisibility === 'private'
+                ? 'Private events are hidden from the Event Marketplace. Vendors and Event Managers will not be able to discover or send marketplace enquiries for this event — only partners you invite directly can see it.'
+                : 'Public events are listed in the Event Marketplace so Service Providers and Event Managers can discover your event and send enquiries.'}
+            </p>
+
+            <div className="flex justify-end gap-2.5 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setPendingVisibility(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  setValue('visibility', pendingVisibility, { shouldDirty: true });
+                  setPendingVisibility(null);
+                }}
+              >
+                {pendingVisibility === 'private' ? 'Yes, Make Private' : 'Yes, Make Public'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Supporting Document Confirmation Modal */}
+      <ConfirmActionModal
+        open={Boolean(pendingDocDelete)}
+        variant="danger"
+        title="Delete document?"
+        description={
+          <>
+            Are you sure you want to permanently delete{' '}
+            <strong className="text-[#30232A]">{pendingDocDelete?.filename}</strong>? This action
+            cannot be undone.
+          </>
+        }
+        confirmLabel="Yes, Delete Document"
+        isLoading={Boolean(pendingDocDelete && deletingDocId === pendingDocDelete.id)}
+        onCancel={() => setPendingDocDelete(null)}
+        onConfirm={async () => {
+          if (!pendingDocDelete) return;
+          const docId = pendingDocDelete.id;
+          await handleDeleteExistingDoc(docId);
+          setPendingDocDelete(null);
+        }}
+      />
+
+      {/* Save / Create Event Confirmation Modal */}
+      <ConfirmActionModal
+        open={Boolean(pendingSubmitAction)}
+        variant="primary"
+        title={
+          pendingSubmitAction?.status === 'draft'
+            ? 'Save event as draft?'
+            : isCreatedMode
+              ? 'Save event changes?'
+              : 'Create this event?'
+        }
+        description={
+          pendingSubmitAction?.status === 'draft' ? (
+            <>
+              Save <strong className="text-[#30232A]">{pendingSubmitAction.projectName}</strong> as
+              a draft? You can continue editing and publish it later.
+            </>
+          ) : isCreatedMode ? (
+            <>
+              Save your changes to{' '}
+              <strong className="text-[#30232A]">{pendingSubmitAction?.projectName}</strong>?
+            </>
+          ) : (
+            <>
+              Create the event{' '}
+              <strong className="text-[#30232A]">{pendingSubmitAction?.projectName}</strong> with
+              visibility set to{' '}
+              <strong className="text-[#30232A]">
+                {watchedVisibility === 'private' ? 'Private' : 'Public'}
+              </strong>
+              ?
+            </>
+          )
+        }
+        confirmLabel={
+          pendingSubmitAction?.status === 'draft'
+            ? 'Yes, Save Draft'
+            : isCreatedMode
+              ? 'Yes, Save Changes'
+              : 'Yes, Create Event'
+        }
+        isLoading={isSubmitting}
+        onCancel={() => setPendingSubmitAction(null)}
+        onConfirm={async () => {
+          if (!pendingSubmitAction) return;
+          const action = pendingSubmitAction;
+          setPendingSubmitAction(null);
+          if (action.status === 'draft') {
+            await executeSaveDraft(action.formData);
+          } else {
+            await submitCreated(action.formData);
+          }
+        }}
+      />
+
       <dialog
         ref={checkoutDialog}
         aria-labelledby={checkoutTitleId}

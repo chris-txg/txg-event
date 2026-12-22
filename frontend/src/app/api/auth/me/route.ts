@@ -8,16 +8,23 @@ export async function GET() {
     const res = await djangoFetch<User>(DJANGO_ENDPOINTS.AUTH.ME, {
       method: 'GET',
       requiresAuth: true,
+      cache: 'no-store',
     });
 
     if (!res.ok || !res.data) {
       return NextResponse.json(
         { user: null },
-        { status: res.status === 503 ? 503 : 200 }
+        {
+          status: res.status === 503 ? 503 : 200,
+          headers: { 'Cache-Control': 'private, no-store' },
+        }
       );
     }
 
-    return NextResponse.json({ user: res.data }, { status: 200 });
+    return NextResponse.json(
+      { user: res.data },
+      { status: 200, headers: { 'Cache-Control': 'private, no-store' } }
+    );
   } catch (err) {
     return NextResponse.json(
       { user: null, detail: err instanceof Error ? err.message : 'Service unavailable' },

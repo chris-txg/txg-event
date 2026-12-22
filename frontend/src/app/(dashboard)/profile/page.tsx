@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/features/authentication/context/AuthContext';
 import { ProfileHeader } from '@/features/profile/components/ProfileHeader';
@@ -14,6 +14,10 @@ import { User as UserIcon } from 'lucide-react';
 export default function ProfilePage() {
   const { user, isLoading, logout, refreshSession } = useAuth();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+
+  useEffect(() => {
+    void refreshSession();
+  }, [refreshSession]);
 
   const handleLogout = async () => {
     setIsLoggingOut(true);

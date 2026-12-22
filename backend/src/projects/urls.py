@@ -8,17 +8,29 @@ from projects.views import (
     EventProjectDetailView,
     EventProjectDocumentDeleteView,
     EventProjectListCreateView,
+    EventProjectReviewCreateView,
+    EventProjectReviewUpdateView,
     EventProjectSurveysListView,
     EventVendorBudgetSummaryView,
     EventVendorDetailView,
     EventVendorListCreateView,
+    HostPendingReviewsView,
     VendorAssignmentActionView,
     VendorAssignmentListView,
+    VendorPublicReviewsView,
 )
 
 urlpatterns = [
     path("api/projects/", EventProjectListCreateView.as_view(), name="project_list_create"),
+    path("api/projects/pending-reviews/", HostPendingReviewsView.as_view(), name="host_pending_reviews"),
     path("api/projects/<uuid:id>/", EventProjectDetailView.as_view(), name="project_detail"),
+    path("api/projects/<uuid:id>/reviews/", EventProjectReviewCreateView.as_view(), name="project_reviews_create"),
+    path(
+        "api/projects/<uuid:id>/reviews/<uuid:review_id>/",
+        EventProjectReviewUpdateView.as_view(),
+        name="project_review_update",
+    ),
+    path("api/vendors/<uuid:id>/reviews/", VendorPublicReviewsView.as_view(), name="vendor_public_reviews"),
     path("api/projects/<uuid:id>/surveys/", EventProjectSurveysListView.as_view(), name="project_surveys"),
     path(
         "api/projects/<uuid:id>/documents/<uuid:doc_id>/",

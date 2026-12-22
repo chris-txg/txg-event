@@ -7,11 +7,13 @@ export interface SupportingDocument {
 }
 
 export type ProjectStatus = 'draft' | 'created';
+export type ProjectVisibility = 'public' | 'private';
 
 export interface EventProjectListItem {
   id: string;
   project_name: string;
   status: ProjectStatus;
+  visibility?: ProjectVisibility;
   event_segment: string;
   event_category: string;
   event_subcategory?: string | null;

@@ -13,6 +13,7 @@ import { useAuth } from '@/features/authentication/context/AuthContext';
 import { APP_ROUTES } from '@/config/endpoints';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
+import { ConfirmActionModal } from '@/components/ui/ConfirmActionModal';
 import { Alert } from '@/components/ui/Alert';
 import { Card, CardHeader, CardTitle, CardDescription } from '@/components/ui/Card';
 import { Lock } from 'lucide-react';
@@ -23,6 +24,8 @@ export function ChangePasswordForm() {
   const { refreshSession } = useAuth();
   const [success, setSuccess] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [pendingData, setPendingData] = useState<ChangePasswordFormData | null>(null);
+  const [isUpdating, setIsUpdating] = useState(false);
 
   const {
     register,
@@ -38,9 +41,16 @@ export function ChangePasswordForm() {
     },
   });
 
-  const onSubmit = async (data: ChangePasswordFormData) => {
+  const onSubmit = (data: ChangePasswordFormData) => {
     setError(null);
     setSuccess(null);
+    setPendingData(data);
+  };
+
+  const executeChangePassword = async () => {
+    if (!pendingData) return;
+    const data = pendingData;
+    setIsUpdating(true);
     try {
       const res = await authClientService.changePassword(data);
 
@@ -55,9 +65,11 @@ export function ChangePasswordForm() {
           }
         }
         setError(msg);
+        setPendingData(null);
         return;
       }
 
+      setPendingData(null);
       setSuccess('Your password has been changed successfully. Redirecting...');
       reset();
       await refreshSession();
@@ -65,6 +77,9 @@ export function ChangePasswordForm() {
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Network error. Please try again.');
+      setPendingData(null);
+    } finally {
+      setIsUpdating(false);
     }
   };
 
@@ -138,12 +153,25 @@ export function ChangePasswordForm() {
             type="submit"
             variant="primary"
             size="md"
-            isLoading={isSubmitting}
+            isLoading={isSubmitting || isUpdating}
           >
             <span>Update Password</span>
           </Button>
         </div>
       </form>
+
+      <ConfirmActionModal
+        open={Boolean(pendingData)}
+        variant="primary"
+        title="Change your password?"
+        description="Are you sure you want to update your account password? You will need to use your new password on future sign-ins."
+        confirmLabel="Yes, Update Password"
+        isLoading={isUpdating}
+        onCancel={() => setPendingData(null)}
+        onConfirm={() => {
+          void executeChangePassword();
+        }}
+      />
     </Card>
   );
 }

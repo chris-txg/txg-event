@@ -33,6 +33,7 @@ import { SurveyShareSection } from '@/features/surveys/components/SurveyShareSec
 import { Spinner } from '@/components/ui/Spinner';
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
+import { ConfirmActionModal } from '@/components/ui/ConfirmActionModal';
 import { useToast } from '@/components/ui/Toast';
 
 function SurveyDetailContent() {
@@ -44,6 +45,7 @@ function SurveyDetailContent() {
 
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [selectedProjectId, setSelectedProjectId] = useState<string>('');
+  const [isLinkConfirmOpen, setIsLinkConfirmOpen] = useState(false);
 
   const {
     data: survey,
@@ -84,6 +86,7 @@ function SurveyDetailContent() {
       return res.data;
     },
     onSuccess: () => {
+      setIsLinkConfirmOpen(false);
       queryClient.invalidateQueries({ queryKey: ['survey', surveyId] });
       queryClient.invalidateQueries({ queryKey: ['surveys'] });
       queryClient.invalidateQueries({ queryKey: ['projects'] });
@@ -92,6 +95,7 @@ function SurveyDetailContent() {
       );
     },
     onError: (err: Error) => {
+      setIsLinkConfirmOpen(false);
       toast.error(err.message || 'Could not update project link.');
     },
   });
@@ -276,7 +280,7 @@ function SurveyDetailContent() {
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => linkProjectMutation.mutate(selectedProjectId)}
+                onClick={() => setIsLinkConfirmOpen(true)}
                 disabled={
                   linkProjectMutation.isPending ||
                   selectedProjectId === (survey.project || '')
@@ -359,6 +363,30 @@ function SurveyDetailContent() {
         onSuccess={() => {
           router.push('/surveys');
         }}
+      />
+
+      {/* Update Linked Event Confirmation Modal */}
+      <ConfirmActionModal
+        open={isLinkConfirmOpen}
+        variant="primary"
+        title={selectedProjectId ? 'Link survey to event?' : 'Unlink survey from event?'}
+        description={
+          selectedProjectId ? (
+            <>
+              Link this survey to{' '}
+              <strong className="text-[#30232A]">
+                {myProjects.find((p) => p.id === selectedProjectId)?.project_name || 'the selected event'}
+              </strong>
+              ?
+            </>
+          ) : (
+            'Remove the event link and make this a standalone survey?'
+          )
+        }
+        confirmLabel="Yes, Update Link"
+        isLoading={linkProjectMutation.isPending}
+        onCancel={() => setIsLinkConfirmOpen(false)}
+        onConfirm={() => linkProjectMutation.mutate(selectedProjectId)}
       />
 
       {survey.status !== 'draft' && (

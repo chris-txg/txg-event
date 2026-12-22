@@ -172,13 +172,24 @@ def choose_plan(user, plan_id, *, test_activation=False, replaces_subscription_i
     if not plan.price:
         direct.update(status=PartnerSubscription.Status.ENDED)
         period_start = timezone.localtime(timezone.now(), timezone.get_default_timezone())
-        return PartnerSubscription.objects.create(
+        sub = PartnerSubscription.objects.create(
             **snapshot,
             status=PartnerSubscription.Status.ACTIVE,
             billing_cycles=1,
             current_period_start=period_start,
             current_period_end=period_start + relativedelta(months=plan.billing_period_months),
         )
+        from accounts.models import NotificationCategory
+        from accounts.notifications import create_notification
+
+        create_notification(
+            recipient=user,
+            category=NotificationCategory.BILLING,
+            title=f"Partner plan activated: {plan.name}",
+            message=f"Your {plan.name} plan is now active. You can now send enquiries in the Event Marketplace.",
+            link="/plans",
+        )
+        return sub
 
     if not checkout_available():
         raise BillingUnavailable()
@@ -225,6 +236,7 @@ def reconcile(subscription, remote):
     paid = (remote_status == "active" and count > 0) or (final_period and count >= subscription.billing_cycles)
     if final_period:
         subscription.cancel_at_period_end = True
+    previous_status = subscription.status
     if remote_status in ("cancelled", "completed", "expired") and not final_period:
         subscription.status = PartnerSubscription.Status.ENDED
     elif paid:
@@ -237,6 +249,34 @@ def reconcile(subscription, remote):
     if subscription.status == PartnerSubscription.Status.ENDED:
         subscription.cancel_at_period_end = False
     subscription.save(update_fields=["status", "paid_cycles", "current_period_start", "current_period_end", "cancel_at_period_end"])
+    if subscription.status != previous_status:
+        from accounts.models import NotificationCategory
+        from accounts.notifications import create_notification
+
+        if subscription.status == PartnerSubscription.Status.ACTIVE:
+            create_notification(
+                recipient=subscription.user,
+                category=NotificationCategory.BILLING,
+                title=f"Partner plan activated: {subscription.plan_name}",
+                message=f"Your {subscription.plan_name} subscription is now active.",
+                link="/pricing",
+            )
+        elif subscription.status == PartnerSubscription.Status.PAST_DUE:
+            create_notification(
+                recipient=subscription.user,
+                category=NotificationCategory.BILLING,
+                title=f"Subscription payment issue: {subscription.plan_name}",
+                message="Your partner subscription is past due. Please review your plan to avoid interruption.",
+                link="/pricing",
+            )
+        elif subscription.status == PartnerSubscription.Status.ENDED:
+            create_notification(
+                recipient=subscription.user,
+                category=NotificationCategory.BILLING,
+                title=f"Subscription ended: {subscription.plan_name}",
+                message="Your partner subscription has ended. Choose a plan to keep sending enquiries.",
+                link="/pricing",
+            )
     return subscription
 
 
@@ -301,6 +341,16 @@ def activate_one_time_subscription(subscription):
     subscription.current_period_start = period_start
     subscription.current_period_end = period_start + relativedelta(months=subscription.billing_period_months)
     subscription.save(update_fields=["status", "paid_cycles", "current_period_start", "current_period_end", "replaces_subscription"])
+    from accounts.models import NotificationCategory
+    from accounts.notifications import create_notification
+
+    create_notification(
+        recipient=subscription.user,
+        category=NotificationCategory.BILLING,
+        title=f"Partner plan activated: {subscription.plan_name}",
+        message=f"Payment confirmed! Your {subscription.plan_name} plan is active.",
+        link="/plans",
+    )
 
 
 def request_order_refund(order_id, amount, checkout_id):

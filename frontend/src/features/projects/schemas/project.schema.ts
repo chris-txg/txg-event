@@ -15,6 +15,7 @@ function optionalPattern(regex: RegExp, message: string) {
 export const projectFormSchema = z
   .object({
     status: z.enum(['draft', 'created']),
+    visibility: z.enum(['public', 'private']).default('public'),
     project_name: z
       .string()
       .trim()

@@ -4,6 +4,7 @@ import { useId, useState, type FormEvent } from 'react';
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHeader, CardTitle } from '@/components/ui/Card';
+import { ConfirmActionModal } from '@/components/ui/ConfirmActionModal';
 import { Input } from '@/components/ui/Input';
 import { BFF_ENDPOINTS } from '@/config/endpoints';
 import { PartnerCategoryDropdown } from '@/features/authentication/components/PartnerCategoryDropdown';
@@ -23,8 +24,31 @@ export function PartnerBusinessProfileEditor({ profile, audience, onProfileUpdat
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [pendingPayload, setPendingPayload] = useState<Record<string, unknown> | null>(null);
   const isManager = audience === 'event_managers';
   const categoryLabel = isManager ? 'Specialties' : 'Service categories';
+
+  async function executeSave() {
+    if (!pendingPayload) return;
+    setSaving(true);
+    try {
+      const endpoint = isManager ? BFF_ENDPOINTS.AUTH.PROFILE_EVENT_MANAGER : BFF_ENDPOINTS.AUTH.PROFILE_VENDOR;
+      const result = await bffFetch(endpoint, { method: 'PATCH', body: JSON.stringify(pendingPayload) });
+      if (!result.ok) {
+        const errors = result.error as Record<string, unknown> | null;
+        const message = errors?.detail ?? errors?.description ?? errors?.category_ids;
+        const messageText = Array.isArray(message) ? message.join(' ') : message;
+        setError(typeof messageText === 'string' ? messageText : 'Unable to save your business profile.');
+        setPendingPayload(null);
+        return;
+      }
+      await onProfileUpdated();
+      setPendingPayload(null);
+      setEditing(false);
+    } finally {
+      setSaving(false);
+    }
+  }
 
   return <Card>
     <CardHeader><CardTitle>Business Details</CardTitle></CardHeader>
@@ -54,27 +78,11 @@ export function PartnerBusinessProfileEditor({ profile, audience, onProfileUpdat
           setError('Select at least one category.');
           return;
         }
-        setSaving(true);
-        try {
-          const endpoint = isManager ? BFF_ENDPOINTS.AUTH.PROFILE_EVENT_MANAGER : BFF_ENDPOINTS.AUTH.PROFILE_VENDOR;
-          const payload = {
-            business_name, city,
-            ...(description !== (profile.description ?? '').trim() ? { description } : {}),
-            ...(categoriesChanged ? { category_ids: selected } : {}),
-          };
-          const result = await bffFetch(endpoint, { method: 'PATCH', body: JSON.stringify(payload) });
-          if (!result.ok) {
-            const errors = result.error as Record<string, unknown> | null;
-            const message = errors?.detail ?? errors?.description ?? errors?.category_ids;
-            const messageText = Array.isArray(message) ? message.join(' ') : message;
-            setError(typeof messageText === 'string' ? messageText : 'Unable to save your business profile.');
-            return;
-          }
-          await onProfileUpdated();
-          setEditing(false);
-        } finally {
-          setSaving(false);
-        }
+        setPendingPayload({
+          business_name, city,
+          ...(description !== (profile.description ?? '').trim() ? { description } : {}),
+          ...(categoriesChanged ? { category_ids: selected } : {}),
+        });
       }}
     /> : <div className="space-y-4">
       <dl className="grid gap-3 text-sm sm:grid-cols-3">
@@ -85,6 +93,19 @@ export function PartnerBusinessProfileEditor({ profile, audience, onProfileUpdat
       </dl>
       <Button type="button" variant="outline" size="sm" onClick={() => setEditing(true)}>Edit business details</Button>
     </div>}
+
+    <ConfirmActionModal
+      open={Boolean(pendingPayload)}
+      variant="primary"
+      title="Save business details?"
+      description="Save your updated business profile details? Changes will be visible to event hosts."
+      confirmLabel="Yes, Save Details"
+      isLoading={saving}
+      onCancel={() => setPendingPayload(null)}
+      onConfirm={() => {
+        void executeSave();
+      }}
+    />
   </Card>;
 }
 

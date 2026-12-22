@@ -13,13 +13,24 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts.models import AuditAction, AuditLog, User, UserType, VendorInquiry
+from accounts.models import AuditAction, AuditLog, NotificationCategory, User, UserType, VendorInquiry, VendorProfile
+from accounts.notifications import create_notification
 from accounts.permissions import IsNotParticipant
 from management_portal.subscriptions import AUDIENCES
-from projects.assignment_workflow import PENDING_ASSIGNMENT_STATUSES, change_assignment_status
+from projects.assignment_workflow import (
+    PENDING_ASSIGNMENT_STATUSES,
+    change_assignment_status,
+    ensure_inquiry_chat_for_confirmed_assignment,
+)
 from projects.marketplace_services import active_partner_subscription, marketplace_quota, with_existing_assignment
-from projects.models import EventProject, EventProjectDocument, EventVendor
+from projects.models import EventProject, EventProjectDocument, EventVendor, PartnerReview
 from projects.permissions import IsMarketplacePartner, IsProjectOwnerOrStaff
+from projects.reviews import (
+    get_host_pending_review_groups,
+    is_assignment_ratable,
+    recalculate_vendor_profile_rating,
+    sync_post_event_rating_notifications,
+)
 from projects.serializers import (
     EventMarketplaceAssignmentSerializer,
     EventMarketplaceDetailSerializer,
@@ -34,6 +45,9 @@ from projects.serializers import (
     EventVendorCreateSerializer,
     EventVendorListSerializer,
     EventVendorUpdateSerializer,
+    PartnerReviewItemInputSerializer,
+    PartnerReviewSerializer,
+    PartnerReviewUpdateSerializer,
     VendorAssignmentSerializer,
     VendorProjectDetailSerializer,
 )
@@ -269,7 +283,8 @@ class EventVendorListCreateView(generics.ListCreateAPIView):
             return EventVendor.objects.none()
         project = self.get_project()
         qs = EventVendor.objects.filter(project=project).select_related(
-            "project", "vendor__user", "partner__vendor_profile",
+            "project", "vendor__user", "partner__vendor_profile", "review",
+            "review__reviewer", "review__vendor_profile", "review__partner", "review__project",
         ).prefetch_related("partner__partner_categories", "vendor__user__partner_categories")
 
         category = self.request.query_params.get("category") or self.request.query_params.get("service_type")
@@ -311,8 +326,23 @@ class EventVendorDetailView(generics.RetrieveUpdateDestroyAPIView):
     def get_queryset(self) -> Any:
         project = self.get_project()
         return EventVendor.objects.filter(project=project).select_related(
-            "project", "vendor__user", "partner__vendor_profile",
+            "project", "vendor__user", "partner__vendor_profile", "review",
+            "review__reviewer", "review__vendor_profile", "review__partner", "review__project",
         ).prefetch_related("partner__partner_categories", "vendor__user__partner_categories")
+
+    def perform_destroy(self, instance: EventVendor) -> None:
+        partner_id = instance.partner_id
+        proj_name = instance.project.project_name
+        service_type = instance.service_type
+        super().perform_destroy(instance)
+        if partner_id:
+            create_notification(
+                recipient_id=partner_id,
+                category=NotificationCategory.PROJECT_REQUEST,
+                title=f"Removed from {proj_name}",
+                message=f"The event host removed your {service_type} assignment from {proj_name}.",
+                link="/vendor-projects",
+            )
 
 
 class EventVendorBudgetSummaryView(APIView):
@@ -338,7 +368,11 @@ class EventVendorBudgetSummaryView(APIView):
             0,
         )
         total_vendors = len(assignments)
-        confirmed_vendors = sum(1 for item in assignments if item.status == EventVendor.BookingStatus.CONFIRMED)
+        confirmed_vendors = sum(
+            1
+            for item in assignments
+            if item.status in (EventVendor.BookingStatus.CONFIRMED, EventVendor.BookingStatus.COMPLETED)
+        )
 
         by_service_type: dict[str, dict[str, Any]] = {}
         for item in assignments:
@@ -350,7 +384,7 @@ class EventVendorBudgetSummaryView(APIView):
                     "allocated_budget": 0.0,
                 }
             by_service_type[stype]["count"] += 1
-            if item.status == EventVendor.BookingStatus.CONFIRMED:
+            if item.status in (EventVendor.BookingStatus.CONFIRMED, EventVendor.BookingStatus.COMPLETED):
                 by_service_type[stype]["confirmed_count"] += 1
             if item.agreed_budget is not None:
                 by_service_type[stype]["allocated_budget"] += float(item.agreed_budget)
@@ -461,8 +495,30 @@ class VendorAssignmentActionView(APIView):
                 {"detail": "Status must be CONFIRMED or DECLINED."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        was_confirmed = assignment.status == EventVendor.BookingStatus.CONFIRMED
         change_assignment_status(assignment, new_status, request.user)
         assignment.save(update_fields=["status", "confirmed_by", "confirmed_at", "updated_at"])
+        partner_profile = assignment.partner_profile
+        partner_name = partner_profile.business_name if partner_profile else request.user.username
+        if not was_confirmed and assignment.status == EventVendor.BookingStatus.CONFIRMED:
+            chat = ensure_inquiry_chat_for_confirmed_assignment(assignment, request.user)
+            create_notification(
+                recipient_id=assignment.project.owner_id,
+                category=NotificationCategory.PROJECT_REQUEST,
+                title=f"{partner_name} accepted your project request",
+                message=f"{partner_name} accepted {assignment.project.project_name} ({assignment.service_type}). Chat is now open.",
+                link=f"/inquiries?inquiry={chat.id}" if chat else f"/projects/{assignment.project_id}?tab=vendors",
+                metadata={"project_id": str(assignment.project_id), "assignment_id": str(assignment.id)},
+            )
+        elif assignment.status == EventVendor.BookingStatus.DECLINED:
+            create_notification(
+                recipient_id=assignment.project.owner_id,
+                category=NotificationCategory.PROJECT_REQUEST,
+                title=f"{partner_name} declined your project request",
+                message=f"{partner_name} declined {assignment.project.project_name} ({assignment.service_type}).",
+                link=f"/projects/{assignment.project_id}?tab=vendors",
+                metadata={"project_id": str(assignment.project_id), "assignment_id": str(assignment.id)},
+            )
         return Response(VendorAssignmentSerializer(assignment).data, status=status.HTTP_200_OK)
 
 
@@ -471,6 +527,7 @@ class EventMarketplaceListView(generics.ListAPIView):
     serializer_class = EventMarketplaceSerializer
     queryset = EventProject.objects.filter(
         status=EventProject.Status.CREATED,
+        visibility=EventProject.Visibility.PUBLIC,
     ).order_by("-created_at", "id")
 
     def get_queryset(self):
@@ -498,7 +555,10 @@ class EventMarketplaceDetailView(generics.RetrieveAPIView):
     permission_classes = (permissions.IsAuthenticated, IsMarketplacePartner)
     serializer_class = EventMarketplaceDetailSerializer
     lookup_url_kwarg = "project_id"
-    queryset = EventProject.objects.filter(status=EventProject.Status.CREATED)
+    queryset = EventProject.objects.filter(
+        status=EventProject.Status.CREATED,
+        visibility=EventProject.Visibility.PUBLIC,
+    )
 
     def get_queryset(self):
         return with_existing_assignment(super().get_queryset(), self.request.user)
@@ -541,7 +601,10 @@ class EventMarketplaceEnquiryView(APIView):
                 if partner.user_type not in AUDIENCES:
                     raise PermissionDenied("Only partners can submit marketplace enquiries.")
                 project = get_object_or_404(
-                    EventProject.objects.select_for_update(), pk=project_id, status=EventProject.Status.CREATED,
+                    EventProject.objects.select_for_update(),
+                    pk=project_id,
+                    status=EventProject.Status.CREATED,
+                    visibility=EventProject.Visibility.PUBLIC,
                 )
                 if project.owner_id == partner.pk:
                     raise PermissionDenied("You cannot submit an enquiry for your own event.")
@@ -603,6 +666,28 @@ class EventMarketplaceEnquiryView(APIView):
                     marketplace_submitted_at=audit.timestamp,
                     created_by=partner,
                 )
+                quote_note = f" with quote {project.currency} {proposed_quote:,.0f}" if proposed_quote is not None else ""
+                create_notification(
+                    recipient_id=project.owner_id,
+                    category=NotificationCategory.MARKETPLACE,
+                    title=f"New marketplace enquiry from {profile.business_name}",
+                    message=f"{profile.business_name} enquired for {project.project_name} ({service_type}){quote_note}.",
+                    link=f"/projects/{project.id}?tab=vendors",
+                    metadata={"project_id": str(project.id), "assignment_id": str(assignment.id)},
+                )
+                remaining_quota = quota.get("remaining")
+                if remaining_quota is not None and remaining_quota <= 2:
+                    create_notification(
+                        recipient=partner,
+                        category=NotificationCategory.BILLING,
+                        title="Monthly enquiry quota reached" if remaining_quota == 0 else f"Enquiry quota running low ({remaining_quota} left)",
+                        message=(
+                            "You have used all Event Marketplace enquiries in your current billing period."
+                            if remaining_quota == 0
+                            else f"You have {remaining_quota} Event Marketplace enquir{'y' if remaining_quota == 1 else 'ies'} remaining in this billing period."
+                        ),
+                        link="/pricing",
+                    )
         except IntegrityError:
             existing = EventVendor.objects.filter(project_id=project_id, partner_id=request.user.pk).first()
             if existing:
@@ -613,3 +698,284 @@ class EventMarketplaceEnquiryView(APIView):
             **EventMarketplaceAssignmentSerializer(assignment).data,
             "quota": EventMarketplaceQuotaSerializer(quota).data,
         }, status=status.HTTP_201_CREATED)
+
+
+class EventProjectReviewCreateView(APIView):
+    """
+    Allows an event host to submit a single review or batch of reviews for
+    confirmed/completed vendors and event managers on their event.
+    """
+    permission_classes = [permissions.IsAuthenticated, IsProjectOwnerOrStaff]
+
+    @extend_schema(
+        tags=["Partner Reviews"],
+        summary="Submit single or batch partner ratings for an event project",
+    )
+    def post(self, request: Request, id: Any) -> Response:
+        project = get_object_or_404(EventProject, id=id)
+        self.check_object_permissions(request, project)
+
+        if project.owner_id != request.user.pk:
+            raise PermissionDenied("Only the event host can rate partners on this event.")
+
+        raw_items = request.data.get("reviews")
+        if raw_items is None:
+            raw_items = [request.data]
+        if not isinstance(raw_items, list) or len(raw_items) == 0:
+            return Response(
+                {"detail": "Provide at least one rating to submit."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if len(raw_items) > 50:
+            return Response(
+                {"detail": "Cannot submit more than 50 ratings in a single batch."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        serializer = PartnerReviewItemInputSerializer(data=raw_items, many=True)
+        serializer.is_valid(raise_exception=True)
+        validated_items = serializer.validated_data
+
+        assignment_ids = [item["assignment_id"] for item in validated_items]
+        if len(set(assignment_ids)) != len(assignment_ids):
+            return Response(
+                {"detail": "Duplicate partner assignment in the same submission."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        saved_reviews: list[PartnerReview] = []
+        touched_profile_ids: set[Any] = set()
+        host_name = request.user.get_full_name().strip() or request.user.username
+
+        with transaction.atomic():
+            assignments = {
+                a.id: a
+                for a in EventVendor.objects.filter(
+                    project=project,
+                    id__in=assignment_ids,
+                )
+                .select_related("project", "vendor", "partner", "partner__vendor_profile")
+                .select_for_update(of=("self",))
+            }
+
+            for item in validated_items:
+                assignment = assignments.get(item["assignment_id"])
+                if assignment is None:
+                    raise ValidationError({"assignment_id": "Partner assignment not found on this event."})
+                if not is_assignment_ratable(assignment):
+                    raise ValidationError(
+                        {
+                            "detail": (
+                                "You can rate a partner after the event date passes or once you "
+                                "mark their assignment as completed."
+                            )
+                        }
+                    )
+
+                profile = assignment.partner_profile
+                if profile is None:
+                    raise ValidationError({"detail": "Partner profile is missing for this assignment."})
+
+                existing_review = PartnerReview.objects.filter(assignment=assignment).first()
+                if existing_review is not None:
+                    if not existing_review.can_edit:
+                        raise ValidationError(
+                            {"detail": "Reviews can only be edited within 24 hours of submission."}
+                        )
+                    existing_review.rating = item["rating"]
+                    existing_review.tags = item["tags"]
+                    existing_review.comment = item["comment"]
+                    existing_review.save(update_fields=["rating", "tags", "comment", "updated_at"])
+                    saved_reviews.append(existing_review)
+                    touched_profile_ids.add(profile.id)
+                else:
+                    review = PartnerReview.objects.create(
+                        assignment=assignment,
+                        project=project,
+                        reviewer=request.user,
+                        partner=assignment.partner,
+                        vendor_profile=profile,
+                        rating=item["rating"],
+                        tags=item["tags"],
+                        comment=item["comment"],
+                    )
+                    saved_reviews.append(review)
+                    touched_profile_ids.add(profile.id)
+
+                    stars = "★" * review.rating
+                    create_notification(
+                        recipient_id=assignment.partner_id,
+                        category=NotificationCategory.PROJECT_REQUEST,
+                        title=f"{host_name} rated you {review.rating}/5 ({stars}) for {project.project_name}",
+                        message=(
+                            review.comment[:160]
+                            if review.comment
+                            else (
+                                f"Tags: {', '.join(review.tags)}"
+                                if review.tags
+                                else f"Verified review received for {assignment.service_type}."
+                            )
+                        ),
+                        link=f"/vendors/{profile.id}",
+                        metadata={
+                            "review_id": str(review.id),
+                            "project_id": str(project.id),
+                            "rating": review.rating,
+                        },
+                    )
+
+            for profile_id in touched_profile_ids:
+                recalculate_vendor_profile_rating(profile_id)
+
+        hydrated = (
+            PartnerReview.objects.filter(id__in=[r.id for r in saved_reviews])
+            .select_related("project", "assignment", "reviewer", "partner", "vendor_profile")
+        )
+        return Response(
+            {"reviews": PartnerReviewSerializer(hydrated, many=True).data},
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class EventProjectReviewUpdateView(APIView):
+    """
+    Allows an event host to edit a submitted partner review within 24 hours.
+    """
+    permission_classes = [permissions.IsAuthenticated, IsProjectOwnerOrStaff]
+
+    @extend_schema(
+        tags=["Partner Reviews"],
+        summary="Edit a partner review within the 24-hour edit window",
+    )
+    def patch(self, request: Request, id: Any, review_id: Any) -> Response:
+        project = get_object_or_404(EventProject, id=id)
+        self.check_object_permissions(request, project)
+
+        review = get_object_or_404(
+            PartnerReview.objects.select_related(
+                "project", "assignment", "reviewer", "partner", "vendor_profile"
+            ),
+            id=review_id,
+            project=project,
+        )
+        if review.reviewer_id != request.user.pk:
+            raise PermissionDenied("Only the reviewer can edit this rating.")
+
+        if not review.can_edit:
+            return Response(
+                {"detail": "This review can no longer be edited (the 24-hour edit window has expired)."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        serializer = PartnerReviewUpdateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        with transaction.atomic():
+            review.rating = data["rating"]
+            review.tags = data["tags"]
+            review.comment = data["comment"]
+            review.save(update_fields=["rating", "tags", "comment", "updated_at"])
+            recalculate_vendor_profile_rating(review.vendor_profile_id)
+
+        return Response(PartnerReviewSerializer(review).data, status=status.HTTP_200_OK)
+
+
+class HostPendingReviewsView(APIView):
+    """
+    Lists wrapped-up or completed events owned by the authenticated host that still
+    have unrated confirmed/completed partners, and syncs post-event bell reminders.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    @extend_schema(
+        tags=["Partner Reviews"],
+        summary="List past/completed events with unrated partners for the current host",
+    )
+    def get(self, request: Request) -> Response:
+        sync_post_event_rating_notifications(request.user)
+        groups = get_host_pending_review_groups(request.user)
+        total_pending = sum(g["pending_count"] for g in groups)
+        return Response(
+            {
+                "total_pending_count": total_pending,
+                "events": groups,
+            },
+            status=status.HTTP_200_OK,
+            headers={"Cache-Control": "private, no-store"},
+        )
+
+
+class VendorPublicReviewsView(APIView):
+    """
+    Public endpoint returning rating summary, star breakdown, top quick-tags,
+    and verified reviews for a Vendor or Event Manager profile.
+    """
+    permission_classes = [permissions.AllowAny]
+
+    @extend_schema(
+        tags=["Partner Reviews"],
+        summary="Get verified reviews and rating breakdown for a vendor or event manager",
+    )
+    def get(self, request: Request, id: Any) -> Response:
+        profile = get_object_or_404(
+            VendorProfile.objects.select_related("user"),
+            id=id,
+            user__user_type__in=[UserType.VENDOR, UserType.EVENT_MANAGER],
+            user__is_active=True,
+        )
+
+        qs = (
+            PartnerReview.objects.filter(vendor_profile=profile)
+            .select_related("project", "assignment", "reviewer", "partner", "vendor_profile")
+            .order_by("-created_at")
+        )
+
+        distribution_rows = (
+            PartnerReview.objects.filter(vendor_profile=profile)
+            .values("rating")
+            .annotate(cnt=Count("id"))
+        )
+        distribution = {str(star): 0 for star in range(1, 6)}
+        for row in distribution_rows:
+            distribution[str(row["rating"])] = row["cnt"]
+
+        tag_counts: dict[str, int] = {}
+        for tags_list in PartnerReview.objects.filter(vendor_profile=profile).values_list("tags", flat=True):
+            if isinstance(tags_list, list):
+                for tag in tags_list:
+                    tag_counts[tag] = tag_counts.get(tag, 0) + 1
+        top_tags = [
+            {"tag": tag, "count": cnt}
+            for tag, cnt in sorted(tag_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:6]
+        ]
+
+        try:
+            page = max(1, int(request.query_params.get("page", 1)))
+        except (TypeError, ValueError):
+            page = 1
+        try:
+            page_size = min(50, max(1, int(request.query_params.get("page_size", 10))))
+        except (TypeError, ValueError):
+            page_size = 10
+
+        total_count = qs.count()
+        total_pages = max(1, (total_count + page_size - 1) // page_size)
+        offset = (page - 1) * page_size
+        page_items = list(qs[offset : offset + page_size])
+
+        return Response(
+            {
+                "vendor_id": str(profile.id),
+                "average_rating": float(profile.average_rating) if profile.average_rating is not None else None,
+                "rating_count": profile.rating_count,
+                "distribution": distribution,
+                "top_tags": top_tags,
+                "count": total_count,
+                "current_page": page,
+                "total_pages": total_pages,
+                "results": PartnerReviewSerializer(page_items, many=True).data,
+            },
+            status=status.HTTP_200_OK,
+            headers={"Cache-Control": "private, no-store"},
+        )

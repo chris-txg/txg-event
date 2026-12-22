@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, Suspense } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Mail,
@@ -13,17 +14,22 @@ import {
   Phone,
   Copy,
   Check,
+  X,
   ArrowLeft,
   Send,
   AlertCircle,
+  BadgeIndianRupee,
+  MessageSquare,
 } from 'lucide-react';
 import { vendorClientService } from '@/features/vendors/services/vendorClientService';
-import { VendorInquiry } from '@/features/vendors/types/vendor.types';
+import { QuotationStatus, VendorInquiry } from '@/features/vendors/types/vendor.types';
 import { useAuth } from '@/features/authentication/context/AuthContext';
 import { isPartnerAccount } from '@/features/pricing/plan-routing';
+import { BudgetTierBadge } from '@/features/projects/components/BudgetTierBadge';
 import { APP_ROUTES } from '@/config/endpoints';
 import { Spinner } from '@/components/ui/Spinner';
 import { Button } from '@/components/ui/Button';
+import { ConfirmActionModal } from '@/components/ui/ConfirmActionModal';
 import { useToast } from '@/components/ui/Toast';
 
 function MessageStatusTick({ seen }: { seen: boolean }) {
@@ -69,15 +75,172 @@ function formatChatTime(iso: string): string {
   return `${dateStr}, ${timeStr}`;
 }
 
-export default function InquiriesPage() {
+const DETAIL_KEYS = [
+  'Event',
+  'Service',
+  'Service Category',
+  'Category',
+  'Event Type',
+  'Location',
+  'Date',
+  'Proposed Date',
+  'Guests',
+  'Expected Guests',
+  'Budget',
+  'Estimated Budget',
+  'Agreed Budget',
+  'Proposed Quote',
+];
+
+const SECTION_KEYS = ['Overview', 'Event Overview', 'Notes', 'Project Request Notes', 'Message', 'Partner Message'];
+
+function parseStructuredProjectMessage(body: string): {
+  details: Array<{ label: string; value: string }>;
+  sections: Array<{ label: string; value: string }>;
+} | null {
+  const rawLines = body.split('\n').map((l) => l.trim());
+  // Drop legacy "Project Request Accepted: ..." first line if present
+  const cleanedLines =
+    rawLines[0]?.startsWith('Project Request Accepted:') ? rawLines.slice(1) : rawLines;
+
+  const details: Array<{ label: string; value: string }> = [];
+  const sections: Array<{ label: string; value: string }> = [];
+  let currentSection: { label: string; value: string } | null = null;
+
+  for (const line of cleanedLines) {
+    if (!line) continue;
+
+    const sectionHeaderMatch = SECTION_KEYS.find(
+      (k) => line === `${k}:` || line.startsWith(`${k}: `)
+    );
+    if (sectionHeaderMatch) {
+      if (currentSection) sections.push(currentSection);
+      const rest = line.slice(sectionHeaderMatch.length + 1).trim();
+      const shortLabel = sectionHeaderMatch
+        .replace('Event Overview', 'Overview')
+        .replace('Project Request Notes', 'Notes')
+        .replace('Partner Message', 'Message');
+      currentSection = { label: shortLabel, value: rest };
+      continue;
+    }
+
+    const detailMatch = DETAIL_KEYS.find((k) => line.startsWith(`${k}: `));
+    if (detailMatch && !currentSection) {
+      const shortLabel = detailMatch
+        .replace('Service Category', 'Service')
+        .replace('Event Type', 'Category')
+        .replace('Proposed Date', 'Date')
+        .replace('Expected Guests', 'Guests')
+        .replace('Estimated Budget', 'Budget');
+      details.push({
+        label: shortLabel,
+        value: line.slice(detailMatch.length + 2).trim(),
+      });
+      continue;
+    }
+
+    if (currentSection) {
+      currentSection.value = currentSection.value ? `${currentSection.value}\n${line}` : line;
+    }
+  }
+  if (currentSection) sections.push(currentSection);
+
+  if (details.length < 2) return null;
+  return { details, sections };
+}
+
+function ProjectDetailsBubble({
+  body,
+  isMine,
+  maskBudgetForVendor = false,
+}: {
+  body: string;
+  isMine: boolean;
+  maskBudgetForVendor?: boolean;
+}) {
+  const parsed = parseStructuredProjectMessage(body);
+  if (!parsed) {
+    return <p className="text-sm leading-relaxed whitespace-pre-line break-words">{body}</p>;
+  }
+
+  return (
+    <div className="space-y-2.5 text-xs">
+      <div
+        className={`grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 pb-2 border-b ${
+          isMine ? 'border-white/15' : 'border-[#E9DDE1]'
+        }`}
+      >
+        {parsed.details.map((item) => (
+          <div key={`${item.label}-${item.value}`} className="flex flex-col">
+            <span
+              className={`text-[10px] font-semibold uppercase tracking-wider ${
+                isMine ? 'text-rose-200/85' : 'text-[#75666D]'
+              }`}
+            >
+              {item.label}
+            </span>
+            {maskBudgetForVendor && item.label === 'Budget' ? (
+              <div className="mt-0.5">
+                <BudgetTierBadge budgetRange={item.value} fallback={item.value} />
+              </div>
+            ) : (
+              <span className={`font-semibold text-xs ${isMine ? 'text-white' : 'text-[#30232A]'}`}>
+                {item.value}
+              </span>
+            )}
+          </div>
+        ))}
+      </div>
+
+      {parsed.sections.map((sec) => (
+        <div key={sec.label} className="space-y-0.5">
+          <p
+            className={`text-[10px] font-semibold uppercase tracking-wider ${
+              isMine ? 'text-rose-200/85' : 'text-[#75666D]'
+            }`}
+          >
+            {sec.label}
+          </p>
+          <p
+            className={`text-xs leading-relaxed whitespace-pre-line break-words ${
+              isMine ? 'text-rose-50' : 'text-[#30232A]'
+            }`}
+          >
+            {sec.value}
+          </p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function InquiriesContent() {
+  const searchParams = useSearchParams();
+  const initialInquiryParam = searchParams.get('inquiry');
+  const initialVendorParam = searchParams.get('vendor');
+
   const { user, isLoading: isAuthLoading } = useAuth();
   const queryClient = useQueryClient();
   const toast = useToast();
-  const isVendor = user?.user_type === 'VENDOR';
+  const isVendor = isPartnerAccount(user);
 
-  const [selectedInquiryId, setSelectedInquiryId] = useState<string | null>(null);
+  const [selectedInquiryId, setSelectedInquiryId] = useState<string | null>(initialInquiryParam);
   const [copiedPhone, setCopiedPhone] = useState(false);
+  const [composerMode, setComposerMode] = useState<'message' | 'quotation'>('message');
   const [replyText, setReplyText] = useState('');
+  const [quotationAmount, setQuotationAmount] = useState('');
+  const [quotationNote, setQuotationNote] = useState('');
+  const [pendingQuotationAction, setPendingQuotationAction] = useState<{
+    inquiryId: string;
+    replyId: string;
+    action: 'ACCEPT' | 'DECLINE';
+    amount: number;
+  } | null>(null);
+  const [pendingQuotationSend, setPendingQuotationSend] = useState<{
+    inquiryId: string;
+    body: string;
+    quotationAmount: number;
+  } | null>(null);
   const threadBottomRef = useRef<HTMLDivElement | null>(null);
 
   const { data: inquiries = [], isLoading, isError, error, refetch } = useQuery<VendorInquiry[]>({
@@ -97,6 +260,21 @@ export default function InquiriesPage() {
     refetchOnMount: 'always',
     refetchInterval: 30 * 1000,
   });
+
+  // Auto-select inquiry from query params (?inquiry=... or ?vendor=...)
+  useEffect(() => {
+    if (!inquiries.length) return;
+    if (initialInquiryParam && inquiries.some((inq) => inq.id === initialInquiryParam)) {
+      setSelectedInquiryId(initialInquiryParam);
+      return;
+    }
+    if (initialVendorParam && !selectedInquiryId) {
+      const match = inquiries.find((inq) => inq.vendor_id === initialVendorParam);
+      if (match) {
+        setSelectedInquiryId(match.id);
+      }
+    }
+  }, [inquiries, initialInquiryParam, initialVendorParam, selectedInquiryId]);
 
   const markReadMutation = useMutation({
     mutationFn: async (inquiryId: string) => {
@@ -128,49 +306,84 @@ export default function InquiriesPage() {
   });
 
   const replyMutation = useMutation({
-    mutationFn: async (vars: { inquiryId: string; body: string }) => {
-      const res = await vendorClientService.replyToInquiry(vars.inquiryId, vars.body);
-      if (!res.ok) throw new Error('Failed to send reply');
-      return res.data;
-    },
-    onSuccess: () => {
-      setReplyText('');
-      queryClient.invalidateQueries({ queryKey: ['vendor-inquiries'] });
-      queryClient.invalidateQueries({ queryKey: ['vendor-inquiries-new-count'] });
-      toast.success('Reply sent.');
-    },
-    onError: (err: Error) => {
-      toast.error(err.message || 'Could not send reply.');
-    },
-  });
-
-  const sendEventRequestMutation = useMutation({
-    mutationFn: async (inq: VendorInquiry) => {
-      if (!inq.project_id) {
-        throw new Error('Link an event to send an assignment request.');
-      }
-      const res = await vendorClientService.assignVendorToProject(inq.project_id, {
-        vendor_id: inq.vendor_id,
-        service_type: inq.vendor_category || undefined,
-        status: 'INQUIRY_SENT',
-      });
+    mutationFn: async (vars: {
+      inquiryId: string;
+      body: string;
+      quotationAmount?: number | string | null;
+    }) => {
+      const res = await vendorClientService.replyToInquiry(
+        vars.inquiryId,
+        vars.body,
+        vars.quotationAmount
+      );
       if (!res.ok) {
         const msg =
-          (res.data as { detail?: string; non_field_errors?: string[] } | null)?.detail ||
-          (res.data as { non_field_errors?: string[] } | null)?.non_field_errors?.[0] ||
-          'Vendor may already be requested for this event.';
+          typeof res.error === 'object' && res.error && 'detail' in res.error
+            ? String((res.error as { detail: unknown }).detail)
+            : typeof res.error === 'object' && res.error && 'quotation_amount' in res.error
+              ? String((res.error as { quotation_amount: unknown }).quotation_amount)
+              : 'Failed to send message.';
         throw new Error(msg);
       }
       return res.data;
     },
-    onSuccess: (_data, inq) => {
-      if (inq.project_id) {
-        queryClient.invalidateQueries({ queryKey: ['project-vendors', inq.project_id] });
-      }
-      toast.success('Event request sent to vendor.');
+    onSuccess: (_data, vars) => {
+      setPendingQuotationSend(null);
+      setReplyText('');
+      setQuotationAmount('');
+      setQuotationNote('');
+      setComposerMode('message');
+      queryClient.invalidateQueries({ queryKey: ['vendor-inquiries'] });
+      queryClient.invalidateQueries({ queryKey: ['vendor-inquiries-new-count'] });
+      toast.success(vars.quotationAmount ? 'Quotation offer sent.' : 'Reply sent.');
     },
     onError: (err: Error) => {
-      toast.error(err.message || 'Could not send event request.');
+      setPendingQuotationSend(null);
+      toast.error(err.message || 'Could not send reply.');
+    },
+  });
+
+  const quotationActionMutation = useMutation({
+    mutationFn: async (vars: {
+      inquiryId: string;
+      replyId: string;
+      action: 'ACCEPT' | 'DECLINE';
+    }) => {
+      const res = await vendorClientService.respondToQuotation(
+        vars.inquiryId,
+        vars.replyId,
+        vars.action
+      );
+      if (!res.ok) {
+        const msg =
+          typeof res.error === 'object' && res.error && 'detail' in res.error
+            ? String((res.error as { detail: unknown }).detail)
+            : 'Failed to update quotation.';
+        throw new Error(msg);
+      }
+      return res.data;
+    },
+    onSuccess: (data, vars) => {
+      setPendingQuotationAction(null);
+      queryClient.invalidateQueries({ queryKey: ['vendor-inquiries'] });
+      queryClient.invalidateQueries({ queryKey: ['vendor-inquiries-new-count'] });
+      queryClient.invalidateQueries({ queryKey: ['vendor-assignments'] });
+      const projId = data?.project_id || selectedInquiry?.project_id;
+      if (projId) {
+        queryClient.invalidateQueries({ queryKey: ['project-vendors', projId] });
+        queryClient.invalidateQueries({ queryKey: ['project-vendor-budget', projId] });
+        queryClient.invalidateQueries({ queryKey: ['project', projId] });
+        queryClient.invalidateQueries({ queryKey: ['projects'] });
+      }
+      if (vars.action === 'ACCEPT') {
+        toast.success('Quotation accepted! Project budget progress has been updated.');
+      } else {
+        toast.success('Quotation declined. You can send a counter-offer.');
+      }
+    },
+    onError: (err: Error) => {
+      setPendingQuotationAction(null);
+      toast.error(err.message || 'Could not update quotation.');
     },
   });
 
@@ -182,20 +395,35 @@ export default function InquiriesPage() {
 
   const threadMessages = (() => {
     if (!selectedInquiry) return [];
-    const raw = [
+    const raw: Array<{
+      id: string;
+      replyId?: string;
+      senderName: string;
+      body: string;
+      createdAt: string;
+      isMine: boolean;
+      isInitial: boolean;
+      quotationAmount?: string | number | null;
+      quotationStatus?: QuotationStatus;
+    }> = [
       {
         id: `initial-${selectedInquiry.id}`,
         senderName: selectedInquiry.sender_name,
         body: selectedInquiry.message,
         createdAt: selectedInquiry.created_at,
         isMine: !isVendor,
+        isInitial: true,
       },
       ...(selectedInquiry.replies ?? []).map((rep) => ({
         id: rep.id,
+        replyId: rep.id,
         senderName: rep.sender_name,
         body: rep.body,
         createdAt: rep.created_at,
         isMine: isVendor ? rep.is_vendor_reply : !rep.is_vendor_reply,
+        isInitial: false,
+        quotationAmount: rep.quotation_amount,
+        quotationStatus: rep.quotation_status,
       })),
     ];
 
@@ -234,6 +462,7 @@ export default function InquiriesPage() {
   const handleOpenInquiry = (inq: VendorInquiry) => {
     setSelectedInquiryId(inq.id);
     setCopiedPhone(false);
+    setComposerMode('message');
     if (isRowUnread(inq)) {
       markReadMutation.mutate(inq.id);
     }
@@ -245,6 +474,31 @@ export default function InquiriesPage() {
       : selectedInquiry.vendor_phone
     : '';
 
+  const handleComposerSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedInquiry) return;
+
+    if (composerMode === 'quotation') {
+      const numericAmount = Number(quotationAmount);
+      if (!quotationAmount.trim() || Number.isNaN(numericAmount) || numericAmount <= 0) {
+        toast.error('Please enter a valid quotation amount greater than 0.');
+        return;
+      }
+      setPendingQuotationSend({
+        inquiryId: selectedInquiry.id,
+        body: quotationNote.trim(),
+        quotationAmount: numericAmount,
+      });
+      return;
+    }
+
+    if (!replyText.trim()) return;
+    replyMutation.mutate({
+      inquiryId: selectedInquiry.id,
+      body: replyText.trim(),
+    });
+  };
+
   return (
     <div className="space-y-6 animate-fadeIn text-left">
       <div className="pb-4 border-b border-[#E9DDE1]">
@@ -254,8 +508,8 @@ export default function InquiriesPage() {
         </h1>
         <p className="text-xs sm:text-sm text-[#75666D] mt-1">
           {isVendor
-            ? 'Click an inquiry to read the full request, copy contact details, or reply.'
-            : 'Track your vendor inquiries and reply directly in the thread.'}
+            ? 'Read accepted project requests, reply directly, or send and accept quotations.'
+            : 'Chat with accepted vendors and negotiate quotations directly in the thread.'}
         </p>
       </div>
 
@@ -288,7 +542,7 @@ export default function InquiriesPage() {
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          {/* Email-Style List */}
+          {/* Thread List */}
           <div
             className={`lg:col-span-5 bg-white rounded-2xl border border-[#E9DDE1] overflow-hidden shadow-xs divide-y divide-[#F0E6EA] ${
               selectedInquiry ? 'hidden lg:block' : 'block'
@@ -301,19 +555,23 @@ export default function InquiriesPage() {
                 inq.replies && inq.replies.length > 0
                   ? inq.replies[inq.replies.length - 1]
                   : null;
-              const previewText = lastReply ? `${lastReply.sender_name}: ${lastReply.body}` : inq.message;
+              const previewText = lastReply
+                ? lastReply.quotation_amount
+                  ? `${lastReply.sender_name}: ₹${Number(lastReply.quotation_amount).toLocaleString('en-IN')} (${lastReply.quotation_status || 'Offer'})`
+                  : `${lastReply.sender_name}: ${lastReply.body}`
+                : inq.message.replace(/^Project Request Accepted:[^\n]*\n?/, '');
 
               return (
                 <button
                   key={inq.id}
                   type="button"
                   onClick={() => handleOpenInquiry(inq)}
-                  className={`w-full text-left p-4 transition-colors cursor-pointer flex items-start gap-3 ${
+                  className={`w-full text-left p-4 transition-colors cursor-pointer flex items-start gap-3 border-l-4 ${
                     isSelected
-                      ? 'bg-[#F4E5EA]/70'
+                      ? 'bg-[#F4E5EA]/70 border-l-[#762D46]'
                       : isUnread
-                      ? 'bg-[#FAF3F5] hover:bg-[#F4E5EA]/50'
-                      : 'bg-white hover:bg-stone-50'
+                      ? 'bg-[#FAF3F5] hover:bg-[#F4E5EA]/50 border-l-[#A84A63]'
+                      : 'bg-white hover:bg-stone-50 border-l-transparent'
                   }`}
                 >
                   <div className="pt-1 shrink-0">
@@ -327,11 +585,11 @@ export default function InquiriesPage() {
                     )}
                   </div>
 
-                  <div className="min-w-0 flex-1 space-y-1">
+                  <div className="min-w-0 flex-1 space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
                       <span
-                        className={`text-xs truncate ${
-                          isUnread ? 'font-extrabold text-[#30232A]' : 'font-medium text-stone-700'
+                        className={`text-sm truncate ${
+                          isUnread ? 'font-extrabold text-[#30232A]' : 'font-semibold text-[#30232A]'
                         }`}
                       >
                         {isVendor ? inq.sender_name : inq.vendor_business_name}
@@ -342,13 +600,18 @@ export default function InquiriesPage() {
                     </div>
 
                     {inq.project_name && (
-                      <p
-                        className={`text-[11px] truncate ${
-                          isUnread ? 'font-bold text-[#762D46]' : 'text-[#75666D]'
-                        }`}
-                      >
-                        {inq.project_name}
-                      </p>
+                      <div className="flex items-center">
+                        <span
+                          className={`inline-flex items-center gap-1.5 max-w-full px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                            isSelected || isUnread
+                              ? 'bg-white text-[#762D46] border-[#DFC0CB]'
+                              : 'bg-[#FAF0F4] text-[#762D46] border-[#E9DDE1]'
+                          }`}
+                        >
+                          <FolderKanban className="w-3 h-3 shrink-0 text-[#A84A63]" />
+                          <span className="truncate">Event: {inq.project_name}</span>
+                        </span>
+                      </div>
                     )}
 
                     <p
@@ -364,7 +627,7 @@ export default function InquiriesPage() {
             })}
           </div>
 
-          {/* Selected Email Thread Reader + Reply Composer */}
+          {/* Selected Chat Thread + Composer */}
           <div className={`lg:col-span-7 ${selectedInquiry ? 'block' : 'hidden lg:block'}`}>
             {selectedInquiry ? (
               <div className="bg-white rounded-2xl border border-[#E9DDE1] p-6 shadow-xs space-y-5">
@@ -378,13 +641,31 @@ export default function InquiriesPage() {
                 </button>
 
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-4 border-b border-[#F8EFF2]">
-                  <div>
-                    <h2 className="text-lg font-bold text-[#30232A]">
-                      {isVendor
-                        ? selectedInquiry.sender_name
-                        : selectedInquiry.vendor_business_name}
-                    </h2>
-                    <p className="text-xs text-[#75666D] mt-0.5">
+                  <div className="space-y-1.5 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h2 className="text-lg font-bold text-[#30232A]">
+                        {isVendor
+                          ? selectedInquiry.sender_name
+                          : selectedInquiry.vendor_business_name}
+                      </h2>
+                      {selectedInquiry.project_name &&
+                        (!isVendor && selectedInquiry.project_id ? (
+                          <Link
+                            href={`${APP_ROUTES.PROJECT_DETAIL(selectedInquiry.project_id)}?tab=vendors`}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#FAF0F4] text-[#762D46] border border-[#DFC0CB] hover:bg-[#F4E5EA] transition-colors"
+                            title="Open Event Workspace"
+                          >
+                            <FolderKanban className="w-3.5 h-3.5 shrink-0" />
+                            <span>Event: {selectedInquiry.project_name}</span>
+                          </Link>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#FAF0F4] text-[#762D46] border border-[#DFC0CB]">
+                            <FolderKanban className="w-3.5 h-3.5 shrink-0" />
+                            <span>Event: {selectedInquiry.project_name}</span>
+                          </span>
+                        ))}
+                    </div>
+                    <p className="text-xs text-[#75666D]">
                       {isVendor
                         ? selectedInquiry.sender_email
                         : selectedInquiry.vendor_category}
@@ -392,22 +673,6 @@ export default function InquiriesPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {!isVendor && selectedInquiry.project_id && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={sendEventRequestMutation.isPending}
-                        onClick={() => sendEventRequestMutation.mutate(selectedInquiry)}
-                        className="inline-flex items-center gap-1.5"
-                      >
-                        <FolderKanban className="w-3.5 h-3.5" />
-                        <span>
-                          {sendEventRequestMutation.isPending ? 'Sending...' : 'Send Event Request'}
-                        </span>
-                      </Button>
-                    )}
-
                     {contactPhone && (
                       <button
                         type="button"
@@ -432,13 +697,7 @@ export default function InquiriesPage() {
                   </div>
                 </div>
 
-                <div className="flex flex-wrap gap-4 text-xs text-stone-600">
-                  {selectedInquiry.project_name && (
-                    <span className="inline-flex items-center gap-1 font-semibold text-[#762D46]">
-                      <FolderKanban className="w-3.5 h-3.5" />
-                      {selectedInquiry.project_name}
-                    </span>
-                  )}
+                <div className="flex flex-wrap items-center gap-4 text-xs text-stone-600">
                   {selectedInquiry.event_date && (
                     <span className="inline-flex items-center gap-1">
                       <Calendar className="w-3.5 h-3.5 text-[#A84A63]" />
@@ -454,73 +713,277 @@ export default function InquiriesPage() {
                   {selectedInquiry.estimated_budget && (
                     <span className="inline-flex items-center gap-1">
                       <IndianRupee className="w-3.5 h-3.5 text-[#A84A63]" />
-                      {selectedInquiry.estimated_budget}
+                      {isVendor ? (
+                        <BudgetTierBadge
+                          budgetRange={selectedInquiry.estimated_budget}
+                          fallback={selectedInquiry.estimated_budget}
+                        />
+                      ) : (
+                        selectedInquiry.estimated_budget
+                      )}
                     </span>
                   )}
                 </div>
 
-                {/* Conversation Thread (WhatsApp/Instagram Chat Style) */}
-                <div className="space-y-3 max-h-[380px] overflow-y-auto px-1 py-2">
-                  {threadMessages.map((msg) => (
-                    <div
-                      key={msg.id}
-                      className={`flex ${msg.isMine ? 'justify-end' : 'justify-start'}`}
-                    >
-                      <div
-                        className={`max-w-[78%] px-4 py-2.5 shadow-xs space-y-1.5 ${
-                          msg.isMine
-                            ? 'bg-[#762D46] text-white rounded-2xl rounded-br-sm'
-                            : 'bg-[#F4ECEF] text-[#30232A] border border-[#E9DDE1] rounded-2xl rounded-bl-sm'
-                        }`}
-                      >
-                        <p className="text-sm leading-relaxed whitespace-pre-line break-words">
-                          {msg.body}
-                        </p>
+                {/* Conversation Thread */}
+                <div className="space-y-3 max-h-[420px] overflow-y-auto px-1 py-2">
+                  {threadMessages.map((msg) => {
+                    const isQuotation =
+                      msg.quotationAmount !== undefined &&
+                      msg.quotationAmount !== null &&
+                      String(msg.quotationAmount).trim() !== '';
+
+                    if (isQuotation) {
+                      const amountNum = Number(msg.quotationAmount);
+                      const status = msg.quotationStatus || 'PENDING';
+                      const canRespond = status === 'PENDING' && !msg.isMine && Boolean(msg.replyId);
+                      const showNote =
+                        msg.body && !msg.body.startsWith('Proposed quotation: INR');
+
+                      return (
                         <div
-                          className={`flex items-center justify-end gap-1.5 text-[11px] ${
-                            msg.isMine ? 'text-rose-100/85' : 'text-[#75666D]'
+                          key={msg.id}
+                          className={`flex ${msg.isMine ? 'justify-end' : 'justify-start'}`}
+                        >
+                          <div
+                            className={`w-full max-w-[320px] rounded-2xl border shadow-xs overflow-hidden ${
+                              status === 'ACCEPTED'
+                                ? 'bg-emerald-50/70 border-emerald-200'
+                                : status === 'DECLINED'
+                                ? 'bg-stone-50 border-stone-200'
+                                : 'bg-[#FDF8FA] border-[#E4CBD3]'
+                            }`}
+                          >
+                            <div className="px-4 py-2.5 flex items-center justify-between gap-2 border-b border-black/5">
+                              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#762D46]">
+                                <BadgeIndianRupee className="w-3.5 h-3.5" />
+                                <span>{msg.isMine ? 'Your Offer' : 'Quotation Offer'}</span>
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                                  status === 'ACCEPTED'
+                                    ? 'bg-emerald-100 text-emerald-800'
+                                    : status === 'DECLINED'
+                                    ? 'bg-rose-100 text-rose-700'
+                                    : 'bg-amber-100 text-amber-800'
+                                }`}
+                              >
+                                {status}
+                              </span>
+                            </div>
+
+                            <div className="p-4 space-y-2.5">
+                              <div className="text-2xl font-extrabold tracking-tight text-[#30232A]">
+                                ₹{amountNum.toLocaleString('en-IN')}
+                              </div>
+
+                              {showNote && (
+                                <p className="text-xs text-[#594951] leading-relaxed whitespace-pre-line break-words">
+                                  {msg.body}
+                                </p>
+                              )}
+
+                              {canRespond && (
+                                <div className="flex items-center gap-2 pt-1">
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="primary"
+                                    disabled={quotationActionMutation.isPending}
+                                    onClick={() =>
+                                      setPendingQuotationAction({
+                                        inquiryId: selectedInquiry.id,
+                                        replyId: msg.replyId!,
+                                        action: 'ACCEPT',
+                                        amount: amountNum,
+                                      })
+                                    }
+                                    className="flex-1"
+                                  >
+                                    <Check className="w-3.5 h-3.5 mr-1" />
+                                    <span>Accept</span>
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={quotationActionMutation.isPending}
+                                    onClick={() =>
+                                      setPendingQuotationAction({
+                                        inquiryId: selectedInquiry.id,
+                                        replyId: msg.replyId!,
+                                        action: 'DECLINE',
+                                        amount: amountNum,
+                                      })
+                                    }
+                                    className="flex-1"
+                                  >
+                                    <X className="w-3.5 h-3.5 mr-1" />
+                                    <span>Decline</span>
+                                  </Button>
+                                </div>
+                              )}
+
+                              {status === 'ACCEPTED' && (
+                                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-800 bg-emerald-100/80 px-2.5 py-1.5 rounded-lg">
+                                  <Check className="w-3.5 h-3.5 shrink-0" />
+                                  <span>Accepted • Reflected in Event Budget</span>
+                                </div>
+                              )}
+
+                              <div className="flex items-center justify-end gap-1.5 text-[11px] text-[#75666D] pt-0.5">
+                                <span>{formatChatTime(msg.createdAt)}</span>
+                                {msg.isMine && <MessageStatusTick seen={msg.isSeen} />}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <div
+                        key={msg.id}
+                        className={`flex ${msg.isMine ? 'justify-end' : 'justify-start'}`}
+                      >
+                        <div
+                          className={`max-w-[82%] px-4 py-3 shadow-xs space-y-1.5 ${
+                            msg.isMine
+                              ? 'bg-[#762D46] text-white rounded-2xl rounded-br-sm'
+                              : 'bg-[#F4ECEF] text-[#30232A] border border-[#E9DDE1] rounded-2xl rounded-bl-sm'
                           }`}
                         >
-                          <span>{formatChatTime(msg.createdAt)}</span>
-                          {msg.isMine && <MessageStatusTick seen={msg.isSeen} />}
+                          {msg.isInitial ? (
+                            <ProjectDetailsBubble
+                              body={msg.body}
+                              isMine={msg.isMine}
+                              maskBudgetForVendor={isVendor}
+                            />
+                          ) : (
+                            <p className="text-sm leading-relaxed whitespace-pre-line break-words">
+                              {msg.body}
+                            </p>
+                          )}
+                          <div
+                            className={`flex items-center justify-end gap-1.5 text-[11px] ${
+                              msg.isMine ? 'text-rose-100/85' : 'text-[#75666D]'
+                            }`}
+                          >
+                            <span>{formatChatTime(msg.createdAt)}</span>
+                            {msg.isMine && <MessageStatusTick seen={msg.isSeen} />}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                   <div ref={threadBottomRef} />
                 </div>
 
-                {/* Reply Composer */}
+                {/* Reply & OLX-Style Quotation Composer */}
                 <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (!replyText.trim()) return;
-                    replyMutation.mutate({
-                      inquiryId: selectedInquiry.id,
-                      body: replyText.trim(),
-                    });
-                  }}
-                  className="pt-3 border-t border-[#F8EFF2] space-y-2.5"
+                  onSubmit={handleComposerSubmit}
+                  className="pt-3 border-t border-[#F8EFF2] space-y-3"
                 >
-                  <textarea
-                    rows={3}
-                    value={replyText}
-                    onChange={(e) => setReplyText(e.target.value)}
-                    placeholder="Write your reply..."
-                    className="w-full px-3.5 py-2.5 text-xs sm:text-sm rounded-xl border border-[#E9DDE1] bg-[#FBF7F8] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#762D46]/20"
-                  />
-                  <div className="flex justify-end">
-                    <Button
-                      type="submit"
-                      variant="primary"
-                      size="sm"
-                      disabled={!replyText.trim() || replyMutation.isPending}
-                      isLoading={replyMutation.isPending}
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setComposerMode('message')}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                        composerMode === 'message'
+                          ? 'bg-[#762D46] text-white'
+                          : 'bg-[#FBF7F8] text-[#594951] border border-[#E9DDE1] hover:bg-[#F4E5EA]'
+                      }`}
                     >
-                      <Send className="w-3.5 h-3.5 mr-1.5" />
-                      <span>Send Reply</span>
-                    </Button>
+                      <MessageSquare className="w-3.5 h-3.5" />
+                      <span>Message</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setComposerMode('quotation')}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                        composerMode === 'quotation'
+                          ? 'bg-[#762D46] text-white'
+                          : 'bg-[#FBF7F8] text-[#594951] border border-[#E9DDE1] hover:bg-[#F4E5EA]'
+                      }`}
+                    >
+                      <BadgeIndianRupee className="w-3.5 h-3.5" />
+                      <span>Send Quotation</span>
+                    </button>
                   </div>
+
+                  {composerMode === 'message' ? (
+                    <>
+                      <textarea
+                        rows={3}
+                        value={replyText}
+                        onChange={(e) => setReplyText(e.target.value)}
+                        placeholder="Write your reply..."
+                        className="w-full px-3.5 py-2.5 text-xs sm:text-sm rounded-xl border border-[#E9DDE1] bg-[#FBF7F8] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#762D46]/20"
+                      />
+                      <div className="flex justify-end">
+                        <Button
+                          type="submit"
+                          variant="primary"
+                          size="sm"
+                          disabled={!replyText.trim() || replyMutation.isPending}
+                          isLoading={replyMutation.isPending}
+                        >
+                          <Send className="w-3.5 h-3.5 mr-1.5" />
+                          <span>Send Reply</span>
+                        </Button>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="p-3.5 rounded-xl bg-[#FDF8FA] border border-[#E4CBD3] space-y-2.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[11px] font-semibold text-[#30232A] mb-1">
+                            Quotation Amount (INR) *
+                          </label>
+                          <div className="relative">
+                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-[#762D46]">
+                              ₹
+                            </span>
+                            <input
+                              type="number"
+                              min="1"
+                              step="0.01"
+                              required
+                              value={quotationAmount}
+                              onChange={(e) => setQuotationAmount(e.target.value)}
+                              placeholder="e.g. 25000"
+                              className="w-full pl-7 pr-3 py-2 text-xs sm:text-sm font-semibold rounded-xl border border-[#E9DDE1] bg-white focus:outline-none focus:ring-2 focus:ring-[#762D46]/20"
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-[#30232A] mb-1">
+                            Offer Note (Optional)
+                          </label>
+                          <input
+                            type="text"
+                            maxLength={500}
+                            value={quotationNote}
+                            onChange={(e) => setQuotationNote(e.target.value)}
+                            placeholder="e.g. Includes setup & transport"
+                            className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-[#E9DDE1] bg-white focus:outline-none focus:ring-2 focus:ring-[#762D46]/20"
+                          />
+                        </div>
+                      </div>
+                      <div className="flex justify-end">
+                        <Button
+                          type="submit"
+                          variant="primary"
+                          size="sm"
+                          disabled={!quotationAmount.trim() || replyMutation.isPending}
+                          isLoading={replyMutation.isPending}
+                        >
+                          <BadgeIndianRupee className="w-3.5 h-3.5 mr-1.5" />
+                          <span>Send Offer</span>
+                        </Button>
+                      </div>
+                    </div>
+                  )}
                 </form>
               </div>
             ) : (
@@ -531,6 +994,64 @@ export default function InquiriesPage() {
           </div>
         </div>
       )}
+
+      <ConfirmActionModal
+        open={Boolean(pendingQuotationAction)}
+        variant={pendingQuotationAction?.action === 'DECLINE' ? 'danger' : 'primary'}
+        title={
+          pendingQuotationAction?.action === 'ACCEPT'
+            ? `Accept quotation of ₹${pendingQuotationAction.amount.toLocaleString('en-IN')}?`
+            : `Decline quotation of ₹${pendingQuotationAction?.amount.toLocaleString('en-IN') ?? ''}?`
+        }
+        description={
+          pendingQuotationAction?.action === 'ACCEPT'
+            ? 'Accepting this quotation locks in the agreed price and automatically updates the event budget allocation bar.'
+            : 'Are you sure you want to decline this quotation offer? You can send a counter-offer afterwards.'
+        }
+        confirmLabel={
+          pendingQuotationAction?.action === 'ACCEPT' ? 'Yes, Accept Quotation' : 'Yes, Decline Quotation'
+        }
+        isLoading={quotationActionMutation.isPending}
+        onCancel={() => setPendingQuotationAction(null)}
+        onConfirm={() => {
+          if (pendingQuotationAction) {
+            quotationActionMutation.mutate({
+              inquiryId: pendingQuotationAction.inquiryId,
+              replyId: pendingQuotationAction.replyId,
+              action: pendingQuotationAction.action,
+            });
+          }
+        }}
+      />
+
+      <ConfirmActionModal
+        open={Boolean(pendingQuotationSend)}
+        variant="primary"
+        title={`Send quotation offer of ₹${pendingQuotationSend?.quotationAmount.toLocaleString('en-IN') ?? ''}?`}
+        description="This quotation will be sent in the chat thread where the other party can accept or decline it."
+        confirmLabel="Yes, Send Quotation"
+        isLoading={replyMutation.isPending}
+        onCancel={() => setPendingQuotationSend(null)}
+        onConfirm={() => {
+          if (pendingQuotationSend) {
+            replyMutation.mutate(pendingQuotationSend);
+          }
+        }}
+      />
     </div>
+  );
+}
+
+export default function InquiriesPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="py-16 flex justify-center">
+          <Spinner size="lg" />
+        </div>
+      }
+    >
+      <InquiriesContent />
+    </Suspense>
   );
 }

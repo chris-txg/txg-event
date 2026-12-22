@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { ConfirmActionModal } from '@/components/ui/ConfirmActionModal';
 import { BFF_ENDPOINTS } from '@/config/endpoints';
 import { useAuth } from '@/features/authentication/context/AuthContext';
 import { bffFetch } from '@/lib/api/bff-client';
@@ -77,6 +78,13 @@ export function PartnerPlanPicker({ pricing, variant = 'choose-plan' }: {
   const [notice, setNotice] = useState('');
   const [confirmCancel, setConfirmCancel] = useState<string | null>(null);
   const [confirmSwitch, setConfirmSwitch] = useState<string | null>(null);
+  const [pendingSelectPlan, setPendingSelectPlan] = useState<{
+    planId: string;
+    name: string;
+    price: string;
+    free: boolean;
+    upgrading: boolean;
+  } | null>(null);
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [checkoutError, setCheckoutError] = useState('');
   const [submittedPaymentId, setSubmittedPaymentId] = useState<string | null>(null);
@@ -120,6 +128,7 @@ export function PartnerPlanPicker({ pricing, variant = 'choose-plan' }: {
       }
       setConfirmCancel(null);
       setConfirmSwitch(null);
+      setPendingSelectPlan(null);
       if (subscription.cancel_at_period_end) setNotice('Your subscription will end after the current billing period.');
       else if (subscription.status === 'active' && action.action === 'cancel' && subscription.is_one_time) setNotice('Payment was already complete. Your plan is active.');
       else if (subscription.status === 'active') setNotice(`${subscription.plan_name} is active.`);
@@ -130,6 +139,9 @@ export function PartnerPlanPicker({ pricing, variant = 'choose-plan' }: {
       else if (subscription.status === 'past_due') setNotice('Razorpay reported a payment issue.');
       else if (action.action === 'verify') setNotice('');
       else if (action.action === 'sync' && !action.automatic) setNotice('Razorpay is still awaiting payment.');
+    },
+    onError: () => {
+      setPendingSelectPlan(null);
     },
   });
 
@@ -342,7 +354,17 @@ export function PartnerPlanPicker({ pricing, variant = 'choose-plan' }: {
           </div> : <div className="flex flex-wrap gap-2">
             <Button type="button" className="grow"
               disabled={actionBlocked}
-              onClick={() => switchingPlan ? setConfirmSwitch(plan.id) : submit({ planId: plan.id, action: 'select' })}>
+              onClick={() =>
+                switchingPlan
+                  ? setConfirmSwitch(plan.id)
+                  : setPendingSelectPlan({
+                      planId: plan.id,
+                      name: plan.name,
+                      price: plan.price,
+                      free,
+                      upgrading: upgradingFromFree,
+                    })
+              }>
               {isCurrent ? 'Current plan'
                 : pending?.plan_id === plan.id ? 'Checkout started'
                   : freeAlreadyUsed ? 'Free plan already used'
@@ -356,5 +378,45 @@ export function PartnerPlanPicker({ pricing, variant = 'choose-plan' }: {
       })}
     </div> : <Card>There are no active plans for this account type.</Card>}
     <SubscriptionHistory subscriptions={pricing.recent_subscriptions} />
+
+    <ConfirmActionModal
+      open={Boolean(pendingSelectPlan)}
+      variant="primary"
+      title={
+        pendingSelectPlan?.free
+          ? `Activate ${pendingSelectPlan.name}?`
+          : pendingSelectPlan?.upgrading
+            ? `Upgrade to ${pendingSelectPlan.name}?`
+            : `Start checkout for ${pendingSelectPlan?.name ?? 'plan'}?`
+      }
+      description={
+        pendingSelectPlan?.free ? (
+          <>
+            Are you sure you want to activate the free plan{' '}
+            <strong className="text-[#30232A]">{pendingSelectPlan.name}</strong>?
+          </>
+        ) : (
+          <>
+            Proceed to checkout for{' '}
+            <strong className="text-[#30232A]">{pendingSelectPlan?.name}</strong> (
+            {pendingSelectPlan ? formatPricingAmount(pendingSelectPlan.price) : ''})?
+          </>
+        )
+      }
+      confirmLabel={
+        pendingSelectPlan?.free
+          ? 'Yes, Activate Plan'
+          : pendingSelectPlan?.upgrading
+            ? 'Yes, Upgrade Plan'
+            : 'Yes, Start Checkout'
+      }
+      isLoading={isPending}
+      onCancel={() => setPendingSelectPlan(null)}
+      onConfirm={() => {
+        if (pendingSelectPlan) {
+          submit({ planId: pendingSelectPlan.planId, action: 'select' });
+        }
+      }}
+    />
   </>;
 }

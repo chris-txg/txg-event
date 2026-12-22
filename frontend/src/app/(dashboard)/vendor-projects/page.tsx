@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { APP_ROUTES } from '@/config/endpoints';
 import { Button } from '@/components/ui/Button';
+import { ConfirmActionModal } from '@/components/ui/ConfirmActionModal';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { Pagination } from '@/components/ui/Pagination';
@@ -162,6 +163,11 @@ export default function VendorAssignedProjectsPage() {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [pendingResponse, setPendingResponse] = useState<{
+    id: string;
+    projectName: string;
+    status: ResponseStatus;
+  } | null>(null);
 
   const assignments = useQuery({
     queryKey: ['vendor-assignments', user?.id, direction, status, search, page, pageSize],
@@ -192,13 +198,23 @@ export default function VendorAssignedProjectsPage() {
       return response.data;
     },
     onSuccess: (_data, vars) => {
+      setPendingResponse(null);
       setPage(1);
       void queryClient.invalidateQueries({ queryKey: ['vendor-assignments'] });
       void queryClient.invalidateQueries({ queryKey: ['vendor-assignments-pending-count'] });
       void queryClient.invalidateQueries({ queryKey: ['vendor-assignment-detail', vars.id] });
-      toast.success(vars.status === 'CONFIRMED' ? 'Event request accepted.' : 'Event request declined.');
+      void queryClient.invalidateQueries({ queryKey: ['vendor-inquiries'] });
+      void queryClient.invalidateQueries({ queryKey: ['vendor-inquiries-new-count'] });
+      toast.success(
+        vars.status === 'CONFIRMED'
+          ? 'Event request accepted. Project details are now available in your Inquiries chat.'
+          : 'Event request declined.'
+      );
     },
-    onError: (error: Error) => toast.error(error.message),
+    onError: (error: Error) => {
+      setPendingResponse(null);
+      toast.error(error.message);
+    },
   });
 
   const hasFilters = direction !== 'all' || status !== 'ALL' || Boolean(search || searchInput);
@@ -292,7 +308,13 @@ export default function VendorAssignedProjectsPage() {
                 item={item}
                 userId={user?.id ?? ''}
                 isResponding={respondMutation.isPending}
-                onRespond={nextStatus => respondMutation.mutate({ id: item.id, status: nextStatus })}
+                onRespond={nextStatus =>
+                  setPendingResponse({
+                    id: item.id,
+                    projectName: item.project_name,
+                    status: nextStatus,
+                  })
+                }
               />
             ))}
           </ul>
@@ -320,6 +342,43 @@ export default function VendorAssignedProjectsPage() {
           {hasFilters && <Button size="sm" variant="outline" onClick={clearFilters}>Clear filters</Button>}
         </div>
       )}
+
+      <ConfirmActionModal
+        open={Boolean(pendingResponse)}
+        variant={pendingResponse?.status === 'DECLINED' ? 'danger' : 'primary'}
+        title={
+          pendingResponse?.status === 'CONFIRMED'
+            ? 'Accept project request?'
+            : 'Decline project request?'
+        }
+        description={
+          pendingResponse?.status === 'CONFIRMED' ? (
+            <>
+              Are you sure you want to accept the request for{' '}
+              <strong className="text-[#30232A]">{pendingResponse.projectName}</strong>? This will
+              open a direct chat thread with the event host in your Inquiries Inbox.
+            </>
+          ) : (
+            <>
+              Are you sure you want to decline the request for{' '}
+              <strong className="text-[#30232A]">{pendingResponse?.projectName}</strong>?
+            </>
+          )
+        }
+        confirmLabel={
+          pendingResponse?.status === 'CONFIRMED' ? 'Yes, Accept Request' : 'Yes, Decline Request'
+        }
+        isLoading={respondMutation.isPending}
+        onCancel={() => setPendingResponse(null)}
+        onConfirm={() => {
+          if (pendingResponse) {
+            respondMutation.mutate({
+              id: pendingResponse.id,
+              status: pendingResponse.status,
+            });
+          }
+        }}
+      />
     </section>
   );
 }

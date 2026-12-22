@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense } from 'react';
+import React, { Suspense, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -23,12 +23,14 @@ import { VendorProjectDetail } from '@/features/vendors/types/vendor.types';
 import { APP_ROUTES } from '@/config/endpoints';
 import { Spinner } from '@/components/ui/Spinner';
 import { Button } from '@/components/ui/Button';
+import { ConfirmActionModal } from '@/components/ui/ConfirmActionModal';
 import { BackButton } from '@/components/ui/BackButton';
 
 function VendorProjectDetailContent() {
   const params = useParams();
   const assignmentId = params?.assignmentId as string;
   const queryClient = useQueryClient();
+  const [pendingResponse, setPendingResponse] = useState<'CONFIRMED' | 'DECLINED' | null>(null);
 
   const { data: detail, isLoading, isError } = useQuery<VendorProjectDetail>({
     queryKey: ['vendor-assignment-detail', assignmentId],
@@ -47,8 +49,14 @@ function VendorProjectDetailContent() {
       return res.data;
     },
     onSuccess: () => {
+      setPendingResponse(null);
       queryClient.invalidateQueries({ queryKey: ['vendor-assignment-detail', assignmentId] });
       queryClient.invalidateQueries({ queryKey: ['vendor-assignments'] });
+      queryClient.invalidateQueries({ queryKey: ['vendor-inquiries'] });
+      queryClient.invalidateQueries({ queryKey: ['vendor-inquiries-new-count'] });
+    },
+    onError: () => {
+      setPendingResponse(null);
     },
   });
 
@@ -142,7 +150,7 @@ function VendorProjectDetailContent() {
                   variant="primary"
                   size="sm"
                   isLoading={respondMutation.isPending}
-                  onClick={() => respondMutation.mutate('CONFIRMED')}
+                  onClick={() => setPendingResponse('CONFIRMED')}
                 >
                   <Check className="w-3.5 h-3.5 mr-1" />
                   <span>Accept Project</span>
@@ -151,7 +159,7 @@ function VendorProjectDetailContent() {
                   variant="outline"
                   size="sm"
                   isLoading={respondMutation.isPending}
-                  onClick={() => respondMutation.mutate('DECLINED')}
+                  onClick={() => setPendingResponse('DECLINED')}
                 >
                   <X className="w-3.5 h-3.5 mr-1" />
                   <span>Decline</span>
@@ -338,6 +346,34 @@ function VendorProjectDetailContent() {
           </div>
         )}
       </div>
+
+      <ConfirmActionModal
+        open={Boolean(pendingResponse)}
+        variant={pendingResponse === 'DECLINED' ? 'danger' : 'primary'}
+        title={pendingResponse === 'CONFIRMED' ? 'Accept this project?' : 'Decline this project?'}
+        description={
+          pendingResponse === 'CONFIRMED' ? (
+            <>
+              Are you sure you want to accept{' '}
+              <strong className="text-[#30232A]">{detail.project_name}</strong>? Accepting opens a
+              direct chat thread with the event host in your Inquiries Inbox.
+            </>
+          ) : (
+            <>
+              Are you sure you want to decline{' '}
+              <strong className="text-[#30232A]">{detail.project_name}</strong>?
+            </>
+          )
+        }
+        confirmLabel={
+          pendingResponse === 'CONFIRMED' ? 'Yes, Accept Project' : 'Yes, Decline Project'
+        }
+        isLoading={respondMutation.isPending}
+        onCancel={() => setPendingResponse(null)}
+        onConfirm={() => {
+          if (pendingResponse) respondMutation.mutate(pendingResponse);
+        }}
+      />
     </div>
   );
 }
