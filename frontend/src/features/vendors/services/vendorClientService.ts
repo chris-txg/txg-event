@@ -98,11 +98,18 @@ export const vendorClientService = {
   async replyToInquiry(
     inquiryId: string,
     body: string,
-    quotationAmount?: number | string | null
+    quotationAmount?: number | string | null,
+    budgetOptions?: { increase_budget?: boolean; new_budget?: number | string | null }
   ): Promise<BffResponse<VendorInquiryReply>> {
     const payload: Record<string, unknown> = { body };
     if (quotationAmount !== undefined && quotationAmount !== null && String(quotationAmount).trim() !== '') {
       payload.quotation_amount = quotationAmount;
+    }
+    if (budgetOptions?.increase_budget) {
+      payload.increase_budget = true;
+      if (budgetOptions.new_budget !== undefined && budgetOptions.new_budget !== null) {
+        payload.new_budget = budgetOptions.new_budget;
+      }
     }
     return bffFetch<VendorInquiryReply>(BFF_ENDPOINTS.VENDORS.INQUIRY_REPLY(inquiryId), {
       method: 'POST',
@@ -113,17 +120,26 @@ export const vendorClientService = {
   async respondToQuotation(
     inquiryId: string,
     replyId: string,
-    action: 'ACCEPT' | 'DECLINE'
+    action: 'ACCEPT' | 'DECLINE',
+    budgetOptions?: { increase_budget?: boolean; new_budget?: number | string | null }
   ): Promise<
     BffResponse<{
       reply: VendorInquiryReply;
       project_id: string | null;
       agreed_budget: number | null;
+      updated_event_budget?: number | null;
     }>
   > {
+    const payload: Record<string, unknown> = { action };
+    if (budgetOptions?.increase_budget) {
+      payload.increase_budget = true;
+      if (budgetOptions.new_budget !== undefined && budgetOptions.new_budget !== null) {
+        payload.new_budget = budgetOptions.new_budget;
+      }
+    }
     return bffFetch(BFF_ENDPOINTS.VENDORS.INQUIRY_QUOTATION_ACTION(inquiryId, replyId), {
       method: 'PATCH',
-      body: JSON.stringify({ action }),
+      body: JSON.stringify(payload),
     });
   },
 

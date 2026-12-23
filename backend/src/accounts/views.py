@@ -849,6 +849,171 @@ class VendorInquiryDetailView(generics.RetrieveUpdateAPIView):
         )
 
 
+def _parse_target_budget_decimal(budget_range: str | None):
+    import re
+    from decimal import Decimal, InvalidOperation
+
+    if not budget_range:
+        return Decimal("0")
+    matches = re.findall(r"\d[\d,]*(?:\.\d+)?", str(budget_range))
+    nums = []
+    for raw in matches:
+        try:
+            val = Decimal(raw.replace(",", ""))
+            if val > 0:
+                nums.append(val)
+        except InvalidOperation:
+            continue
+    return max(nums) if nums else Decimal("0")
+
+
+def _format_decimal_plain(value) -> str:
+    from decimal import Decimal
+
+    normalized = Decimal(str(value)).normalize()
+    text = format(normalized, "f")
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return text or "0"
+
+
+def _format_increased_budget_range(existing_range: str | None, new_target) -> str:
+    import re
+    from decimal import Decimal, InvalidOperation
+
+    new_str = _format_decimal_plain(new_target)
+    if not existing_range:
+        return new_str
+    matches = re.findall(r"\d[\d,]*(?:\.\d+)?", str(existing_range))
+    if len(matches) >= 2:
+        try:
+            low = Decimal(matches[0].replace(",", ""))
+            if low > 0 and low < new_target:
+                return f"{_format_decimal_plain(low)} - {new_str}"
+        except InvalidOperation:
+            pass
+    return new_str
+
+
+def _check_or_increase_event_budget_for_quotation(
+    *,
+    inquiry: VendorInquiry,
+    quotation_amount,
+    actor_user,
+    is_vendor: bool,
+    increase_budget: bool,
+    new_budget,
+    mode: str,
+) -> tuple[Response | None, float | None]:
+    """
+    Validates that `quotation_amount` fits within the linked EventProject's target
+    budget (accounting for budgets already agreed with other vendors).
+    Must be called inside `transaction.atomic()`.
+
+    Returns `(error_response, updated_target_budget)`.
+    """
+    from decimal import Decimal
+    from projects.models import EventProject, EventVendor
+
+    if not inquiry.project_id:
+        return None, None
+
+    project = EventProject.objects.select_for_update().filter(pk=inquiry.project_id).first()
+    if project is None:
+        return None, None
+
+    target_budget = _parse_target_budget_decimal(project.estimated_budget_range)
+    if target_budget <= 0:
+        return None, None
+
+    project_assignments = list(
+        EventVendor.objects.select_for_update().filter(project_id=project.id)
+    )
+    other_allocated = sum(
+        (
+            a.agreed_budget
+            for a in project_assignments
+            if a.agreed_budget is not None and a.partner_id != inquiry.vendor.user_id
+        ),
+        Decimal("0"),
+    )
+    projected_total = other_allocated + quotation_amount
+    if projected_total <= target_budget:
+        return None, None
+
+    shortfall = projected_total - target_budget
+    remaining_budget = max(Decimal("0"), target_budget - other_allocated)
+    can_increase = (not is_vendor) and (project.owner_id == actor_user.pk)
+
+    if can_increase and increase_budget:
+        desired_budget = new_budget if new_budget is not None else projected_total
+        if desired_budget < projected_total:
+            return (
+                Response(
+                    {
+                        "code": "BUDGET_TOO_LOW",
+                        "detail": (
+                            f"New event budget must be at least ₹{projected_total:,.0f} "
+                            f"to cover this quotation and existing vendor allocations."
+                        ),
+                        "minimum_required_budget": float(projected_total),
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                ),
+                None,
+            )
+        project.estimated_budget_range = _format_increased_budget_range(
+            project.estimated_budget_range, desired_budget
+        )
+        project.save(update_fields=["estimated_budget_range", "updated_at"])
+        formatted_inquiry_budget = f"{project.currency} {project.estimated_budget_range}".strip()[:100]
+        if inquiry.estimated_budget != formatted_inquiry_budget:
+            inquiry.estimated_budget = formatted_inquiry_budget
+            inquiry.save(update_fields=["estimated_budget", "updated_at"])
+        return None, float(desired_budget)
+
+    if can_increase:
+        verb = "Sending" if mode == "send" else "Accepting"
+        return (
+            Response(
+                {
+                    "code": "BUDGET_EXCEEDED",
+                    "can_increase_budget": True,
+                    "detail": (
+                        f"{verb} this quotation (₹{quotation_amount:,.0f}) exceeds your event "
+                        f"budget of ₹{target_budget:,.0f} by ₹{shortfall:,.0f}."
+                    ),
+                    "quotation_amount": float(quotation_amount),
+                    "target_budget": float(target_budget),
+                    "other_allocated_budget": float(other_allocated),
+                    "projected_total_budget": float(projected_total),
+                    "remaining_budget": float(remaining_budget),
+                    "shortfall": float(shortfall),
+                    "minimum_required_budget": float(projected_total),
+                },
+                status=status.HTTP_409_CONFLICT,
+            ),
+            None,
+        )
+
+    # Vendor cannot edit the host's budget; avoid leaking exact host budget figures
+    return (
+        Response(
+            {
+                "code": "BUDGET_EXCEEDED",
+                "can_increase_budget": False,
+                "detail": (
+                    "This quotation exceeds the event host's remaining budget and cannot be "
+                    "accepted right now. You can decline it or ask the host to increase their budget."
+                ),
+                "quotation_amount": float(quotation_amount),
+            },
+            status=status.HTTP_409_CONFLICT,
+        ),
+        None,
+    )
+
+
 class VendorInquiryReplyView(APIView):
     """
     Allows either the vendor or the inquiry sender to reply in an inquiry thread.
@@ -859,12 +1024,12 @@ class VendorInquiryReplyView(APIView):
         user = request.user
         is_vendor = user.user_type in (UserType.VENDOR, UserType.EVENT_MANAGER) and hasattr(user, "vendor_profile")
         if is_vendor:
-            inquiry = get_object_or_404(VendorInquiry, id=id, vendor=user.vendor_profile)
+            inquiry_qs = VendorInquiry.objects.select_related("vendor__user", "project").filter(
+                id=id, vendor=user.vendor_profile
+            )
         else:
-            inquiry = get_object_or_404(
-                VendorInquiry.objects.filter(
-                    Q(sender=user) | Q(sender__isnull=True, sender_email__iexact=user.email)
-                ),
+            inquiry_qs = VendorInquiry.objects.select_related("vendor__user", "project").filter(
+                Q(sender=user) | Q(sender__isnull=True, sender_email__iexact=user.email),
                 id=id,
             )
 
@@ -872,16 +1037,38 @@ class VendorInquiryReplyView(APIView):
         serializer.is_valid(raise_exception=True)
         body = serializer.validated_data["body"]
         quotation_amount = serializer.validated_data.get("quotation_amount")
+        increase_budget = serializer.validated_data.get("increase_budget", False)
+        new_budget = serializer.validated_data.get("new_budget")
 
         sender_display = (
             user.vendor_profile.business_name
             if is_vendor
-            else (user.get_full_name() or user.username or inquiry.sender_name)
+            else (user.get_full_name() or user.username or "")
         )
 
         from django.utils import timezone
 
         with transaction.atomic():
+            inquiry = get_object_or_404(inquiry_qs.select_for_update(of=("self",)))
+            if not sender_display:
+                sender_display = inquiry.sender_name
+
+            # When the event host sends a quotation offer, enforce their own event budget
+            # so they can choose to increase the budget up front instead of sending an
+            # un-acceptable over-budget offer.
+            if quotation_amount is not None and not is_vendor:
+                budget_err, _ = _check_or_increase_event_budget_for_quotation(
+                    inquiry=inquiry,
+                    quotation_amount=quotation_amount,
+                    actor_user=user,
+                    is_vendor=False,
+                    increase_budget=increase_budget,
+                    new_budget=new_budget,
+                    mode="send",
+                )
+                if budget_err is not None:
+                    return budget_err
+
             now = timezone.now()
             reply = VendorInquiryReply.objects.create(
                 inquiry=inquiry,
@@ -938,8 +1125,8 @@ class VendorInquiryReplyView(APIView):
 class VendorInquiryQuotationActionView(APIView):
     """
     Allows the recipient of a quotation in an inquiry chat to ACCEPT or DECLINE it.
-    Accepting a quotation atomically updates the linked EventVendor's agreed_budget
-    so the event project's budget progress bar reflects the agreed amount immediately.
+    Prevents accepting a quotation that exceeds the event's budget unless the host
+    explicitly chooses to increase the event budget atomically.
     """
     permission_classes = [IsAuthenticated]
 
@@ -962,6 +1149,8 @@ class VendorInquiryQuotationActionView(APIView):
         serializer = VendorInquiryQuotationActionSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         action = serializer.validated_data["action"]
+        increase_budget = serializer.validated_data.get("increase_budget", False)
+        new_budget = serializer.validated_data.get("new_budget")
 
         with transaction.atomic():
             inquiry = get_object_or_404(inquiry_qs.select_for_update(of=("self",)))
@@ -989,7 +1178,20 @@ class VendorInquiryQuotationActionView(APIView):
 
             now = timezone.now()
             updated_agreed_budget = None
+            updated_event_budget = None
             if action == "ACCEPT":
+                budget_err, updated_event_budget = _check_or_increase_event_budget_for_quotation(
+                    inquiry=inquiry,
+                    quotation_amount=reply.quotation_amount,
+                    actor_user=user,
+                    is_vendor=is_vendor,
+                    increase_budget=increase_budget,
+                    new_budget=new_budget,
+                    mode="accept",
+                )
+                if budget_err is not None:
+                    return budget_err
+
                 reply.quotation_status = QuotationStatus.ACCEPTED
                 reply.quotation_responded_at = now
                 reply.save(update_fields=["quotation_status", "quotation_responded_at"])
@@ -1069,6 +1271,7 @@ class VendorInquiryQuotationActionView(APIView):
                 "reply": VendorInquiryReplySerializer(reply).data,
                 "project_id": str(inquiry.project_id) if inquiry.project_id else None,
                 "agreed_budget": updated_agreed_budget,
+                "updated_event_budget": updated_event_budget,
             },
             status=status.HTTP_200_OK,
         )

@@ -790,10 +790,22 @@ class VendorInquiryReplyCreateSerializer(serializers.Serializer):
         required=False,
         allow_null=True,
     )
+    increase_budget = serializers.BooleanField(required=False, default=False)
+    new_budget = serializers.DecimalField(
+        max_digits=14,
+        decimal_places=2,
+        required=False,
+        allow_null=True,
+    )
 
     def validate_quotation_amount(self, value: Any) -> Any:
         if value is not None and value <= 0:
             raise serializers.ValidationError("Quotation amount must be greater than 0.")
+        return value
+
+    def validate_new_budget(self, value: Any) -> Any:
+        if value is not None and value <= 0:
+            raise serializers.ValidationError("New event budget must be greater than 0.")
         return value
 
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
@@ -807,6 +819,18 @@ class VendorInquiryReplyCreateSerializer(serializers.Serializer):
 
 class VendorInquiryQuotationActionSerializer(serializers.Serializer):
     action = serializers.ChoiceField(choices=["ACCEPT", "DECLINE"])
+    increase_budget = serializers.BooleanField(required=False, default=False)
+    new_budget = serializers.DecimalField(
+        max_digits=14,
+        decimal_places=2,
+        required=False,
+        allow_null=True,
+    )
+
+    def validate_new_budget(self, value: Any) -> Any:
+        if value is not None and value <= 0:
+            raise serializers.ValidationError("New event budget must be greater than 0.")
+        return value
 
 
 class VendorInquirySerializer(serializers.ModelSerializer):

@@ -109,6 +109,19 @@ export type InquiryStatus = 'NEW' | 'VIEWED' | 'RESPONDED' | 'DECLINED' | 'CLOSE
 
 export type QuotationStatus = 'PENDING' | 'ACCEPTED' | 'DECLINED' | '';
 
+export interface QuotationBudgetExceededError {
+  code: 'BUDGET_EXCEEDED';
+  can_increase_budget: boolean;
+  detail: string;
+  quotation_amount: number;
+  target_budget?: number;
+  other_allocated_budget?: number;
+  projected_total_budget?: number;
+  remaining_budget?: number;
+  shortfall?: number;
+  minimum_required_budget?: number;
+}
+
 export interface VendorInquiryReply {
   id: string;
   sender_name: string;
