@@ -42,7 +42,8 @@ import { BackButton } from '@/components/ui/BackButton';
 import { PhoneInput } from '@/components/ui/PhoneInput';
 import { useAuth } from '@/features/authentication/context/AuthContext';
 import { useSignupOptions } from '@/features/authentication/services/useSignupOptions';
-import { dashboardPricingKey, formatPricingAmount, useDashboardPricing } from '@/features/pricing/useDashboardPricing';
+import { dashboardPricingKey, useDashboardPricing } from '@/features/pricing/useDashboardPricing';
+import { HostEventCreditsModal } from '@/features/pricing/HostEventCreditsModal';
 import { scrollToFirstFormError, preventNonNumericInput, getTodayDateString } from '@/lib/utils/formValidation';
 import { getFieldClass } from '@/lib/utils/formStyles';
 import { EVENT_CATEGORIES, GLOBAL_COUNTRIES, getStatesForCountry, getCategoriesForFormat } from '@/lib/data/locations';
@@ -69,16 +70,13 @@ export function ProjectForm({
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const submissionInProgress = useRef(false);
-  const checkoutDialog = useRef<HTMLDialogElement>(null);
-  const checkoutTitleId = useId();
-  const checkoutDescriptionId = useId();
   const [checkout, setCheckout] = useState<{ formData: FormData; price: string } | null>(null);
   const isDraftMode = mode === 'edit' && initialData?.status === 'draft';
   const isCreatedMode = mode === 'edit' && initialData?.status === 'created';
   const showHostPricing = !isCreatedMode && user?.user_type === 'CUSTOMER';
   const pricingQuery = useDashboardPricing(showHostPricing);
   const pricing = pricingQuery.data?.kind === 'host' ? pricingQuery.data : undefined;
-  const testPrice = pricing?.remaining_credits === 0 && Number(pricing.pricing.event_price) > 0
+  const requiredEventPrice = pricing?.remaining_credits === 0 && Number(pricing.pricing.event_price) > 0
     ? pricing.pricing.event_price
     : null;
   const canSubmitCreated = isCreatedMode || (user?.user_type !== 'VENDOR' && (!showHostPricing || Boolean(pricing)));
@@ -372,12 +370,11 @@ export function ProjectForm({
   };
 
   const onSubmitCreated = async (data: ProjectFormData) => {
-    if (!canSubmitCreated || submissionInProgress.current || checkoutDialog.current?.open) return;
+    if (!canSubmitCreated || submissionInProgress.current || Boolean(checkout)) return;
     setLocalSubmitError(null);
     const formData = buildFormData(data, 'created');
-    if (testPrice) {
-      setCheckout({ formData, price: testPrice });
-      checkoutDialog.current?.showModal();
+    if (requiredEventPrice) {
+      setCheckout({ formData, price: requiredEventPrice });
       return;
     }
     setPendingSubmitAction({
@@ -387,11 +384,14 @@ export function ProjectForm({
     });
   };
 
-  const continueWithoutPayment = () => {
-    if (!checkout || !checkoutDialog.current?.open) return;
-    checkout.formData.set('test_event_price', checkout.price);
-    checkoutDialog.current.close();
-    void submitCreated(checkout.formData);
+  const handleCreditsPurchased = async () => {
+    if (!checkout) return;
+    const pendingFormData = checkout.formData;
+    setCheckout(null);
+    if (showHostPricing) {
+      await queryClient.invalidateQueries({ queryKey: dashboardPricingKey(user) });
+    }
+    await submitCreated(pendingFormData);
   };
 
   const handleDeleteExistingDoc = async (docId: string) => {
@@ -495,7 +495,7 @@ export function ProjectForm({
 
       {showHostPricing && pricing && <Alert variant="info" title="Event credits" role="note">
         {pricing.remaining_credits} free {pricing.remaining_credits === 1 ? 'credit' : 'credits'} remaining.
-        {testPrice && ' Review the event price at checkout.'}
+        {requiredEventPrice && ' Add event credits via Razorpay to create your next event.'}
       </Alert>}
       {showHostPricing && pricingQuery.isError && <Alert variant="warning" title="Unable to refresh event pricing">
         <button type="button" className="underline" onClick={() => { void pricingQuery.refetch(); }}>Try again</button>
@@ -1485,26 +1485,14 @@ export function ProjectForm({
         }}
       />
 
-      <dialog
-        ref={checkoutDialog}
-        aria-labelledby={checkoutTitleId}
-        aria-describedby={checkoutDescriptionId}
-        className="m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border border-[#E9DDE1] bg-white p-6 text-[#30232A] shadow-xl backdrop:bg-black/50"
-        onClose={(event) => { if (!event.currentTarget.open) setCheckout(null); }}
-      >
-        <h2 id={checkoutTitleId} className="text-lg font-bold">Event checkout</h2>
-        <p id={checkoutDescriptionId} className="mt-2 text-sm text-[#75666D]">
-          You’ve used your free event credits. This checkout is in test mode, so no money will be charged.
-        </p>
-        {checkout && <div className="mt-5 flex items-center justify-between rounded-xl bg-[#F8EFF2] px-4 py-3">
-          <span className="text-sm font-medium">Price for this event</span>
-          <strong className="text-lg text-[#421827]">{formatPricingAmount(checkout.price)}</strong>
-        </div>}
-        <div className="mt-6 flex flex-wrap justify-end gap-2">
-          <Button variant="outline" onClick={() => checkoutDialog.current?.close()}>Back to event</Button>
-          <Button disabled={!checkout} onClick={continueWithoutPayment}>Continue without payment</Button>
-        </div>
-      </dialog>
+      <HostEventCreditsModal
+        open={Boolean(checkout)}
+        unitPrice={checkout?.price ?? '0'}
+        onClose={() => setCheckout(null)}
+        onSuccess={async () => {
+          await handleCreditsPurchased();
+        }}
+      />
     </div>
   );
 }

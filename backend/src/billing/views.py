@@ -12,9 +12,14 @@ from accounts.models import AuditAction, AuditLog
 from management_portal.api.identifiers import portal_id_lookup
 from management_portal.api.pricing import dashboard_pricing_data, signup_options_data
 from management_portal.api.serializers import (
+    CreateHostEventCreditOrderSerializer,
     PartnerSubscriptionSerializer,
     SelectPlanSerializer,
     VerifyPartnerPaymentSerializer,
+)
+from management_portal.host_credits import (
+    create_host_event_credit_order,
+    verify_host_event_credit_order,
 )
 from management_portal.models import PartnerSubscription
 from management_portal.subscriptions import (
@@ -108,6 +113,58 @@ class PartnerSubscriptionActionView(APIView):
             "checkout_cancelled_at": DateTimeField().to_representation(discarded.timestamp),
             "refund_requested": refunded,
         }, headers={"Cache-Control": "private, no-store"})
+
+
+class HostEventCreditOrderCreateView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = CreateHostEventCreditOrderSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        order = create_host_event_credit_order(
+            request.user,
+            credits_count=serializer.validated_data["credits_count"],
+        )
+        return Response(
+            {
+                "id": str(order.id),
+                "order_id": order.razorpay_order_id,
+                "key_id": order.razorpay_key_id,
+                "amount_paise": order.amount_paise,
+                "currency": order.currency,
+                "credits_count": order.credits_count,
+                "unit_price": str(order.unit_price),
+                "total_price": f"{(order.unit_price * order.credits_count):.2f}",
+            },
+            status=status.HTTP_201_CREATED,
+            headers={"Cache-Control": "private, no-store"},
+        )
+
+
+class HostEventCreditOrderVerifyView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        serializer = VerifyPartnerPaymentSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        order, remaining_credits, credited_now = verify_host_event_credit_order(
+            request.user,
+            pk,
+            **serializer.validated_data,
+        )
+        if order is None:
+            raise NotFound("Credit order not found.")
+        return Response(
+            {
+                "id": str(order.id),
+                "status": order.status,
+                "credits_count": order.credits_count,
+                "credited_now": credited_now,
+                "remaining_credits": remaining_credits,
+                "pricing": dashboard_pricing_data(request.user),
+            },
+            headers={"Cache-Control": "private, no-store"},
+        )
 
 
 class PartnerRazorpayWebhookView(APIView):

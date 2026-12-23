@@ -24,6 +24,9 @@ export const DJANGO_ENDPOINTS = {
   EVENT_MARKETPLACE_QUOTA: '/api/event-marketplace/quota/',
   EVENT_MARKETPLACE_ENQUIRIES: (id: string) => `/api/event-marketplace/${encodeURIComponent(id)}/enquiries/`,
   PRICING: '/api/pricing/',
+  HOST_EVENT_CREDIT_ORDERS: '/api/host-event-credits/orders/',
+  HOST_EVENT_CREDIT_ORDER_VERIFY: (id: string) =>
+    `/api/host-event-credits/orders/${encodeURIComponent(id)}/verify/`,
   SIGNUP_OPTIONS: '/api/signup-options/',
   PARTNER_SUBSCRIPTIONS: {
     SELECT: '/api/partner-subscriptions/',
@@ -162,6 +165,9 @@ export const BFF_ENDPOINTS = {
   EVENT_MARKETPLACE_QUOTA: '/api/event-marketplace/quota',
   EVENT_MARKETPLACE_ENQUIRIES: (id: string) => `/api/event-marketplace/${encodeURIComponent(id)}/enquiries`,
   PRICING: '/api/pricing',
+  HOST_EVENT_CREDIT_ORDERS: '/api/host-event-credits/orders',
+  HOST_EVENT_CREDIT_ORDER_VERIFY: (id: string) =>
+    `/api/host-event-credits/orders/${encodeURIComponent(id)}/verify`,
   SIGNUP_OPTIONS: '/api/signup-options',
   PARTNER_SUBSCRIPTIONS: {
     SELECT: '/api/partner-subscriptions',

@@ -159,3 +159,7 @@ class VerifyPartnerPaymentSerializer(serializers.Serializer):
     razorpay_order_id = serializers.RegexField(r"\Aorder_[A-Za-z0-9]+\Z", max_length=64)
     razorpay_payment_id = serializers.RegexField(r"\Apay_[A-Za-z0-9]+\Z", max_length=64)
     razorpay_signature = serializers.RegexField(r"\A[0-9a-f]{64}\Z")
+
+
+class CreateHostEventCreditOrderSerializer(serializers.Serializer):
+    credits_count = serializers.IntegerField(min_value=1, max_value=20, default=1)
