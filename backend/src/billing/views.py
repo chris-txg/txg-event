@@ -26,6 +26,7 @@ from management_portal.subscriptions import (
     AUDIENCES,
     GATEWAY_CHECKOUT,
     BillingUnavailable,
+    activate_scheduled_renewal,
     choose_plan,
     reconcile_discarded_checkout,
     refund_recorded,
@@ -61,6 +62,22 @@ class PartnerSubscriptionView(APIView):
         return Response(PartnerSubscriptionSerializer(subscription).data, headers={"Cache-Control": "private, no-store"})
 
 
+class PartnerRenewalActivationView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        try:
+            subscription = activate_scheduled_renewal(request.user, pk)
+        except OperationalError as exc:
+            if connection.vendor != "sqlite" or "locked" not in str(exc).lower():
+                raise
+            return Response({"detail": "Renewal activation is temporarily unavailable. Please try again."}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        return Response({
+            **PartnerSubscriptionSerializer(subscription).data,
+            "pricing": dashboard_pricing_data(request.user),
+        }, headers={"Cache-Control": "private, no-store"})
+
+
 class PartnerSubscriptionActionView(APIView):
     permission_classes = [IsAuthenticated]
     cancel = False
@@ -93,7 +110,7 @@ class PartnerSubscriptionActionView(APIView):
                 }, status=status.HTTP_503_SERVICE_UNAVAILABLE, headers={"Cache-Control": "private, no-store"})
             else:
                 data = PartnerSubscriptionSerializer(subscription).data
-                if subscription.status == PartnerSubscription.Status.ACTIVE:
+                if subscription.status in (PartnerSubscription.Status.ACTIVE, PartnerSubscription.Status.SCHEDULED):
                     data["pricing"] = dashboard_pricing_data(request.user)
                 return Response(data, headers={"Cache-Control": "private, no-store"})
 

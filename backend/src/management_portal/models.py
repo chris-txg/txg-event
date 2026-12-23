@@ -156,13 +156,19 @@ class PartnerCategory(PortalIdentifiedModel):
 class PartnerSubscription(PortalIdentifiedModel):
     class Status(models.TextChoices):
         PENDING = "pending", "Awaiting payment"
+        SCHEDULED = "scheduled", "Renewal scheduled"
         ACTIVE = "active", "Active"
         PAST_DUE = "past_due", "Payment issue"
         ENDED = "ended", "Ended"
 
+    class RenewalMode(models.TextChoices):
+        AT_EXPIRY = "at_expiry", "Renew on expiry"
+        INSTANT = "instant", "Renew instantly"
+
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="partner_subscriptions")
     plan = models.ForeignKey(PartnerPlan, on_delete=models.PROTECT, related_name="subscriptions")
     replaces_subscription = models.ForeignKey("self", on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    renewal_mode = models.CharField(max_length=10, choices=RenewalMode.choices,null=True, blank=True, default="")
     plan_name = models.CharField(max_length=100)
     price = models.DecimalField(max_digits=10, decimal_places=2)
     billing_period_months = models.PositiveIntegerField()
@@ -211,6 +217,10 @@ class PartnerSubscription(PortalIdentifiedModel):
                     | models.Q(razorpay_order_id__isnull=False)
                 ) & models.Q(status="pending"),
                 name="one_pending_paid_partner_checkout",
+            ),
+            models.UniqueConstraint(
+                fields=["user"], condition=models.Q(status="scheduled"),
+                name="one_scheduled_partner_renewal",
             ),
         ]
         ordering = ["-created_at"]

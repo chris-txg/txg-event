@@ -23,7 +23,7 @@ export function DashboardPricing() {
     <header>
       <h1 className="text-2xl font-bold tracking-tight text-[#30232A] sm:text-3xl">{title}</h1>
       {isHost && <p className="mt-1 text-sm text-[#75666D]">Free signup credits and pay-per-event pricing for Event Hosts.</p>}
-      {isPartner && <p className="mt-1 text-sm text-[#75666D]">New paid plans cover one plan period. Renew manually when your plan expires.</p>}
+      {isPartner && <p className="mt-1 text-sm text-[#75666D]">Renew or switch plans in advance and activate your next plan whenever you need it.</p>}
     </header>
 
     {!isHost && !isPartner && <Card>Pricing is available for Host and partner accounts.</Card>}

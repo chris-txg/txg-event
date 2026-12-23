@@ -6,17 +6,19 @@ import { Button } from '@/components/ui/Button';
 import { formatPricingAmount, type PartnerSubscription } from './useDashboardPricing';
 
 const date = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeZone: 'Asia/Kolkata' });
-const status = { pending: 'Awaiting payment', active: 'Active', past_due: 'Payment issue', ended: 'Ended' };
+const status = { pending: 'Awaiting payment', scheduled: 'Renewal scheduled', active: 'Active', past_due: 'Payment issue', ended: 'Ended' };
 const pageSize = 10;
 
 function subscriptionStatus(subscription: PartnerSubscription) {
   if (subscription.refund_requested) return 'Refund requested';
   if (subscription.checkout_cancelled_at) return 'Checkout cancelled';
   if (subscription.replacement) {
+    if (subscription.replacement.kind === 'renewed') return 'Renewed';
     const action = subscription.replacement.kind === 'upgraded' ? 'Upgraded' : 'Switched';
     return `${action} to ${subscription.replacement.plan_name}`;
   }
   if (subscription.expired) return 'Expired';
+  if (subscription.status === 'scheduled' && subscription.is_plan_switch) return 'Switch scheduled';
   return status[subscription.status];
 }
 

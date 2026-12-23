@@ -49,10 +49,10 @@ def subscription_history(recent, expired_ids):
                 and item.current_period_end and item.created_at <= activated_at < item.current_period_end
             )), None)
         if previous and previous.status == PartnerSubscription.Status.ENDED and (
-            previous.current_period_end is None or activated_at <= previous.current_period_end
+            replacement.renewal_mode or previous.current_period_end is None or activated_at <= previous.current_period_end
         ):
             replacements.setdefault(previous.pk, {
-                "kind": "upgraded" if previous.price == 0 else "switched",
+                "kind": "upgraded" if previous.price == 0 else "renewed" if replacement.renewal_mode and previous.plan_id == replacement.plan_id else "switched",
                 "plan_name": replacement.plan_name,
                 "replaced_at": DateTimeField().to_representation(activated_at),
             })
@@ -79,13 +79,16 @@ def dashboard_pricing_data(user):
         raise PermissionDenied("Pricing is available for Host and partner accounts.")
 
     plans = PartnerPlan.objects.filter(audience=AUDIENCES[user.user_type], is_published=True)
-    subscriptions = list(open_subscriptions(user).select_related("plan"))
-    current = next((item for item in subscriptions if item.status != PartnerSubscription.Status.PENDING), None)
+    subscriptions = list(open_subscriptions(user).select_related("plan", "replaces_subscription"))
+    current = next((item for item in subscriptions if is_valid_subscription(item)), None)
+    if current is None:
+        current = next((item for item in subscriptions if item.status in (PartnerSubscription.Status.ACTIVE, PartnerSubscription.Status.PAST_DUE)), None)
     pending = next((item for item in subscriptions if item.status == PartnerSubscription.Status.PENDING), None)
+    scheduled = next((item for item in subscriptions if item.status == PartnerSubscription.Status.SCHEDULED and item != current), None)
     activated_directly = ~GATEWAY_CHECKOUT & Q(status__in=(PartnerSubscription.Status.ACTIVE, PartnerSubscription.Status.ENDED))
     recent = list(PartnerSubscription.objects.filter(user=user, is_test=False).filter(
         activated_directly | Q(paid_cycles__gt=0) | Q(razorpay_refund_id__isnull=False),
-    ).order_by("-created_at", "-pk")[:25])
+    ).select_related("replaces_subscription").order_by("-created_at", "-pk")[:25])
     expired_ids = set(PartnerSubscription.objects.filter(
         expired_subscriptions(), pk__in=[item.pk for item in recent],
     ).values_list("pk", flat=True))
@@ -97,9 +100,11 @@ def dashboard_pricing_data(user):
         "plans": PartnerPlanSerializer(plans, many=True).data,
         "current_subscription": {
             **PartnerSubscriptionSerializer(current).data,
+            "status": PartnerSubscription.Status.ACTIVE if current.status == PartnerSubscription.Status.SCHEDULED else current.status,
             "monthly_quote_limit": current.plan.monthly_quote_limit,
         } if current else None,
         "pending_subscription": PartnerSubscriptionSerializer(pending).data if pending else None,
+        "scheduled_subscription": PartnerSubscriptionSerializer(scheduled).data if scheduled else None,
         "recent_subscriptions": subscription_history(recent, expired_ids),
         "has_valid_subscription": any(is_valid_subscription(item) for item in subscriptions),
         "has_used_free_plan": has_used_free_plan(user),

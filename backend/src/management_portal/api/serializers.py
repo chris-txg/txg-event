@@ -116,14 +116,15 @@ class PartnerSubscriptionSerializer(serializers.ModelSerializer):
     checkout_order = serializers.SerializerMethodField()
     is_recurring = serializers.SerializerMethodField()
     is_one_time = serializers.SerializerMethodField()
+    is_plan_switch = serializers.SerializerMethodField()
     refund_requested = serializers.SerializerMethodField()
 
     class Meta:
         model = PartnerSubscription
         fields = (
-            "id", "plan_id", "replaces_subscription_id", "plan_name", "price", "billing_period_months", "status", "checkout_url", "checkout_order",
-            "is_recurring", "is_one_time", "checkout_cancelled_at", "refund_requested",
-            "billing_cycles", "paid_cycles", "created_at", "current_period_end", "cancel_at_period_end", "is_test",
+            "id", "plan_id", "replaces_subscription_id", "renewal_mode", "plan_name", "price", "billing_period_months", "status", "checkout_url", "checkout_order",
+            "is_recurring", "is_one_time", "is_plan_switch", "checkout_cancelled_at", "refund_requested",
+            "billing_cycles", "paid_cycles", "created_at", "current_period_start", "current_period_end", "cancel_at_period_end", "is_test",
         )
 
     def get_checkout_url(self, subscription):
@@ -145,6 +146,10 @@ class PartnerSubscriptionSerializer(serializers.ModelSerializer):
     def get_is_one_time(self, subscription):
         return bool(subscription.razorpay_payment_link_id or subscription.razorpay_order_id)
 
+    def get_is_plan_switch(self, subscription):
+        previous = subscription.replaces_subscription
+        return bool(previous and previous.price > 0 and previous.plan_id != subscription.plan_id)
+
     def get_refund_requested(self, subscription):
         return bool(subscription.razorpay_refund_id)
 
@@ -153,6 +158,7 @@ class SelectPlanSerializer(serializers.Serializer):
     plan_id = PortalIDField()
     test_activation = serializers.BooleanField(default=False)
     replaces_subscription_id = serializers.UUIDField(required=False)
+    renewal_mode = serializers.ChoiceField(choices=PartnerSubscription.RenewalMode.choices, default="")
 
 
 class VerifyPartnerPaymentSerializer(serializers.Serializer):

@@ -17,6 +17,8 @@ type PartnerPlan = {
   listing_placement: 'standard' | 'featured' | 'top';
 };
 
+export type RenewalMode = 'at_expiry' | 'instant';
+
 export type PartnerSubscription = {
   id: string;
   plan_id: string;
@@ -24,20 +26,23 @@ export type PartnerSubscription = {
   plan_name: string;
   price: string;
   billing_period_months: number;
-  status: 'pending' | 'active' | 'past_due' | 'ended';
+  status: 'pending' | 'scheduled' | 'active' | 'past_due' | 'ended';
+  renewal_mode?: RenewalMode | '';
   checkout_url: string;
   checkout_order: { order_id: string; key_id: string; amount: number; currency: string } | null;
   checkout_cancelled_at: string | null;
   refund_requested: boolean;
   is_recurring: boolean;
   is_one_time: boolean;
+  is_plan_switch?: boolean;
   is_test: boolean;
   billing_cycles: number;
   paid_cycles: number;
   created_at: string;
+  current_period_start?: string | null;
   current_period_end: string | null;
   cancel_at_period_end: boolean;
-  replacement?: { kind: 'upgraded' | 'switched'; plan_name: string; replaced_at: string } | null;
+  replacement?: { kind: 'upgraded' | 'switched' | 'renewed'; plan_name: string; replaced_at: string } | null;
   expired?: boolean;
 };
 
@@ -46,6 +51,7 @@ export type PartnerPricing = {
   plans: PartnerPlan[];
   current_subscription: (PartnerSubscription & { monthly_quote_limit?: number | null }) | null;
   pending_subscription: PartnerSubscription | null;
+  scheduled_subscription?: PartnerSubscription | null;
   recent_subscriptions: PartnerSubscription[];
   has_valid_subscription: boolean;
   has_used_free_plan: boolean;
@@ -59,7 +65,10 @@ export const dashboardPricingKey = (user?: { id: string; user_type: string } | n
 export function hasValidPartnerPlan(pricing?: DashboardPricing) {
   if (!pricing || pricing.kind === 'host' || !pricing.has_valid_subscription) return false;
   const expiry = pricing.current_subscription?.current_period_end;
-  return !expiry || Date.parse(expiry) > Date.now();
+  if (!expiry || Date.parse(expiry) > Date.now()) return true;
+  const scheduled = pricing.scheduled_subscription;
+  return Boolean(scheduled?.current_period_start && scheduled.current_period_end &&
+    Date.parse(scheduled.current_period_start) <= Date.now() && Date.parse(scheduled.current_period_end) > Date.now());
 }
 
 export async function fetchDashboardPricing(signal?: AbortSignal) {

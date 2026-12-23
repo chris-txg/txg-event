@@ -30,7 +30,7 @@ export const DJANGO_ENDPOINTS = {
   SIGNUP_OPTIONS: '/api/signup-options/',
   PARTNER_SUBSCRIPTIONS: {
     SELECT: '/api/partner-subscriptions/',
-    ACTION: (id: string, action: 'sync' | 'cancel' | 'verify') => `/api/partner-subscriptions/${id}/${action}/`,
+    ACTION: (id: string, action: 'sync' | 'cancel' | 'verify' | 'activate') => `/api/partner-subscriptions/${id}/${action}/`,
   },
   ADMIN_PORTAL: {
     ROOT: '/api/admin-portal/',
@@ -171,7 +171,7 @@ export const BFF_ENDPOINTS = {
   SIGNUP_OPTIONS: '/api/signup-options',
   PARTNER_SUBSCRIPTIONS: {
     SELECT: '/api/partner-subscriptions',
-    ACTION: (id: string, action: 'sync' | 'cancel' | 'verify') => `/api/partner-subscriptions/${id}/${action}`,
+    ACTION: (id: string, action: 'sync' | 'cancel' | 'verify' | 'activate') => `/api/partner-subscriptions/${id}/${action}`,
   },
   ADMIN_PORTAL: {
     ROOT: '/api/admin-portal',
