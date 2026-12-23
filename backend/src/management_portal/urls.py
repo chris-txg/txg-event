@@ -10,6 +10,9 @@ urlpatterns = [
     path("session/", views.SessionView.as_view(), name="session"),
     path("dashboard/", views.DashboardView.as_view(), name="dashboard"),
     path("password/", views.PasswordView.as_view(), name="password"),
+    path("payments/", views.BillingView.as_view(), name="payments"),
+    path("payments/<uuid:pk>/", views.BillingView.as_view(), name="payment-detail"),
+    path("reports/", views.ReportsView.as_view(), name="reports"),
 
     path("marketplace-setup/", views.MarketplaceSettingsView.as_view(), name="marketplace-setup"),
     path("marketplace-setup/host-pricing/", views.HostPricingView.as_view(), name="host-pricing"),
@@ -47,3 +50,17 @@ urlpatterns = [
     path("vendors/<uuid:pk>/status/", views.ResourceStatusView.as_view(), {"key": "vendors"}, name="vendor-status"),
     path("vendors/<uuid:pk>/password/", views.PasswordView.as_view(), {"key": "vendors"}, name="vendor-password"),
 ]
+
+for key in ("event-projects", "vendor-inquiries", "surveys", "survey-responses", "activity-logs"):
+    urlpatterns += [
+        path(f"{key}/", views.OperationsView.as_view(), {"key": key}, name=f"{key}-list"),
+        path(f"{key}/<uuid:pk>/", views.OperationsView.as_view(), {"key": key}, name=f"{key}-detail"),
+    ]
+
+for key in ("survey-pricing", "coupons"):
+    urlpatterns += [
+        path(f"{key}/", views.SurveySettingsView.as_view(http_method_names=["get", "post", "head", "options"]), {"key": key}, name=f"{key}-list"),
+        path(f"{key}/schema/", views.SurveySettingsSchemaView.as_view(), {"key": key}, name=f"{key}-schema"),
+        path(f"{key}/<uuid:pk>/", views.SurveySettingsView.as_view(http_method_names=["get", "patch", "head", "options"]), {"key": key}, name=f"{key}-detail"),
+        path(f"{key}/<uuid:pk>/schema/", views.SurveySettingsSchemaView.as_view(), {"key": key}, name=f"{key}-edit-schema"),
+    ]

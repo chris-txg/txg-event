@@ -14,6 +14,7 @@ from accounts.models import AuditLog, User
 from accounts.partner_categories import CATEGORY_AUDIENCES
 from accounts.services import queue_verification_email, require_email_verification
 
+from .api.billing import dashboard_revenue
 from .api.identifiers import portal_id_lookup
 from .forms import AccountCreateForm, AccountUpdateForm, profile_form
 from .models import PartnerCategory, PartnerPlan
@@ -34,7 +35,7 @@ def get_record(key, pk):
     return resource, get_object_or_404(resource.queryset(), pk=pk)
 
 
-def dashboard_summary(user):
+def dashboard_summary(user, params=None):
     counts = [
         {"resource": resource.key, "title": resource.title, "count": resource.queryset().count()}
         for resource in RESOURCES.values() if resource.key != "users" or user.is_superuser
@@ -51,7 +52,10 @@ def dashboard_summary(user):
             }
             for obj in records
         ]
-    return {"counts": counts, "recent": recent}
+    data = {"counts": counts, "recent": recent}
+    if user.is_superuser:
+        data["revenue"] = dashboard_revenue(params)
+    return data
 
 
 def list_records(resource, params):

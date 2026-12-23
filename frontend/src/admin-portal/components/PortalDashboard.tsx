@@ -8,6 +8,7 @@ import { resourceUrl } from '../config';
 import { portalFetch, portalKeys } from '../client';
 import type { DashboardData } from '../types';
 import { PortalLoading, PortalErrorMessage, usePortalIdentity } from './PortalShell';
+import { RevenueOverview } from './RevenueOverview';
 import s from '../styles/portal.module.css';
 
 const accountCards = {
@@ -22,7 +23,7 @@ export function PortalDashboard() {
   const query = useQuery({ queryKey: [...portalKeys.scope(identity), 'dashboard'], queryFn: ({ signal }) => portalFetch<DashboardData>('dashboard', { signal }) });
   if (query.isPending) return <PortalLoading />;
   if (query.isError) return <PortalErrorMessage error={query.error} retry={() => { void query.refetch(); }} />;
-  const { counts, recent } = query.data;
+  const { counts, recent, revenue } = query.data;
   return <>
     <div className={s.pageHeading}><h1>Dashboard</h1></div>
     <section className={s.stats} aria-label="Account statistics">
@@ -34,6 +35,7 @@ export function PortalDashboard() {
         </Link>;
       })}
     </section>
+    {revenue && <RevenueOverview revenue={revenue} />}
     {counts.map(({ resource, title }) => {
       if (resource === 'users') return null;
       const records = recent[resource];
