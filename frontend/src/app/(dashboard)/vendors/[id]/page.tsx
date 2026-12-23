@@ -20,6 +20,7 @@ import {
 import { vendorClientService } from '@/features/vendors/services/vendorClientService';
 import { projectClientService } from '@/features/projects/services/projectClientService';
 import { useAuth } from '@/features/authentication/context/AuthContext';
+import { isPartnerAccount } from '@/features/pricing/plan-routing';
 import { APP_ROUTES } from '@/config/endpoints';
 import { Spinner } from '@/components/ui/Spinner';
 import { Button } from '@/components/ui/Button';
@@ -201,17 +202,25 @@ function VendorDetailContent() {
   // Direct sidebar logic (no ?projectId):
   // - Allow Send Project Request whenever the host has another unassigned active event.
   // - Keep Send Inquiry available if any event with this vendor was accepted.
-  const showSendInquiryButton = contextProjectId
-    ? isAcceptedForContext
-    : Boolean(vendor.can_send_inquiry);
-  const showPendingBadge = contextProjectId
-    ? isPendingForContext
-    : !vendor.can_send_inquiry && Boolean(vendor.has_pending_project_request);
-  const showDeclinedBadge = Boolean(contextProjectId && isDeclinedForContext);
-  const showProjectRequestButton = contextProjectId
-    ? !isAcceptedForContext && !isPendingForContext && !isDeclinedForContext
-    : unassignedActiveProjects.length > 0 ||
-      (!vendor.can_send_inquiry && !vendor.has_pending_project_request);
+  const isPartnerViewer = isPartnerAccount(user);
+
+  const showSendInquiryButton = !isPartnerViewer && (
+    contextProjectId
+      ? isAcceptedForContext
+      : Boolean(vendor.can_send_inquiry)
+  );
+  const showPendingBadge = !isPartnerViewer && (
+    contextProjectId
+      ? isPendingForContext
+      : !vendor.can_send_inquiry && Boolean(vendor.has_pending_project_request)
+  );
+  const showDeclinedBadge = !isPartnerViewer && Boolean(contextProjectId && isDeclinedForContext);
+  const showProjectRequestButton = !isPartnerViewer && (
+    contextProjectId
+      ? !isAcceptedForContext && !isPendingForContext && !isDeclinedForContext
+      : unassignedActiveProjects.length > 0 ||
+        (!vendor.can_send_inquiry && !vendor.has_pending_project_request)
+  );
 
   const fallbackVendorsHref = contextProjectId
     ? `${APP_ROUTES.VENDORS}?projectId=${encodeURIComponent(contextProjectId)}`

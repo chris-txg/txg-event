@@ -42,19 +42,33 @@ export default function NotificationsPage() {
 
   const markReadMutation = useMutation({
     mutationFn: (id: string) => notificationClientService.markRead(id),
+    onMutate: () => {
+      queryClient.setQueryData<number>(['notifications-unread-count', user?.id], (prev) =>
+        typeof prev === 'number' && prev > 0 ? prev - 1 : 0
+      );
+    },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['notifications-unread-count'] });
       void queryClient.invalidateQueries({ queryKey: ['notifications-dropdown'] });
       void queryClient.invalidateQueries({ queryKey: ['notifications-page'] });
     },
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey: ['notifications-unread-count'] });
+    },
   });
 
   const markAllReadMutation = useMutation({
     mutationFn: () => notificationClientService.markAllRead(),
+    onMutate: () => {
+      queryClient.setQueryData(['notifications-unread-count', user?.id], 0);
+    },
     onSuccess: () => {
       queryClient.setQueryData(['notifications-unread-count', user?.id], 0);
       void queryClient.invalidateQueries({ queryKey: ['notifications-dropdown'] });
       void queryClient.invalidateQueries({ queryKey: ['notifications-page'] });
+    },
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey: ['notifications-unread-count'] });
     },
   });
 

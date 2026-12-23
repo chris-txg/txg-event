@@ -271,7 +271,7 @@ def send_vendor_inquiry_notification(self: Any, inquiry_id: str) -> bool:
         subject = f"New Inquiry Received: {inquiry.sender_name} for {inquiry.vendor.business_name}"
         project_title = inquiry.project.project_name if inquiry.project else None
         frontend_url = getattr(settings, "FRONTEND_URL", "http://localhost:3000").rstrip("/")
-        dashboard_link = f"{frontend_url}/services"
+        dashboard_link = f"{frontend_url}/inquiries?inquiry={inquiry.id}"
 
         context = {
             "business_name": inquiry.vendor.business_name,

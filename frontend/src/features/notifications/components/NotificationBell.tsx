@@ -110,6 +110,9 @@ export function NotificationBell() {
     queryFn: async () => {
       const res = await notificationClientService.list({ page: 1, page_size: 10 });
       if (!res.ok || !res.data) throw new Error('Unable to load notifications');
+      if (typeof res.data.unread_count === 'number') {
+        queryClient.setQueryData(['notifications-unread-count', user?.id], res.data.unread_count);
+      }
       return res.data;
     },
     enabled: Boolean(user?.id) && open,
@@ -119,19 +122,66 @@ export function NotificationBell() {
 
   const markReadMutation = useMutation({
     mutationFn: (id: string) => notificationClientService.markRead(id),
+    onMutate: (id: string) => {
+      queryClient.setQueryData<number>(['notifications-unread-count', user?.id], (prev) =>
+        typeof prev === 'number' && prev > 0 ? prev - 1 : 0
+      );
+      queryClient.setQueryData<{
+        results: NotificationItem[];
+        unread_count: number;
+      }>(['notifications-dropdown', user?.id], (old) => {
+        if (!old) return old;
+        let decremented = false;
+        const results = old.results.map((item) => {
+          if (item.id === id && !item.is_read) {
+            decremented = true;
+            return { ...item, is_read: true };
+          }
+          return item;
+        });
+        return {
+          ...old,
+          results,
+          unread_count: decremented ? Math.max(0, (old.unread_count ?? 1) - 1) : old.unread_count,
+        };
+      });
+    },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['notifications-unread-count'] });
       void queryClient.invalidateQueries({ queryKey: ['notifications-dropdown'] });
       void queryClient.invalidateQueries({ queryKey: ['notifications-page'] });
     },
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey: ['notifications-unread-count'] });
+      void queryClient.invalidateQueries({ queryKey: ['notifications-dropdown'] });
+    },
   });
 
   const markAllReadMutation = useMutation({
     mutationFn: () => notificationClientService.markAllRead(),
+    onMutate: () => {
+      queryClient.setQueryData(['notifications-unread-count', user?.id], 0);
+      queryClient.setQueryData<{
+        results: NotificationItem[];
+        unread_count: number;
+      }>(['notifications-dropdown', user?.id], (old) =>
+        old
+          ? {
+              ...old,
+              unread_count: 0,
+              results: old.results.map((item) => ({ ...item, is_read: true })),
+            }
+          : old
+      );
+    },
     onSuccess: () => {
       queryClient.setQueryData(['notifications-unread-count', user?.id], 0);
       void queryClient.invalidateQueries({ queryKey: ['notifications-dropdown'] });
       void queryClient.invalidateQueries({ queryKey: ['notifications-page'] });
+    },
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey: ['notifications-unread-count'] });
+      void queryClient.invalidateQueries({ queryKey: ['notifications-dropdown'] });
     },
   });
 
@@ -156,7 +206,7 @@ export function NotificationBell() {
   if (!user) return null;
 
   const notifications = listData?.results ?? [];
-  const effectiveUnread = listData?.unread_count ?? unreadCount;
+  const effectiveUnread = unreadCount;
 
   const handleNotificationClick = (item: NotificationItem) => {
     setOpen(false);

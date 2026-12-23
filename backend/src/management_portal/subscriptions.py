@@ -187,7 +187,7 @@ def choose_plan(user, plan_id, *, test_activation=False, replaces_subscription_i
             category=NotificationCategory.BILLING,
             title=f"Partner plan activated: {plan.name}",
             message=f"Your {plan.name} plan is now active. You can now send enquiries in the Event Marketplace.",
-            link="/plans",
+            link="/pricing",
         )
         return sub
 
@@ -349,7 +349,7 @@ def activate_one_time_subscription(subscription):
         category=NotificationCategory.BILLING,
         title=f"Partner plan activated: {subscription.plan_name}",
         message=f"Payment confirmed! Your {subscription.plan_name} plan is active.",
-        link="/plans",
+        link="/pricing",
     )
 
 
