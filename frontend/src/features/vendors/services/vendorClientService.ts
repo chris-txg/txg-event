@@ -177,6 +177,8 @@ export const vendorClientService = {
       status?: EventVendorStatus;
       agreed_budget?: number | string | null;
       notes?: string;
+      increase_budget?: boolean;
+      new_budget?: number | string | null;
     }
   ): Promise<BffResponse<EventVendorAssignment>> {
     return bffFetch<EventVendorAssignment>(

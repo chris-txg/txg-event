@@ -18,7 +18,6 @@ import {
   ArrowLeft,
   Send,
   AlertCircle,
-  AlertTriangle,
   BadgeIndianRupee,
   MessageSquare,
 } from 'lucide-react';
@@ -36,6 +35,10 @@ import { Spinner } from '@/components/ui/Spinner';
 import { Button } from '@/components/ui/Button';
 import { ConfirmActionModal } from '@/components/ui/ConfirmActionModal';
 import { useToast } from '@/components/ui/Toast';
+import {
+  OverBudgetQuotationModal,
+  isBudgetExceededPayload,
+} from '@/features/vendors/components/OverBudgetQuotationModal';
 
 function MessageStatusTick({ seen }: { seen: boolean }) {
   const circleClass = seen
@@ -262,8 +265,6 @@ function InquiriesContent() {
       }
     | null
   >(null);
-  const [newBudgetInput, setNewBudgetInput] = useState('');
-  const [newBudgetError, setNewBudgetError] = useState<string | null>(null);
   const threadBottomRef = useRef<HTMLDivElement | null>(null);
 
   const { data: inquiries = [], isLoading, isError, error, refetch } = useQuery<VendorInquiry[]>({
@@ -328,14 +329,6 @@ function InquiriesContent() {
     },
   });
 
-  const isBudgetExceededPayload = (err: unknown): err is QuotationBudgetExceededError =>
-    Boolean(
-      err &&
-        typeof err === 'object' &&
-        'code' in err &&
-        (err as { code?: unknown }).code === 'BUDGET_EXCEEDED'
-    );
-
   const replyMutation = useMutation({
     mutationFn: async (vars: {
       inquiryId: string;
@@ -370,10 +363,6 @@ function InquiriesContent() {
       if ('budgetExceeded' in result && result.budgetExceeded) {
         setPendingQuotationSend(null);
         const err = result.budgetExceeded;
-        setNewBudgetError(null);
-        setNewBudgetInput(
-          err.minimum_required_budget ? String(Math.ceil(err.minimum_required_budget)) : ''
-        );
         setBudgetConflict({
           mode: 'send',
           inquiryId: vars.inquiryId,
@@ -386,7 +375,6 @@ function InquiriesContent() {
 
       setPendingQuotationSend(null);
       setBudgetConflict(null);
-      setNewBudgetError(null);
       setReplyText('');
       setQuotationAmount('');
       setQuotationNote('');
@@ -446,10 +434,6 @@ function InquiriesContent() {
       if ('budgetExceeded' in result && result.budgetExceeded) {
         setPendingQuotationAction(null);
         const err = result.budgetExceeded;
-        setNewBudgetError(null);
-        setNewBudgetInput(
-          err.minimum_required_budget ? String(Math.ceil(err.minimum_required_budget)) : ''
-        );
         setBudgetConflict({
           mode: 'accept',
           inquiryId: vars.inquiryId,
@@ -462,7 +446,6 @@ function InquiriesContent() {
       const data = result.data;
       setPendingQuotationAction(null);
       setBudgetConflict(null);
-      setNewBudgetError(null);
       queryClient.invalidateQueries({ queryKey: ['vendor-inquiries'] });
       queryClient.invalidateQueries({ queryKey: ['vendor-inquiries-new-count'] });
       queryClient.invalidateQueries({ queryKey: ['vendor-assignments'] });
@@ -1143,209 +1126,54 @@ function InquiriesContent() {
         }}
       />
 
-      {/* Over-Budget Quotation Modal */}
-      {budgetConflict && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="budget-exceeded-title"
-          className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fadeIn"
-          onClick={(e) => {
-            if (
-              e.target === e.currentTarget &&
-              !quotationActionMutation.isPending &&
-              !replyMutation.isPending
-            ) {
-              setBudgetConflict(null);
-              setNewBudgetError(null);
-            }
-          }}
-        >
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-[#E9DDE1] space-y-4 text-left">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <span className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border bg-amber-50 border-amber-200 text-amber-700">
-                  <AlertTriangle className="w-4 h-4" />
-                </span>
-                <h3 id="budget-exceeded-title" className="text-base font-bold text-[#30232A]">
-                  Quotation Exceeds Event Budget
-                </h3>
-              </div>
-              <button
-                type="button"
-                disabled={quotationActionMutation.isPending || replyMutation.isPending}
-                onClick={() => {
-                  setBudgetConflict(null);
-                  setNewBudgetError(null);
-                }}
-                aria-label="Close budget warning dialog"
-                className="p-1.5 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-100 cursor-pointer disabled:opacity-50"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <p className="text-xs sm:text-sm text-[#594951] leading-relaxed">
-              {budgetConflict.error.detail}
-            </p>
-
-            {budgetConflict.error.can_increase_budget && (
-              <>
-                <div className="rounded-xl bg-[#FBF7F8] border border-[#E9DDE1] p-3.5 space-y-1.5 text-xs">
-                  {budgetConflict.error.target_budget !== undefined && (
-                    <div className="flex items-center justify-between">
-                      <span className="text-[#75666D]">Current Event Budget</span>
-                      <span className="font-bold text-[#30232A]">
-                        ₹{budgetConflict.error.target_budget.toLocaleString('en-IN')}
-                      </span>
-                    </div>
-                  )}
-                  {(budgetConflict.error.other_allocated_budget ?? 0) > 0 && (
-                    <div className="flex items-center justify-between">
-                      <span className="text-[#75666D]">Allocated to Other Vendors</span>
-                      <span className="font-semibold text-[#30232A]">
-                        ₹{(budgetConflict.error.other_allocated_budget ?? 0).toLocaleString('en-IN')}
-                      </span>
-                    </div>
-                  )}
-                  <div className="flex items-center justify-between">
-                    <span className="text-[#75666D]">This Quotation</span>
-                    <span className="font-bold text-[#762D46]">
-                      ₹{budgetConflict.error.quotation_amount.toLocaleString('en-IN')}
-                    </span>
-                  </div>
-                  {budgetConflict.error.shortfall !== undefined && (
-                    <div className="flex items-center justify-between pt-1.5 border-t border-[#E9DDE1]">
-                      <span className="font-semibold text-rose-700">Exceeds Budget By</span>
-                      <span className="font-extrabold text-rose-700">
-                        +₹{budgetConflict.error.shortfall.toLocaleString('en-IN')}
-                      </span>
-                    </div>
-                  )}
-                </div>
-
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="increase-event-budget-input"
-                    className="block text-xs font-semibold text-[#30232A]"
-                  >
-                    Increase Event Budget To (INR)
-                  </label>
-                  <div className="relative">
-                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-[#762D46]">
-                      ₹
-                    </span>
-                    <input
-                      id="increase-event-budget-input"
-                      type="number"
-                      min={budgetConflict.error.minimum_required_budget ?? 1}
-                      step="1"
-                      value={newBudgetInput}
-                      onChange={(e) => {
-                        setNewBudgetInput(e.target.value);
-                        setNewBudgetError(null);
-                      }}
-                      className="w-full pl-7 pr-3 py-2 text-sm font-semibold rounded-xl border border-[#E9DDE1] bg-[#FBF7F8] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#762D46]/25"
-                    />
-                  </div>
-                  {budgetConflict.error.minimum_required_budget !== undefined && (
-                    <p className="text-[11px] text-[#75666D]">
-                      Minimum required: ₹
-                      {budgetConflict.error.minimum_required_budget.toLocaleString('en-IN')}
-                    </p>
-                  )}
-                  {newBudgetError && (
-                    <p className="text-xs text-rose-600 font-medium">{newBudgetError}</p>
-                  )}
-                </div>
-              </>
-            )}
-
-            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-stone-100">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={quotationActionMutation.isPending || replyMutation.isPending}
-                onClick={() => {
-                  setBudgetConflict(null);
-                  setNewBudgetError(null);
-                }}
-              >
-                Cancel
-              </Button>
-
-              {budgetConflict.mode === 'accept' && (
-                <Button
-                  type="button"
-                  variant="danger"
-                  size="sm"
-                  isLoading={
-                    quotationActionMutation.isPending &&
-                    quotationActionMutation.variables?.action === 'DECLINE'
-                  }
-                  disabled={quotationActionMutation.isPending || replyMutation.isPending}
-                  onClick={() => {
-                    quotationActionMutation.mutate({
-                      inquiryId: budgetConflict.inquiryId,
-                      replyId: budgetConflict.replyId,
-                      action: 'DECLINE',
-                    });
-                  }}
-                >
-                  Decline Quotation
-                </Button>
-              )}
-
-              {budgetConflict.error.can_increase_budget && (
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="sm"
-                  isLoading={
-                    budgetConflict.mode === 'accept'
-                      ? quotationActionMutation.isPending &&
-                        quotationActionMutation.variables?.action === 'ACCEPT'
-                      : replyMutation.isPending
-                  }
-                  disabled={quotationActionMutation.isPending || replyMutation.isPending}
-                  onClick={() => {
-                    const parsed = Number(newBudgetInput);
-                    const minRequired = budgetConflict.error.minimum_required_budget ?? 0;
-                    if (!newBudgetInput.trim() || Number.isNaN(parsed) || parsed < minRequired) {
-                      setNewBudgetError(
-                        `Enter at least ₹${minRequired.toLocaleString('en-IN')} to cover this quotation.`
-                      );
-                      return;
-                    }
-                    if (budgetConflict.mode === 'accept') {
-                      quotationActionMutation.mutate({
-                        inquiryId: budgetConflict.inquiryId,
-                        replyId: budgetConflict.replyId,
-                        action: 'ACCEPT',
-                        increaseBudget: true,
-                        newBudget: parsed,
-                      });
-                    } else {
-                      replyMutation.mutate({
-                        inquiryId: budgetConflict.inquiryId,
-                        body: budgetConflict.body,
-                        quotationAmount: budgetConflict.quotationAmount,
-                        increaseBudget: true,
-                        newBudget: parsed,
-                      });
-                    }
-                  }}
-                >
-                  {budgetConflict.mode === 'accept'
-                    ? 'Increase Budget & Accept'
-                    : 'Increase Budget & Send'}
-                </Button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      <OverBudgetQuotationModal
+        open={Boolean(budgetConflict)}
+        error={budgetConflict?.error ?? null}
+        mode={budgetConflict?.mode ?? 'accept'}
+        isIncreasing={
+          budgetConflict?.mode === 'accept'
+            ? quotationActionMutation.isPending &&
+              quotationActionMutation.variables?.action === 'ACCEPT'
+            : replyMutation.isPending
+        }
+        isDeclining={
+          budgetConflict?.mode === 'accept' &&
+          quotationActionMutation.isPending &&
+          quotationActionMutation.variables?.action === 'DECLINE'
+        }
+        onCancel={() => setBudgetConflict(null)}
+        onDecline={
+          budgetConflict?.mode === 'accept'
+            ? () => {
+                quotationActionMutation.mutate({
+                  inquiryId: budgetConflict.inquiryId,
+                  replyId: budgetConflict.replyId,
+                  action: 'DECLINE',
+                });
+              }
+            : undefined
+        }
+        onIncreaseAndProceed={(parsed) => {
+          if (!budgetConflict) return;
+          if (budgetConflict.mode === 'accept') {
+            quotationActionMutation.mutate({
+              inquiryId: budgetConflict.inquiryId,
+              replyId: budgetConflict.replyId,
+              action: 'ACCEPT',
+              increaseBudget: true,
+              newBudget: parsed,
+            });
+          } else {
+            replyMutation.mutate({
+              inquiryId: budgetConflict.inquiryId,
+              body: budgetConflict.body,
+              quotationAmount: budgetConflict.quotationAmount,
+              increaseBudget: true,
+              newBudget: parsed,
+            });
+          }
+        }}
+      />
     </div>
   );
 }

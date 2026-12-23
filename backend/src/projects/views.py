@@ -330,6 +330,14 @@ class EventVendorDetailView(generics.RetrieveUpdateDestroyAPIView):
             "review__reviewer", "review__vendor_profile", "review__partner", "review__project",
         ).prefetch_related("partner__partner_categories", "vendor__user__partner_categories")
 
+    def update(self, request: Request, *args: Any, **kwargs: Any) -> Response:
+        from projects.budget_checks import BudgetCheckFailure
+
+        try:
+            return super().update(request, *args, **kwargs)
+        except BudgetCheckFailure as exc:
+            return Response(exc.payload, status=exc.status_code)
+
     def perform_destroy(self, instance: EventVendor) -> None:
         partner_id = instance.partner_id
         proj_name = instance.project.project_name

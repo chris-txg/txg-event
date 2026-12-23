@@ -534,11 +534,21 @@ class EventVendorCreateSerializer(EventVendorListSerializer):
 
 
 class EventVendorUpdateSerializer(EventVendorWorkflowSerializer):
+    increase_budget = serializers.BooleanField(required=False, default=False, write_only=True)
+    new_budget = serializers.DecimalField(
+        max_digits=14,
+        decimal_places=2,
+        required=False,
+        allow_null=True,
+        min_value=1,
+        write_only=True,
+    )
+
     class Meta:
         model = EventVendor
         fields = [
             "service_type", "status", "agreed_budget", "notes", "created_by", "confirmed_by",
-            "confirmed_at", "recipient_id",
+            "confirmed_at", "recipient_id", "increase_budget", "new_budget",
         ]
         read_only_fields = ["created_by", "confirmed_by", "confirmed_at", "recipient_id"]
 
@@ -551,12 +561,46 @@ class EventVendorUpdateSerializer(EventVendorWorkflowSerializer):
 
     @transaction.atomic
     def update(self, instance, validated_data):
+        from projects.budget_checks import enforce_event_budget_for_amount
+
         assignment = EventVendor.objects.select_related("project").select_for_update().get(pk=instance.pk)
         if assignment.project.status == EventProject.Status.DRAFT:
             raise serializers.ValidationError({"project": "Vendor assignments cannot be modified while the event project is in draft state."})
+
+        increase_budget = validated_data.pop("increase_budget", False)
+        new_budget = validated_data.pop("new_budget", None)
+
         was_confirmed = assignment.status == EventVendor.BookingStatus.CONFIRMED
         previous_status = assignment.status
         previous_budget = assignment.agreed_budget
+        incoming_status = validated_data.get("status")
+        incoming_budget = validated_data.get("agreed_budget")
+
+        if (
+            "agreed_budget" in validated_data
+            and incoming_budget is not None
+            and incoming_budget > 0
+            and incoming_status != EventVendor.BookingStatus.DECLINED
+        ):
+            mode = (
+                "accept"
+                if (not was_confirmed and incoming_status == EventVendor.BookingStatus.CONFIRMED)
+                else "save"
+            )
+            updated_event_budget = enforce_event_budget_for_amount(
+                project_id=assignment.project_id,
+                quotation_amount=incoming_budget,
+                actor_user=self.context["request"].user,
+                is_vendor=False,
+                increase_budget=increase_budget,
+                new_budget=new_budget,
+                mode=mode,
+                exclude_partner_id=assignment.partner_id,
+                exclude_assignment_id=assignment.id,
+            )
+            if updated_event_budget is not None:
+                assignment.project.refresh_from_db(fields=["estimated_budget_range", "updated_at"])
+
         if "status" in validated_data:
             change_assignment_status(assignment, validated_data.pop("status"), self.context["request"].user)
         updated = super().update(assignment, validated_data)

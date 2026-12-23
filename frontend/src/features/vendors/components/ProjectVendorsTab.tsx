@@ -22,14 +22,22 @@ import {
   EventVendorAssignment,
   EventVendorBudgetSummary,
   PartnerReviewInput,
+  QuotationBudgetExceededError,
 } from '@/features/vendors/types/vendor.types';
 import { APP_ROUTES } from '@/config/endpoints';
 import { Spinner } from '@/components/ui/Spinner';
 import { Button } from '@/components/ui/Button';
 import { ConfirmActionModal } from '@/components/ui/ConfirmActionModal';
 import { useToast } from '@/components/ui/Toast';
-import { BudgetAllocationBar } from '@/features/vendors/components/BudgetAllocationBar';
+import {
+  BudgetAllocationBar,
+  parseTargetBudgetAmount,
+} from '@/features/vendors/components/BudgetAllocationBar';
 import { PartnerRatingModal } from '@/features/vendors/components/PartnerRatingModal';
+import {
+  OverBudgetQuotationModal,
+  isBudgetExceededPayload,
+} from '@/features/vendors/components/OverBudgetQuotationModal';
 
 export interface ProjectVendorsTabProps {
   projectId: string;
@@ -66,6 +74,24 @@ export function ProjectVendorsTab({ projectId, eventCity, eventCurrency }: Proje
   } | null>(null);
   const [ratingError, setRatingError] = useState<string | null>(null);
   const [autoOpenedRateModal, setAutoOpenedRateModal] = useState(false);
+  const [budgetConflict, setBudgetConflict] = useState<
+    | {
+        mode: 'accept';
+        assignmentId: string;
+        vendorName: string;
+        proposedQuote: number;
+        error: QuotationBudgetExceededError;
+      }
+    | {
+        mode: 'save';
+        assignmentId: string;
+        vendorName: string;
+        agreed_budget: number;
+        notes: string;
+        error: QuotationBudgetExceededError;
+      }
+    | null
+  >(null);
 
   const { data: assignments = [], isLoading } = useQuery<EventVendorAssignment[]>({
     queryKey: ['project-vendors', projectId],
@@ -86,24 +112,101 @@ export function ProjectVendorsTab({ projectId, eventCity, eventCurrency }: Proje
     enabled: Boolean(projectId),
   });
 
+  const buildLocalOverBudgetError = (
+    assignmentId: string,
+    amount: number,
+    mode: 'accept' | 'save'
+  ): QuotationBudgetExceededError | null => {
+    const targetBudget = parseTargetBudgetAmount(summary?.estimated_budget_range);
+    if (targetBudget <= 0 || !Number.isFinite(amount) || amount <= 0) return null;
+
+    const otherAllocated = assignments.reduce((sum, item) => {
+      if (item.id === assignmentId) return sum;
+      const val =
+        item.agreed_budget !== null && item.agreed_budget !== undefined
+          ? Number(item.agreed_budget)
+          : 0;
+      return sum + (Number.isFinite(val) && val > 0 ? val : 0);
+    }, 0);
+
+    const projectedTotal = otherAllocated + amount;
+    if (projectedTotal <= targetBudget) return null;
+
+    const shortfall = projectedTotal - targetBudget;
+    const remaining = Math.max(0, targetBudget - otherAllocated);
+    const currencyPrefix =
+      eventCurrency && eventCurrency.toUpperCase() !== 'INR' ? `${eventCurrency} ` : '₹';
+    const verb = mode === 'save' ? 'Saving this agreed budget' : 'Accepting this quotation';
+    return {
+      code: 'BUDGET_EXCEEDED',
+      can_increase_budget: true,
+      detail: `${verb} (${currencyPrefix}${amount.toLocaleString('en-IN')}) exceeds your event budget of ${currencyPrefix}${targetBudget.toLocaleString('en-IN')} by ${currencyPrefix}${shortfall.toLocaleString('en-IN')}.`,
+      quotation_amount: amount,
+      target_budget: targetBudget,
+      other_allocated_budget: otherAllocated,
+      projected_total_budget: projectedTotal,
+      remaining_budget: remaining,
+      shortfall,
+      minimum_required_budget: projectedTotal,
+    };
+  };
+
   const updateMutation = useMutation({
     mutationFn: async (vars: {
       assignmentId: string;
+      vendorName?: string;
       agreed_budget?: number | null;
       notes?: string;
+      increaseBudget?: boolean;
+      newBudget?: number;
     }) => {
       const res = await vendorClientService.updateProjectVendor(projectId, vars.assignmentId, {
         agreed_budget: vars.agreed_budget,
         notes: vars.notes,
+        ...(vars.increaseBudget
+          ? { increase_budget: true, new_budget: vars.newBudget }
+          : {}),
       });
-      if (!res.ok) throw new Error('Failed to update vendor assignment');
-      return res.data;
+      if (!res.ok) {
+        if (res.status === 409 && isBudgetExceededPayload(res.error)) {
+          return { budgetExceeded: res.error };
+        }
+        const msg =
+          typeof res.error === 'object' && res.error && 'detail' in res.error
+            ? String((res.error as { detail: unknown }).detail)
+            : 'Failed to update vendor assignment';
+        throw new Error(msg);
+      }
+      return { data: res.data };
     },
-    onSuccess: () => {
+    onSuccess: (result, vars) => {
+      if ('budgetExceeded' in result && result.budgetExceeded) {
+        setPendingSave(null);
+        setBudgetConflict({
+          mode: 'save',
+          assignmentId: vars.assignmentId,
+          vendorName: vars.vendorName || 'this vendor',
+          agreed_budget: Number(vars.agreed_budget ?? result.budgetExceeded.quotation_amount),
+          notes: vars.notes ?? '',
+          error: result.budgetExceeded,
+        });
+        return;
+      }
+
       setPendingSave(null);
+      setBudgetConflict(null);
       queryClient.invalidateQueries({ queryKey: ['project-vendors', projectId] });
       queryClient.invalidateQueries({ queryKey: ['project-vendor-budget', projectId] });
-      toast.success('Vendor budget & notes saved.');
+      if (vars.increaseBudget) {
+        queryClient.invalidateQueries({ queryKey: ['project', projectId] });
+        queryClient.invalidateQueries({ queryKey: ['projects'] });
+        queryClient.invalidateQueries({ queryKey: ['vendor-inquiries'] });
+      }
+      toast.success(
+        vars.increaseBudget && vars.newBudget
+          ? `Event budget increased to ${eventCurrency && eventCurrency.toUpperCase() !== 'INR' ? `${eventCurrency} ` : '₹'}${vars.newBudget.toLocaleString('en-IN')} and vendor budget saved.`
+          : 'Vendor budget & notes saved.'
+      );
     },
     onError: (err: Error) => {
       setPendingSave(null);
@@ -131,15 +234,29 @@ export function ProjectVendorsTab({ projectId, eventCity, eventCurrency }: Proje
   const respondMutation = useMutation({
     mutationFn: async (vars: {
       assignmentId: string;
+      vendorName?: string;
       status: 'CONFIRMED' | 'DECLINED';
       agreed_budget?: number | null;
       negotiate?: boolean;
+      increaseBudget?: boolean;
+      newBudget?: number;
     }) => {
-      const payload: { status: 'CONFIRMED' | 'DECLINED'; agreed_budget?: number | null } = {
+      const payload: {
+        status: 'CONFIRMED' | 'DECLINED';
+        agreed_budget?: number | null;
+        increase_budget?: boolean;
+        new_budget?: number;
+      } = {
         status: vars.status,
       };
       if (vars.status === 'CONFIRMED' && !vars.negotiate && vars.agreed_budget != null) {
         payload.agreed_budget = vars.agreed_budget;
+      }
+      if (vars.increaseBudget) {
+        payload.increase_budget = true;
+        if (vars.newBudget !== undefined) {
+          payload.new_budget = vars.newBudget;
+        }
       }
       const res = await vendorClientService.updateProjectVendor(
         projectId,
@@ -147,28 +264,56 @@ export function ProjectVendorsTab({ projectId, eventCity, eventCurrency }: Proje
         payload
       );
       if (!res.ok) {
+        if (res.status === 409 && isBudgetExceededPayload(res.error)) {
+          return { budgetExceeded: res.error };
+        }
         const msg =
           typeof res.error === 'object' && res.error && 'detail' in res.error
             ? String((res.error as { detail: unknown }).detail)
             : 'Could not update this enquiry.';
         throw new Error(msg);
       }
-      return res.data;
+      return { data: res.data };
     },
-    onSuccess: (_data, vars) => {
+    onSuccess: (result, vars) => {
+      if ('budgetExceeded' in result && result.budgetExceeded) {
+        setPendingRespond(null);
+        setBudgetConflict({
+          mode: 'accept',
+          assignmentId: vars.assignmentId,
+          vendorName: vars.vendorName || 'this vendor',
+          proposedQuote: Number(vars.agreed_budget ?? result.budgetExceeded.quotation_amount),
+          error: result.budgetExceeded,
+        });
+        return;
+      }
+
       setPendingRespond(null);
+      setBudgetConflict(null);
       queryClient.invalidateQueries({ queryKey: ['project-vendors', projectId] });
       queryClient.invalidateQueries({ queryKey: ['project-vendor-budget', projectId] });
       queryClient.invalidateQueries({ queryKey: ['vendor-inquiries'] });
+      if (vars.increaseBudget) {
+        queryClient.invalidateQueries({ queryKey: ['project', projectId] });
+        queryClient.invalidateQueries({ queryKey: ['projects'] });
+      }
       if (vars.status === 'CONFIRMED' && vars.negotiate) {
         toast.success('Request accepted! Opening chat to negotiate the price.');
         router.push(APP_ROUTES.INQUIRIES);
         return;
       }
+      if (vars.status === 'CONFIRMED' && vars.increaseBudget && vars.newBudget) {
+        const prefix =
+          eventCurrency && eventCurrency.toUpperCase() !== 'INR' ? `${eventCurrency} ` : '₹';
+        toast.success(
+          `Event budget increased to ${prefix}${vars.newBudget.toLocaleString('en-IN')} and quotation accepted!`
+        );
+        return;
+      }
       toast.success(
         vars.status === 'CONFIRMED'
           ? 'Enquiry accepted! Chat is now open in Sent Inquiries.'
-          : 'Enquiry declined.'
+          : 'Quotation declined.'
       );
     },
     onError: (err: Error) => {
@@ -449,20 +594,37 @@ export function ProjectVendorsTab({ projectId, eventCity, eventCurrency }: Proje
                         type="button"
                         variant="primary"
                         size="sm"
-                        onClick={() =>
+                        onClick={() => {
+                          const quoteNum =
+                            item.proposed_quote !== null && item.proposed_quote !== undefined
+                              ? Number(item.proposed_quote)
+                              : null;
+                          if (quoteNum !== null) {
+                            const localErr = buildLocalOverBudgetError(
+                              item.id,
+                              quoteNum,
+                              'accept'
+                            );
+                            if (localErr) {
+                              setBudgetConflict({
+                                mode: 'accept',
+                                assignmentId: item.id,
+                                vendorName: item.vendor_name,
+                                proposedQuote: quoteNum,
+                                error: localErr,
+                              });
+                              return;
+                            }
+                          }
                           setPendingRespond({
                             id: item.id,
                             vendorName: item.vendor_name,
                             action: 'CONFIRMED',
-                            proposedQuote:
-                              item.proposed_quote !== null && item.proposed_quote !== undefined
-                                ? Number(item.proposed_quote)
-                                : null,
-                            hasQuote:
-                              item.proposed_quote !== null && item.proposed_quote !== undefined,
+                            proposedQuote: quoteNum,
+                            hasQuote: quoteNum !== null,
                             negotiate: false,
-                          })
-                        }
+                          });
+                        }}
                       >
                         <Check className="w-3.5 h-3.5 mr-1" />
                         <span>
@@ -669,11 +831,27 @@ export function ProjectVendorsTab({ projectId, eventCity, eventCurrency }: Proje
                       (item.agreed_budget !== null && item.agreed_budget !== undefined
                         ? String(item.agreed_budget)
                         : '');
+                    const parsedBudget = bVal ? Number(bVal) : null;
+                    const notesVal = draftNotes[item.id] ?? item.notes ?? '';
+                    if (parsedBudget !== null && parsedBudget > 0) {
+                      const localErr = buildLocalOverBudgetError(item.id, parsedBudget, 'save');
+                      if (localErr) {
+                        setBudgetConflict({
+                          mode: 'save',
+                          assignmentId: item.id,
+                          vendorName: item.vendor_name,
+                          agreed_budget: parsedBudget,
+                          notes: notesVal,
+                          error: localErr,
+                        });
+                        return;
+                      }
+                    }
                     setPendingSave({
                       assignmentId: item.id,
                       vendorName: item.vendor_name,
-                      agreed_budget: bVal ? Number(bVal) : null,
-                      notes: draftNotes[item.id] ?? item.notes ?? '',
+                      agreed_budget: parsedBudget,
+                      notes: notesVal,
                     });
                   }}
                 >
@@ -725,6 +903,7 @@ export function ProjectVendorsTab({ projectId, eventCity, eventCurrency }: Proje
           if (pendingSave) {
             updateMutation.mutate({
               assignmentId: pendingSave.assignmentId,
+              vendorName: pendingSave.vendorName,
               agreed_budget: pendingSave.agreed_budget,
               notes: pendingSave.notes,
             });
@@ -786,6 +965,7 @@ export function ProjectVendorsTab({ projectId, eventCity, eventCurrency }: Proje
           if (!pendingRespond) return;
           respondMutation.mutate({
             assignmentId: pendingRespond.id,
+            vendorName: pendingRespond.vendorName,
             status: pendingRespond.action,
             negotiate: pendingRespond.negotiate,
             agreed_budget:
@@ -814,6 +994,57 @@ export function ProjectVendorsTab({ projectId, eventCity, eventCurrency }: Proje
         onCancel={() => setPendingComplete(null)}
         onConfirm={() => {
           if (pendingComplete) completeMutation.mutate(pendingComplete.id);
+        }}
+      />
+
+      <OverBudgetQuotationModal
+        open={Boolean(budgetConflict)}
+        error={budgetConflict?.error ?? null}
+        mode={budgetConflict?.mode ?? 'accept'}
+        currency={eventCurrency}
+        isIncreasing={
+          budgetConflict?.mode === 'accept'
+            ? respondMutation.isPending && respondMutation.variables?.status === 'CONFIRMED'
+            : updateMutation.isPending
+        }
+        isDeclining={
+          budgetConflict?.mode === 'accept' &&
+          respondMutation.isPending &&
+          respondMutation.variables?.status === 'DECLINED'
+        }
+        onCancel={() => setBudgetConflict(null)}
+        onDecline={
+          budgetConflict?.mode === 'accept'
+            ? () => {
+                respondMutation.mutate({
+                  assignmentId: budgetConflict.assignmentId,
+                  vendorName: budgetConflict.vendorName,
+                  status: 'DECLINED',
+                });
+              }
+            : undefined
+        }
+        onIncreaseAndProceed={(newBudget) => {
+          if (!budgetConflict) return;
+          if (budgetConflict.mode === 'accept') {
+            respondMutation.mutate({
+              assignmentId: budgetConflict.assignmentId,
+              vendorName: budgetConflict.vendorName,
+              status: 'CONFIRMED',
+              agreed_budget: budgetConflict.proposedQuote,
+              increaseBudget: true,
+              newBudget,
+            });
+          } else {
+            updateMutation.mutate({
+              assignmentId: budgetConflict.assignmentId,
+              vendorName: budgetConflict.vendorName,
+              agreed_budget: budgetConflict.agreed_budget,
+              notes: budgetConflict.notes,
+              increaseBudget: true,
+              newBudget,
+            });
+          }
         }}
       />
 

@@ -849,52 +849,6 @@ class VendorInquiryDetailView(generics.RetrieveUpdateAPIView):
         )
 
 
-def _parse_target_budget_decimal(budget_range: str | None):
-    import re
-    from decimal import Decimal, InvalidOperation
-
-    if not budget_range:
-        return Decimal("0")
-    matches = re.findall(r"\d[\d,]*(?:\.\d+)?", str(budget_range))
-    nums = []
-    for raw in matches:
-        try:
-            val = Decimal(raw.replace(",", ""))
-            if val > 0:
-                nums.append(val)
-        except InvalidOperation:
-            continue
-    return max(nums) if nums else Decimal("0")
-
-
-def _format_decimal_plain(value) -> str:
-    from decimal import Decimal
-
-    normalized = Decimal(str(value)).normalize()
-    text = format(normalized, "f")
-    if "." in text:
-        text = text.rstrip("0").rstrip(".")
-    return text or "0"
-
-
-def _format_increased_budget_range(existing_range: str | None, new_target) -> str:
-    import re
-    from decimal import Decimal, InvalidOperation
-
-    new_str = _format_decimal_plain(new_target)
-    if not existing_range:
-        return new_str
-    matches = re.findall(r"\d[\d,]*(?:\.\d+)?", str(existing_range))
-    if len(matches) >= 2:
-        try:
-            low = Decimal(matches[0].replace(",", ""))
-            if low > 0 and low < new_target:
-                return f"{_format_decimal_plain(low)} - {new_str}"
-        except InvalidOperation:
-            pass
-    return new_str
-
-
 def _check_or_increase_event_budget_for_quotation(
     *,
     inquiry: VendorInquiry,
@@ -906,112 +860,27 @@ def _check_or_increase_event_budget_for_quotation(
     mode: str,
 ) -> tuple[Response | None, float | None]:
     """
-    Validates that `quotation_amount` fits within the linked EventProject's target
-    budget (accounting for budgets already agreed with other vendors).
-    Must be called inside `transaction.atomic()`.
-
-    Returns `(error_response, updated_target_budget)`.
+    Delegates to the unified `projects.budget_checks.enforce_event_budget_for_amount`
+    helper so chat quotations and marketplace/workspace vendor quotations follow the
+    exact same atomic budget limit rules.
     """
-    from decimal import Decimal
-    from projects.models import EventProject, EventVendor
+    from projects.budget_checks import BudgetCheckFailure, enforce_event_budget_for_amount
 
-    if not inquiry.project_id:
-        return None, None
-
-    project = EventProject.objects.select_for_update().filter(pk=inquiry.project_id).first()
-    if project is None:
-        return None, None
-
-    target_budget = _parse_target_budget_decimal(project.estimated_budget_range)
-    if target_budget <= 0:
-        return None, None
-
-    project_assignments = list(
-        EventVendor.objects.select_for_update().filter(project_id=project.id)
-    )
-    other_allocated = sum(
-        (
-            a.agreed_budget
-            for a in project_assignments
-            if a.agreed_budget is not None and a.partner_id != inquiry.vendor.user_id
-        ),
-        Decimal("0"),
-    )
-    projected_total = other_allocated + quotation_amount
-    if projected_total <= target_budget:
-        return None, None
-
-    shortfall = projected_total - target_budget
-    remaining_budget = max(Decimal("0"), target_budget - other_allocated)
-    can_increase = (not is_vendor) and (project.owner_id == actor_user.pk)
-
-    if can_increase and increase_budget:
-        desired_budget = new_budget if new_budget is not None else projected_total
-        if desired_budget < projected_total:
-            return (
-                Response(
-                    {
-                        "code": "BUDGET_TOO_LOW",
-                        "detail": (
-                            f"New event budget must be at least ₹{projected_total:,.0f} "
-                            f"to cover this quotation and existing vendor allocations."
-                        ),
-                        "minimum_required_budget": float(projected_total),
-                    },
-                    status=status.HTTP_400_BAD_REQUEST,
-                ),
-                None,
-            )
-        project.estimated_budget_range = _format_increased_budget_range(
-            project.estimated_budget_range, desired_budget
+    try:
+        updated_budget = enforce_event_budget_for_amount(
+            project_id=inquiry.project_id,
+            quotation_amount=quotation_amount,
+            actor_user=actor_user,
+            is_vendor=is_vendor,
+            increase_budget=increase_budget,
+            new_budget=new_budget,
+            mode=mode,
+            exclude_partner_id=inquiry.vendor.user_id,
+            inquiry=inquiry,
         )
-        project.save(update_fields=["estimated_budget_range", "updated_at"])
-        formatted_inquiry_budget = f"{project.currency} {project.estimated_budget_range}".strip()[:100]
-        if inquiry.estimated_budget != formatted_inquiry_budget:
-            inquiry.estimated_budget = formatted_inquiry_budget
-            inquiry.save(update_fields=["estimated_budget", "updated_at"])
-        return None, float(desired_budget)
-
-    if can_increase:
-        verb = "Sending" if mode == "send" else "Accepting"
-        return (
-            Response(
-                {
-                    "code": "BUDGET_EXCEEDED",
-                    "can_increase_budget": True,
-                    "detail": (
-                        f"{verb} this quotation (₹{quotation_amount:,.0f}) exceeds your event "
-                        f"budget of ₹{target_budget:,.0f} by ₹{shortfall:,.0f}."
-                    ),
-                    "quotation_amount": float(quotation_amount),
-                    "target_budget": float(target_budget),
-                    "other_allocated_budget": float(other_allocated),
-                    "projected_total_budget": float(projected_total),
-                    "remaining_budget": float(remaining_budget),
-                    "shortfall": float(shortfall),
-                    "minimum_required_budget": float(projected_total),
-                },
-                status=status.HTTP_409_CONFLICT,
-            ),
-            None,
-        )
-
-    # Vendor cannot edit the host's budget; avoid leaking exact host budget figures
-    return (
-        Response(
-            {
-                "code": "BUDGET_EXCEEDED",
-                "can_increase_budget": False,
-                "detail": (
-                    "This quotation exceeds the event host's remaining budget and cannot be "
-                    "accepted right now. You can decline it or ask the host to increase their budget."
-                ),
-                "quotation_amount": float(quotation_amount),
-            },
-            status=status.HTTP_409_CONFLICT,
-        ),
-        None,
-    )
+        return None, updated_budget
+    except BudgetCheckFailure as exc:
+        return Response(exc.payload, status=exc.status_code), None
 
 
 class VendorInquiryReplyView(APIView):
