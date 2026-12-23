@@ -763,8 +763,34 @@ class VendorInquiryCreateView(APIView):
                 metadata={"inquiry_id": str(inquiry.id)},
             )
 
-        output_serializer = VendorInquirySerializer(inquiry)
+        output_serializer = VendorInquirySerializer(inquiry, context={"request": request})
         return Response(output_serializer.data, status=status.HTTP_201_CREATED)
+
+
+def _preload_host_project_allocations(inquiries: list[VendorInquiry], user: Any) -> dict[Any, list[tuple[Any, Any]]]:
+    """
+    Preloads agreed vendor budgets for all projects owned by `user` across the
+    current page of inquiries in a single query to avoid N+1 queries.
+    Returns an empty dict for partner accounts.
+    """
+    if not (user and user.is_authenticated) or user.user_type in (UserType.VENDOR, UserType.EVENT_MANAGER):
+        return {}
+    project_ids = {
+        inq.project_id
+        for inq in inquiries
+        if inq.project_id and inq.project is not None and inq.project.owner_id == user.pk
+    }
+    if not project_ids:
+        return {}
+    from projects.models import EventVendor
+
+    allocations: dict[Any, list[tuple[Any, Any]]] = {pid: [] for pid in project_ids}
+    for project_id, partner_id, agreed_budget in EventVendor.objects.filter(
+        project_id__in=project_ids,
+        agreed_budget__isnull=False,
+    ).values_list("project_id", "partner_id", "agreed_budget"):
+        allocations.setdefault(project_id, []).append((partner_id, agreed_budget))
+    return allocations
 
 
 class VendorInquiryListView(generics.ListAPIView):
@@ -802,6 +828,17 @@ class VendorInquiryListView(generics.ListAPIView):
             qs = qs.filter(status=status_param.upper().strip())
 
         return qs.order_by("-updated_at")
+
+    def list(self, request: Request, *args: Any, **kwargs: Any) -> Response:
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        items = list(page) if page is not None else list(queryset)
+        context = self.get_serializer_context()
+        context["project_allocations"] = _preload_host_project_allocations(items, request.user)
+        serializer = self.get_serializer(items, many=True, context=context)
+        if page is not None:
+            return self.get_paginated_response(serializer.data)
+        return Response(serializer.data)
 
 
 class VendorInquiryDetailView(generics.RetrieveUpdateAPIView):

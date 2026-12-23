@@ -39,6 +39,7 @@ import {
   OverBudgetQuotationModal,
   isBudgetExceededPayload,
 } from '@/features/vendors/components/OverBudgetQuotationModal';
+import { QuotationBudgetFitMeter } from '@/features/vendors/components/QuotationBudgetFitRating';
 
 function MessageStatusTick({ seen }: { seen: boolean }) {
   const circleClass = seen
@@ -864,6 +865,16 @@ function InquiriesContent() {
                                 ₹{amountNum.toLocaleString('en-IN')}
                               </div>
 
+                              {!isVendor &&
+                                status === 'PENDING' &&
+                                selectedInquiry.budget_fit_context && (
+                                  <QuotationBudgetFitMeter
+                                    amount={amountNum}
+                                    context={selectedInquiry.budget_fit_context}
+                                    variant="card"
+                                  />
+                                )}
+
                               {showNote && (
                                 <p className="text-xs text-[#594951] leading-relaxed whitespace-pre-line break-words">
                                   {msg.body}
@@ -1057,6 +1068,16 @@ function InquiriesContent() {
                           />
                         </div>
                       </div>
+                      {!isVendor &&
+                        selectedInquiry.budget_fit_context &&
+                        quotationAmount.trim() !== '' &&
+                        Number(quotationAmount) > 0 && (
+                          <QuotationBudgetFitMeter
+                            amount={Number(quotationAmount)}
+                            context={selectedInquiry.budget_fit_context}
+                            variant="live"
+                          />
+                        )}
                       <div className="flex justify-end">
                         <Button
                           type="submit"

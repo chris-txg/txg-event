@@ -840,6 +840,7 @@ class VendorInquirySerializer(serializers.ModelSerializer):
     project_name = serializers.CharField(source="project.project_name", read_only=True, default=None)
     status_display = serializers.CharField(source="get_status_display", read_only=True)
     replies = VendorInquiryReplySerializer(many=True, read_only=True)
+    budget_fit_context = serializers.SerializerMethodField()
 
     class Meta:
         model = VendorInquiry
@@ -857,6 +858,7 @@ class VendorInquirySerializer(serializers.ModelSerializer):
             "event_date",
             "estimated_guests",
             "estimated_budget",
+            "budget_fit_context",
             "message",
             "status",
             "status_display",
@@ -877,6 +879,7 @@ class VendorInquirySerializer(serializers.ModelSerializer):
             "vendor_phone",
             "project_id",
             "project_name",
+            "budget_fit_context",
             "unread_for_vendor",
             "unread_for_sender",
             "vendor_last_read_at",
@@ -885,6 +888,52 @@ class VendorInquirySerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
+
+    def get_budget_fit_context(self, obj: VendorInquiry) -> dict[str, Any] | None:
+        """
+        Host-only event budget snapshot used to render Budget Fit ratings
+        (Fits Budget Well / Tight Fit / Over Budget) on quotations without
+        ever leaking raw host budget figures to Vendors or Event Managers.
+        """
+        from decimal import Decimal
+        from projects.budget_checks import parse_target_budget_decimal
+        from projects.models import EventVendor
+
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        if not (user and user.is_authenticated):
+            return None
+        if user.user_type in (UserType.VENDOR, UserType.EVENT_MANAGER):
+            return None
+        if not obj.project_id or obj.project is None or obj.project.owner_id != user.pk:
+            return None
+
+        target_budget = parse_target_budget_decimal(obj.project.estimated_budget_range)
+        if target_budget <= 0:
+            return None
+
+        preloaded = self.context.get("project_allocations")
+        if preloaded is not None:
+            rows = preloaded.get(obj.project_id, [])
+        else:
+            rows = list(
+                EventVendor.objects.filter(
+                    project_id=obj.project_id,
+                    agreed_budget__isnull=False,
+                ).values_list("partner_id", "agreed_budget")
+            )
+
+        other_allocated = sum(
+            (amt for partner_id, amt in rows if partner_id != obj.vendor.user_id and amt is not None),
+            Decimal("0"),
+        )
+        remaining_budget = max(Decimal("0"), target_budget - other_allocated)
+        return {
+            "target_budget": float(target_budget),
+            "other_allocated_budget": float(other_allocated),
+            "remaining_budget": float(remaining_budget),
+            "currency": obj.project.currency or "INR",
+        }
 
 
 class VendorInquiryUpdateSerializer(serializers.ModelSerializer):

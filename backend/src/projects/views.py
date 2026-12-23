@@ -264,8 +264,20 @@ class EventVendorListCreateView(generics.ListCreateAPIView):
         return EventVendorListSerializer
 
     def get_serializer_context(self) -> dict[str, Any]:
+        from accounts.models import VendorInquiry
+
         context = super().get_serializer_context()
-        context["project"] = self.get_project()
+        project = self.get_project()
+        context["project"] = project
+        inquiry_map: dict[Any, str] = {}
+        for vendor_user_id, inq_id in (
+            VendorInquiry.objects.filter(project=project)
+            .order_by("-updated_at")
+            .values_list("vendor__user_id", "id")
+        ):
+            if vendor_user_id not in inquiry_map:
+                inquiry_map[vendor_user_id] = str(inq_id)
+        context["project_inquiry_map"] = inquiry_map
         return context
 
     @extend_schema(

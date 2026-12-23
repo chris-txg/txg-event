@@ -368,6 +368,7 @@ class EventVendorListSerializer(EventVendorWorkflowSerializer):
     status_display = serializers.CharField(source="get_status_display", read_only=True)
     can_rate = serializers.SerializerMethodField()
     review = serializers.SerializerMethodField()
+    inquiry_id = serializers.SerializerMethodField()
 
     class Meta:
         model = EventVendor
@@ -377,6 +378,7 @@ class EventVendorListSerializer(EventVendorWorkflowSerializer):
             "partner_id",
             "partner_type",
             "vendor_id",
+            "inquiry_id",
             "vendor_name",
             "vendor_category",
             "vendor_city",
@@ -411,6 +413,26 @@ class EventVendorListSerializer(EventVendorWorkflowSerializer):
         except PartnerReview.DoesNotExist:
             return None
         return PartnerReviewSerializer(review).data
+
+    def get_inquiry_id(self, assignment: EventVendor) -> str | None:
+        partner_user_id = assignment.partner_id or (assignment.vendor.user_id if assignment.vendor_id else None)
+        if not partner_user_id:
+            return None
+        inquiry_map = self.context.get("project_inquiry_map")
+        if inquiry_map is not None:
+            return inquiry_map.get(partner_user_id)
+        from accounts.models import VendorInquiry
+
+        inq_id = (
+            VendorInquiry.objects.filter(
+                project_id=assignment.project_id,
+                vendor__user_id=partner_user_id,
+            )
+            .order_by("-updated_at")
+            .values_list("id", flat=True)
+            .first()
+        )
+        return str(inq_id) if inq_id else None
 
     def get_vendor_name(self, assignment) -> str:
         profile = assignment.partner_profile

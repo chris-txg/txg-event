@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { vendorClientService } from '@/features/vendors/services/vendorClientService';
 import {
+  BudgetFitContext,
   EventVendorAssignment,
   EventVendorBudgetSummary,
   PartnerReviewInput,
@@ -38,6 +39,7 @@ import {
   OverBudgetQuotationModal,
   isBudgetExceededPayload,
 } from '@/features/vendors/components/OverBudgetQuotationModal';
+import { QuotationBudgetFitMeter } from '@/features/vendors/components/QuotationBudgetFitRating';
 
 export interface ProjectVendorsTabProps {
   projectId: string;
@@ -74,6 +76,7 @@ export function ProjectVendorsTab({ projectId, eventCity, eventCurrency }: Proje
   } | null>(null);
   const [ratingError, setRatingError] = useState<string | null>(null);
   const [autoOpenedRateModal, setAutoOpenedRateModal] = useState(false);
+  const [vendorStatusFilter, setVendorStatusFilter] = useState<'ALL' | 'ASSIGNED' | 'NEGOTIATING'>('ALL');
   const [budgetConflict, setBudgetConflict] = useState<
     | {
         mode: 'accept';
@@ -111,6 +114,27 @@ export function ProjectVendorsTab({ projectId, eventCity, eventCurrency }: Proje
     },
     enabled: Boolean(projectId),
   });
+
+  const getBudgetFitContextForAssignment = (assignmentId: string): BudgetFitContext | null => {
+    const targetBudget = parseTargetBudgetAmount(summary?.estimated_budget_range);
+    if (targetBudget <= 0) return null;
+
+    const otherAllocated = assignments.reduce((sum, item) => {
+      if (item.id === assignmentId) return sum;
+      const val =
+        item.agreed_budget !== null && item.agreed_budget !== undefined
+          ? Number(item.agreed_budget)
+          : 0;
+      return sum + (Number.isFinite(val) && val > 0 ? val : 0);
+    }, 0);
+
+    return {
+      target_budget: targetBudget,
+      other_allocated_budget: otherAllocated,
+      remaining_budget: Math.max(0, targetBudget - otherAllocated),
+      currency: eventCurrency || 'INR',
+    };
+  };
 
   const buildLocalOverBudgetError = (
     assignmentId: string,
@@ -438,21 +462,85 @@ export function ProjectVendorsTab({ projectId, eventCity, eventCurrency }: Proje
   const isPendingStatus = (status: string) =>
     status === 'SHORTLISTED' || status === 'INQUIRY_SENT' || status === 'QUOTED';
 
+  const targetBudgetAmount = parseTargetBudgetAmount(summary?.estimated_budget_range);
+  const currencyPrefix =
+    eventCurrency && eventCurrency.toUpperCase() !== 'INR' ? `${eventCurrency} ` : '₹';
+
+  const getAgreedBudgetNumber = (item: EventVendorAssignment): number => {
+    const val =
+      item.agreed_budget !== null && item.agreed_budget !== undefined
+        ? Number(item.agreed_budget)
+        : 0;
+    return Number.isFinite(val) && val > 0 ? val : 0;
+  };
+
+  const isAssignedVendor = (item: EventVendorAssignment) =>
+    (item.status === 'CONFIRMED' || item.status === 'COMPLETED') &&
+    getAgreedBudgetNumber(item) > 0;
+
+  const isNegotiatingVendor = (item: EventVendorAssignment) =>
+    item.status === 'CONFIRMED' && getAgreedBudgetNumber(item) === 0;
+
+  const assignedVendorsCount = assignments.filter(isAssignedVendor).length;
+  const negotiatingVendorsCount = assignments.filter(isNegotiatingVendor).length;
+
+  const filteredAssignments = assignments.filter((item) => {
+    if (vendorStatusFilter === 'ASSIGNED') return isAssignedVendor(item);
+    if (vendorStatusFilter === 'NEGOTIATING') return isNegotiatingVendor(item);
+    return true;
+  });
+
+  const getVendorChatHref = (item: EventVendorAssignment) =>
+    item.inquiry_id
+      ? `${APP_ROUTES.INQUIRIES}?inquiry=${encodeURIComponent(item.inquiry_id)}`
+      : `${APP_ROUTES.INQUIRIES}?vendor=${encodeURIComponent(item.vendor_id)}`;
+
   const renderRequestBadge = (item: EventVendorAssignment) => {
     const status = item.status;
+    const agreedAmt = getAgreedBudgetNumber(item);
+    const hasAgreed = agreedAmt > 0;
+    const pctText =
+      hasAgreed && targetBudgetAmount > 0
+        ? ` (${Math.round((agreedAmt / targetBudgetAmount) * 100)}%)`
+        : '';
+    const moneyText = hasAgreed
+      ? `${currencyPrefix}${agreedAmt.toLocaleString('en-IN', { maximumFractionDigits: 2 })}${pctText}`
+      : '';
+
     if (status === 'COMPLETED') {
       return (
-        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-900 border border-emerald-300 inline-flex items-center gap-1">
+        <Link
+          href={getVendorChatHref(item)}
+          title={`Open chat with ${item.vendor_name}`}
+          className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-900 border border-emerald-300 hover:bg-emerald-200/80 transition-colors inline-flex items-center gap-1 cursor-pointer"
+        >
           <CheckCircle2 className="w-3 h-3" />
-          Completed
-        </span>
+          <span>{hasAgreed ? `Completed • ${moneyText}` : 'Completed'}</span>
+        </Link>
       );
     }
     if (status === 'CONFIRMED') {
+      if (hasAgreed) {
+        return (
+          <Link
+            href={getVendorChatHref(item)}
+            title={`Open chat with ${item.vendor_name}`}
+            className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 transition-colors inline-flex items-center gap-1 cursor-pointer"
+          >
+            <Check className="w-3 h-3" />
+            <span>Assigned &bull; {moneyText}</span>
+          </Link>
+        );
+      }
       return (
-        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
-          Accepted
-        </span>
+        <Link
+          href={getVendorChatHref(item)}
+          title={`Open chat with ${item.vendor_name}`}
+          className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-sky-50 text-sky-800 border border-sky-200 hover:bg-sky-100 transition-colors inline-flex items-center gap-1 cursor-pointer"
+        >
+          <MessageSquare className="w-3 h-3" />
+          <span>In Negotiation</span>
+        </Link>
       );
     }
     if (status === 'DECLINED') {
@@ -527,10 +615,49 @@ export function ProjectVendorsTab({ projectId, eventCity, eventCurrency }: Proje
         </div>
       )}
 
-      <div className="flex items-center justify-between gap-3">
-        <h3 className="text-sm font-bold text-[#30232A]">
-          Project Vendors ({assignments.length})
-        </h3>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-sm font-bold text-[#30232A]">
+            Project Vendors ({assignments.length})
+          </h3>
+          {assignments.length > 0 && (
+            <div className="inline-flex items-center gap-1 rounded-xl bg-[#FBF7F8] border border-[#E9DDE1] p-0.5">
+              <button
+                type="button"
+                onClick={() => setVendorStatusFilter('ALL')}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                  vendorStatusFilter === 'ALL'
+                    ? 'bg-[#762D46] text-white'
+                    : 'text-[#594951] hover:bg-[#F4E5EA]'
+                }`}
+              >
+                All ({assignments.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setVendorStatusFilter('ASSIGNED')}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                  vendorStatusFilter === 'ASSIGNED'
+                    ? 'bg-emerald-600 text-white'
+                    : 'text-[#594951] hover:bg-emerald-50'
+                }`}
+              >
+                Assigned ({assignedVendorsCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setVendorStatusFilter('NEGOTIATING')}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                  vendorStatusFilter === 'NEGOTIATING'
+                    ? 'bg-sky-600 text-white'
+                    : 'text-[#594951] hover:bg-sky-50'
+                }`}
+              >
+                In Negotiation ({negotiatingVendorsCount})
+              </button>
+            </div>
+          )}
+        </div>
         <Link href={findVendorsHref}>
           <Button variant="primary" size="sm">
             <Search className="w-3.5 h-3.5 mr-1.5" />
@@ -556,9 +683,22 @@ export function ProjectVendorsTab({ projectId, eventCity, eventCurrency }: Proje
             </Button>
           </Link>
         </div>
+      ) : filteredAssignments.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-[#E9DDE1] p-8 text-center space-y-2">
+          <p className="text-xs font-semibold text-[#30232A]">
+            No vendors in &ldquo;{vendorStatusFilter === 'ASSIGNED' ? 'Assigned' : 'In Negotiation'}&rdquo; status yet.
+          </p>
+          <button
+            type="button"
+            onClick={() => setVendorStatusFilter('ALL')}
+            className="text-xs font-semibold text-[#762D46] hover:underline cursor-pointer"
+          >
+            Show all project vendors
+          </button>
+        </div>
       ) : (
         <div className="space-y-3">
-          {assignments.map((item) => (
+          {filteredAssignments.map((item) => (
             <div
               key={item.id}
               className="bg-white rounded-2xl border border-[#E9DDE1] p-4 sm:p-5 shadow-xs space-y-3"
@@ -755,15 +895,24 @@ export function ProjectVendorsTab({ projectId, eventCity, eventCurrency }: Proje
                       )}
                     </div>
                     {item.proposed_quote != null && (
-                      <p className="text-sm font-bold text-[#30232A]">
-                        Proposed Quote:{' '}
-                        <span className="text-[#762D46]">
-                          {eventCurrency ? `${eventCurrency} ` : '₹'}
-                          {Number(item.proposed_quote).toLocaleString('en-IN', {
-                            maximumFractionDigits: 2,
-                          })}
-                        </span>
-                      </p>
+                      <div className="space-y-2">
+                        <p className="text-sm font-bold text-[#30232A]">
+                          Proposed Quote:{' '}
+                          <span className="text-[#762D46]">
+                            {eventCurrency ? `${eventCurrency} ` : '₹'}
+                            {Number(item.proposed_quote).toLocaleString('en-IN', {
+                              maximumFractionDigits: 2,
+                            })}
+                          </span>
+                        </p>
+                        {isPendingStatus(item.status) && (
+                          <QuotationBudgetFitMeter
+                            amount={Number(item.proposed_quote)}
+                            context={getBudgetFitContextForAssignment(item.id)}
+                            variant="card"
+                          />
+                        )}
+                      </div>
                     )}
                     {item.marketplace_message && (
                       <p className="whitespace-pre-wrap break-words text-[#30232A] leading-relaxed">
@@ -859,6 +1008,15 @@ export function ProjectVendorsTab({ projectId, eventCity, eventCurrency }: Proje
                   <span>Save Budget & Notes</span>
                 </Button>
               </div>
+              {draftBudgets[item.id] !== undefined &&
+                draftBudgets[item.id].trim() !== '' &&
+                Number(draftBudgets[item.id]) > 0 && (
+                  <QuotationBudgetFitMeter
+                    amount={Number(draftBudgets[item.id])}
+                    context={getBudgetFitContextForAssignment(item.id)}
+                    variant="live"
+                  />
+                )}
             </div>
           ))}
         </div>

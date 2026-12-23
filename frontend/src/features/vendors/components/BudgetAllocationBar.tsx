@@ -71,6 +71,34 @@ export function BudgetAllocationBar({
       .filter((item) => item.amount > 0);
   }, [assignments]);
 
+  const assignedCount = useMemo(
+    () =>
+      assignments.filter((item) => {
+        const amt =
+          item.agreed_budget !== null && item.agreed_budget !== undefined
+            ? Number(item.agreed_budget)
+            : 0;
+        return (
+          (item.status === 'CONFIRMED' || item.status === 'COMPLETED') &&
+          Number.isFinite(amt) &&
+          amt > 0
+        );
+      }).length,
+    [assignments]
+  );
+
+  const negotiatingCount = useMemo(
+    () =>
+      assignments.filter((item) => {
+        const amt =
+          item.agreed_budget !== null && item.agreed_budget !== undefined
+            ? Number(item.agreed_budget)
+            : 0;
+        return item.status === 'CONFIRMED' && !(Number.isFinite(amt) && amt > 0);
+      }).length,
+    [assignments]
+  );
+
   const allocated = summary.total_allocated_budget ?? 0;
   const isOverBudget = targetBudget > 0 && allocated > targetBudget;
   const rawPct =
@@ -97,7 +125,18 @@ export function BudgetAllocationBar({
             )}
           </h3>
           <p className="text-xs text-[#75666D]">
-            {summary.confirmed_vendors_count} accepted of {summary.total_vendors_count} requested vendors
+            {assignments.length > 0 ? (
+              <>
+                {assignedCount} assigned
+                {negotiatingCount > 0 ? ` • ${negotiatingCount} in negotiation` : ''} of{' '}
+                {summary.total_vendors_count} vendors
+              </>
+            ) : (
+              <>
+                {summary.confirmed_vendors_count} accepted of {summary.total_vendors_count}{' '}
+                requested vendors
+              </>
+            )}
             {targetBudget > 0 && (
               <span className="ml-1.5 font-semibold text-emerald-700">
                 &bull; {displayPct}% allocated

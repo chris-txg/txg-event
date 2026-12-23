@@ -133,6 +133,13 @@ export interface VendorInquiryReply {
   created_at: string;
 }
 
+export interface BudgetFitContext {
+  target_budget: number;
+  other_allocated_budget: number;
+  remaining_budget: number;
+  currency?: string;
+}
+
 export interface VendorInquiry {
   id: string;
   vendor_id: string;
@@ -147,6 +154,7 @@ export interface VendorInquiry {
   event_date?: string | null;
   estimated_guests?: number | null;
   estimated_budget?: string;
+  budget_fit_context?: BudgetFitContext | null;
   message: string;
   status: InquiryStatus;
   status_display: string;
@@ -185,6 +193,7 @@ export interface EventVendorAssignment {
   partner_id?: string;
   partner_type?: string;
   vendor_id: string;
+  inquiry_id?: string | null;
   vendor_name: string;
   vendor_category: string;
   vendor_city: string;
