@@ -182,6 +182,13 @@ export interface EventVendorAssignment {
   status: EventVendorStatus;
   status_display: string;
   agreed_budget?: string | number | null;
+  proposed_quote?: string | number | null;
+  marketplace_message?: string;
+  marketplace_submitted_at?: string | null;
+  created_by?: string | null;
+  confirmed_by?: string | null;
+  confirmed_at?: string | null;
+  recipient_id?: string | null;
   notes: string;
   can_rate?: boolean;
   review?: PartnerReview | null;

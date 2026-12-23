@@ -64,6 +64,42 @@ class HostEventCreditTransaction(models.Model):
         return str(self.public_id if self.public_id is not None else self.pk)
 
 
+class HostEventCreditOrder(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Awaiting payment"
+        PAID = "paid", "Paid"
+        FAILED = "failed", "Failed"
+
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    host = models.ForeignKey(
+        "accounts.CustomerProfile", on_delete=models.PROTECT, related_name="event_credit_orders",
+    )
+    credits_count = models.PositiveIntegerField(validators=[MinValueValidator(1)])
+    unit_price = models.DecimalField(
+        max_digits=10, decimal_places=2, validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    amount_paise = models.PositiveBigIntegerField(validators=[MinValueValidator(1)])
+    currency = models.CharField(max_length=3, default="INR")
+    razorpay_order_id = models.CharField(max_length=64, unique=True, db_index=True)
+    razorpay_payment_id = models.CharField(max_length=64, null=True, blank=True, unique=True)
+    razorpay_key_id = models.CharField(max_length=64, blank=True)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING, db_index=True)
+    credit_transaction = models.OneToOneField(
+        HostEventCreditTransaction, on_delete=models.PROTECT, null=True, blank=True, related_name="credit_order",
+    )
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["host", "status", "-created_at"]),
+        ]
+
+    def __str__(self):
+        return f"{self.host_id} +{self.credits_count} ({self.status})"
+
+
 class PartnerPlan(PortalIdentifiedModel):
     class Audience(models.TextChoices):
         EVENT_MANAGERS = "event_managers", "Event Managers"

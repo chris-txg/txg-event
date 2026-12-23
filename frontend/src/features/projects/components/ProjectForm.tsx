@@ -41,6 +41,7 @@ import { ConfirmActionModal } from '@/components/ui/ConfirmActionModal';
 import { BackButton } from '@/components/ui/BackButton';
 import { PhoneInput } from '@/components/ui/PhoneInput';
 import { useAuth } from '@/features/authentication/context/AuthContext';
+import { useSignupOptions } from '@/features/authentication/services/useSignupOptions';
 import { dashboardPricingKey, formatPricingAmount, useDashboardPricing } from '@/features/pricing/useDashboardPricing';
 import { scrollToFirstFormError, preventNonNumericInput, getTodayDateString } from '@/lib/utils/formValidation';
 import { getFieldClass } from '@/lib/utils/formStyles';
@@ -254,6 +255,23 @@ export function ProjectForm({
   const removeFile = (index: number) => {
     setFiles((prev) => prev.filter((_, i) => i !== index));
   };
+
+  const signupOptionsQuery = useSignupOptions();
+  const masterServiceNames = React.useMemo(() => {
+    const names = new Set<string>();
+    const spCats = signupOptionsQuery.data?.partners?.service_providers?.categories ?? [];
+    const emCats = signupOptionsQuery.data?.partners?.event_managers?.categories ?? [];
+    for (const cat of [...spCats, ...emCats]) {
+      const trimmed = cat.name?.trim();
+      if (trimmed) names.add(trimmed);
+    }
+    // Preserve any previously saved selections even if removed/deactivated in Admin Portal.
+    for (const saved of selectedServices) {
+      const trimmed = saved?.trim();
+      if (trimmed) names.add(trimmed);
+    }
+    return Array.from(names).sort((a, b) => a.localeCompare(b));
+  }, [signupOptionsQuery.data, selectedServices]);
 
   const handleServiceToggle = (service: string) => {
     const updated = selectedServices.includes(service)
@@ -1039,34 +1057,49 @@ export function ProjectForm({
               <label className="text-xs font-semibold text-[#30232A]">
                 Required Services / Workstreams
               </label>
-              <div className="flex flex-wrap gap-2 pt-1">
-                {[
-                  'Research',
-                  'Audience Surveys',
-                  'Venue Sourcing',
-                  'Catering & Hospitality',
-                  'Audio Visual & Production',
-                  'Marketing & Promotion',
-                  'Security & Permitting',
-                  'Logistics & Transport',
-                ].map((svc) => {
-                  const isSelected = selectedServices.includes(svc);
-                  return (
-                    <button
-                      key={svc}
-                      type="button"
-                      onClick={() => handleServiceToggle(svc)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-all cursor-pointer ${
-                        isSelected
-                          ? 'bg-[#762D46] text-white border-[#762D46] shadow-xs'
-                          : 'bg-[#FBF7F8] text-stone-600 border-[#E9DDE1] hover:bg-[#F4E5EA]/40'
-                      }`}
-                    >
-                      {svc}
-                    </button>
-                  );
-                })}
-              </div>
+              {signupOptionsQuery.isPending && masterServiceNames.length === 0 ? (
+                <div className="flex items-center gap-2 py-2 text-xs text-[#75666D]">
+                  <Spinner size="sm" />
+                  <span>Loading services from master catalog...</span>
+                </div>
+              ) : signupOptionsQuery.isError && masterServiceNames.length === 0 ? (
+                <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                  <span>Unable to load services list.</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void signupOptionsQuery.refetch();
+                    }}
+                    className="font-semibold underline cursor-pointer"
+                  >
+                    Try again
+                  </button>
+                </div>
+              ) : masterServiceNames.length === 0 ? (
+                <p className="text-xs text-[#75666D]">
+                  No active services configured in the admin portal yet.
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {masterServiceNames.map((svc) => {
+                    const isSelected = selectedServices.includes(svc);
+                    return (
+                      <button
+                        key={svc}
+                        type="button"
+                        onClick={() => handleServiceToggle(svc)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-all cursor-pointer ${
+                          isSelected
+                            ? 'bg-[#762D46] text-white border-[#762D46] shadow-xs'
+                            : 'bg-[#FBF7F8] text-stone-600 border-[#E9DDE1] hover:bg-[#F4E5EA]/40'
+                        }`}
+                      >
+                        {svc}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         </div>

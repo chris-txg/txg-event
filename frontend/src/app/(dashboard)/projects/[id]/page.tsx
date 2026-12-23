@@ -560,7 +560,7 @@ function ProjectWorkspaceContent() {
 
       {/* Dedicated Vendors & Budget Tab */}
       {activeTab === 'vendors' && (
-        <ProjectVendorsTab projectId={id} eventCity={project?.event_city} />
+        <ProjectVendorsTab projectId={id} eventCity={project?.event_city} eventCurrency={project?.currency ?? undefined} />
       )}
 
       {/* Delete Project Confirmation Modal */}

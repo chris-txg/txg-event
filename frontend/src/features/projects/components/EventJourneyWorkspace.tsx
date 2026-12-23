@@ -298,7 +298,6 @@ export function EventJourneyWorkspace({
   }, [steps]);
 
   const [selectedStepIndex, setSelectedStepIndex] = useState<number | null>(null);
-  const [sidebarTab, setSidebarTab] = useState<'role' | 'updates'>('role');
   const currentStepIndex = selectedStepIndex ?? activeStepIndex;
   const currentStep = steps[currentStepIndex];
   const currentDoneCount = currentStep.items.filter((i) => i.done).length;
@@ -755,96 +754,42 @@ export function EventJourneyWorkspace({
           </div>
         </div>
 
-        {/* Right: Tabbed Role & Updates Card */}
+        {/* Right: Recent Event Updates Card */}
         <div className="lg:col-span-4 bg-white rounded-2xl border border-[#E9DDE1] p-4 shadow-xs flex flex-col justify-between space-y-4">
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#FBF7F8] border border-[#E9DDE1]">
-              <button
-                type="button"
-                onClick={() => setSidebarTab('role')}
-                className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                  sidebarTab === 'role'
-                    ? 'bg-[#762D46] text-white shadow-xs'
-                    : 'text-[#75666D] hover:text-[#30232A]'
-                }`}
-              >
-                Role &amp; Hand-off
-              </button>
-              <button
-                type="button"
-                onClick={() => setSidebarTab('updates')}
-                className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 ${
-                  sidebarTab === 'updates'
-                    ? 'bg-[#762D46] text-white shadow-xs'
-                    : 'text-[#75666D] hover:text-[#30232A]'
-                }`}
-              >
-                <span>Updates</span>
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#F8EFF2]">
+              <h4 className="text-sm font-bold text-[#30232A] inline-flex items-center gap-1.5">
+                <span>Recent event updates</span>
                 {unreadUpdatesCount > 0 && (
-                  <span
-                    className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                      sidebarTab === 'updates'
-                        ? 'bg-white/20 text-white'
-                        : 'bg-[#F4E5EA] text-[#762D46]'
-                    }`}
-                  >
+                  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-[#F4E5EA] text-[#762D46]">
                     {unreadUpdatesCount}
                   </span>
                 )}
-              </button>
-            </div>
-
-            {sidebarTab === 'role' ? (
-              <div className="space-y-4">
-                <div>
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#75666D]">
-                    YOUR ROLE &bull; EVENT HOST
-                  </p>
-                  <h4 className="text-sm font-bold text-[#30232A] mt-1">
-                    Your lane &bull; Event host
-                  </h4>
-                  <p className="text-xs text-[#75666D] mt-1 leading-relaxed">
-                    Set the event up, listen to guests via surveys, confirm details and budget,
-                    then chat with and book your vendors.
-                  </p>
-                </div>
-
-                <div className="pt-3 border-t border-[#F8EFF2] space-y-1">
-                  <p className="text-xs font-bold text-[#30232A] flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-[#762D46]" />
-                    Next hand-off
-                  </p>
-                  <p className="text-xs text-[#75666D] leading-relaxed">{currentStep.handoff}</p>
-                </div>
+              </h4>
+              <div className="flex items-center gap-1.5">
+                {unreadUpdatesCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={markAllUpdatesSeen}
+                    className="text-[11px] font-semibold text-[#762D46] hover:underline cursor-pointer px-1.5 py-0.5"
+                  >
+                    Mark all read
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleRefreshUpdates}
+                  disabled={isRefreshingUpdates}
+                  title="Refresh updates"
+                  aria-label="Refresh updates"
+                  className="p-1.5 rounded-lg text-[#762D46] hover:bg-[#FAF0F4] transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${isRefreshingUpdates ? 'animate-spin' : ''}`}
+                  />
+                </button>
               </div>
-            ) : (
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <h4 className="text-sm font-bold text-[#30232A]">Recent event updates</h4>
-                  <div className="flex items-center gap-1.5">
-                    {unreadUpdatesCount > 0 && (
-                      <button
-                        type="button"
-                        onClick={markAllUpdatesSeen}
-                        className="text-[11px] font-semibold text-[#762D46] hover:underline cursor-pointer px-1.5 py-0.5"
-                      >
-                        Mark all read
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={handleRefreshUpdates}
-                      disabled={isRefreshingUpdates}
-                      title="Refresh updates"
-                      aria-label="Refresh updates"
-                      className="p-1.5 rounded-lg text-[#762D46] hover:bg-[#FAF0F4] transition-colors cursor-pointer disabled:opacity-50"
-                    >
-                      <RefreshCw
-                        className={`w-3.5 h-3.5 ${isRefreshingUpdates ? 'animate-spin' : ''}`}
-                      />
-                    </button>
-                  </div>
-                </div>
+            </div>
 
                 {recentUpdates.length === 0 ? (
                   <p className="text-xs text-[#75666D] leading-relaxed">
@@ -924,8 +869,6 @@ export function EventJourneyWorkspace({
                     })}
                   </ul>
                 )}
-              </div>
-            )}
           </div>
 
           <Link

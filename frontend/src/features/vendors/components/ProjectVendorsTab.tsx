@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Store,
@@ -13,6 +13,9 @@ import {
   Star,
   CheckCircle2,
   Pencil,
+  Check,
+  X,
+  MessageSquare,
 } from 'lucide-react';
 import { vendorClientService } from '@/features/vendors/services/vendorClientService';
 import {
@@ -31,9 +34,11 @@ import { PartnerRatingModal } from '@/features/vendors/components/PartnerRatingM
 export interface ProjectVendorsTabProps {
   projectId: string;
   eventCity?: string;
+  eventCurrency?: string;
 }
 
-export function ProjectVendorsTab({ projectId, eventCity }: ProjectVendorsTabProps) {
+export function ProjectVendorsTab({ projectId, eventCity, eventCurrency }: ProjectVendorsTabProps) {
+  const router = useRouter();
   const queryClient = useQueryClient();
   const toast = useToast();
   const searchParams = useSearchParams();
@@ -47,6 +52,14 @@ export function ProjectVendorsTab({ projectId, eventCity }: ProjectVendorsTabPro
     notes: string;
   } | null>(null);
   const [pendingComplete, setPendingComplete] = useState<{ id: string; vendorName: string } | null>(null);
+  const [pendingRespond, setPendingRespond] = useState<{
+    id: string;
+    vendorName: string;
+    action: 'CONFIRMED' | 'DECLINED';
+    proposedQuote?: number | null;
+    hasQuote: boolean;
+    negotiate?: boolean;
+  } | null>(null);
   const [ratingModalState, setRatingModalState] = useState<{
     mode: 'single' | 'batch';
     assignments: EventVendorAssignment[];
@@ -112,6 +125,55 @@ export function ProjectVendorsTab({ projectId, eventCity }: ProjectVendorsTabPro
     onError: (err: Error) => {
       setPendingDelete(null);
       toast.error(err.message || 'Could not remove vendor.');
+    },
+  });
+
+  const respondMutation = useMutation({
+    mutationFn: async (vars: {
+      assignmentId: string;
+      status: 'CONFIRMED' | 'DECLINED';
+      agreed_budget?: number | null;
+      negotiate?: boolean;
+    }) => {
+      const payload: { status: 'CONFIRMED' | 'DECLINED'; agreed_budget?: number | null } = {
+        status: vars.status,
+      };
+      if (vars.status === 'CONFIRMED' && !vars.negotiate && vars.agreed_budget != null) {
+        payload.agreed_budget = vars.agreed_budget;
+      }
+      const res = await vendorClientService.updateProjectVendor(
+        projectId,
+        vars.assignmentId,
+        payload
+      );
+      if (!res.ok) {
+        const msg =
+          typeof res.error === 'object' && res.error && 'detail' in res.error
+            ? String((res.error as { detail: unknown }).detail)
+            : 'Could not update this enquiry.';
+        throw new Error(msg);
+      }
+      return res.data;
+    },
+    onSuccess: (_data, vars) => {
+      setPendingRespond(null);
+      queryClient.invalidateQueries({ queryKey: ['project-vendors', projectId] });
+      queryClient.invalidateQueries({ queryKey: ['project-vendor-budget', projectId] });
+      queryClient.invalidateQueries({ queryKey: ['vendor-inquiries'] });
+      if (vars.status === 'CONFIRMED' && vars.negotiate) {
+        toast.success('Request accepted! Opening chat to negotiate the price.');
+        router.push(APP_ROUTES.INQUIRIES);
+        return;
+      }
+      toast.success(
+        vars.status === 'CONFIRMED'
+          ? 'Enquiry accepted! Chat is now open in Sent Inquiries.'
+          : 'Enquiry declined.'
+      );
+    },
+    onError: (err: Error) => {
+      setPendingRespond(null);
+      toast.error(err.message || 'Could not update this enquiry.');
     },
   });
 
@@ -228,7 +290,11 @@ export function ProjectVendorsTab({ projectId, eventCity }: ProjectVendorsTabPro
   }
   const findVendorsHref = `${APP_ROUTES.VENDORS}?${findVendorsParams.toString()}`;
 
-  const renderRequestBadge = (status: string) => {
+  const isPendingStatus = (status: string) =>
+    status === 'SHORTLISTED' || status === 'INQUIRY_SENT' || status === 'QUOTED';
+
+  const renderRequestBadge = (item: EventVendorAssignment) => {
+    const status = item.status;
     if (status === 'COMPLETED') {
       return (
         <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-900 border border-emerald-300 inline-flex items-center gap-1">
@@ -248,6 +314,20 @@ export function ProjectVendorsTab({ projectId, eventCity }: ProjectVendorsTabPro
       return (
         <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
           Declined
+        </span>
+      );
+    }
+    if (status === 'QUOTED' || (item.marketplace_submitted_at && item.proposed_quote != null)) {
+      return (
+        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-sky-50 text-sky-800 border border-sky-200">
+          Quotation Received
+        </span>
+      );
+    }
+    if (item.marketplace_submitted_at) {
+      return (
+        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-violet-50 text-violet-800 border border-violet-200">
+          Enquiry Received
         </span>
       );
     }
@@ -361,7 +441,75 @@ export function ProjectVendorsTab({ projectId, eventCity }: ProjectVendorsTabPro
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  {renderRequestBadge(item.status)}
+                  {renderRequestBadge(item)}
+
+                  {Boolean(item.marketplace_submitted_at) && isPendingStatus(item.status) && (
+                    <>
+                      <Button
+                        type="button"
+                        variant="primary"
+                        size="sm"
+                        onClick={() =>
+                          setPendingRespond({
+                            id: item.id,
+                            vendorName: item.vendor_name,
+                            action: 'CONFIRMED',
+                            proposedQuote:
+                              item.proposed_quote !== null && item.proposed_quote !== undefined
+                                ? Number(item.proposed_quote)
+                                : null,
+                            hasQuote:
+                              item.proposed_quote !== null && item.proposed_quote !== undefined,
+                            negotiate: false,
+                          })
+                        }
+                      >
+                        <Check className="w-3.5 h-3.5 mr-1" />
+                        <span>
+                          {item.proposed_quote !== null && item.proposed_quote !== undefined
+                            ? 'Accept & Book'
+                            : 'Accept Enquiry'}
+                        </span>
+                      </Button>
+                      {item.proposed_quote !== null && item.proposed_quote !== undefined && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            setPendingRespond({
+                              id: item.id,
+                              vendorName: item.vendor_name,
+                              action: 'CONFIRMED',
+                              proposedQuote: Number(item.proposed_quote),
+                              hasQuote: true,
+                              negotiate: true,
+                            })
+                          }
+                        >
+                          <MessageSquare className="w-3.5 h-3.5 mr-1" />
+                          <span>Accept &amp; Negotiate</span>
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          setPendingRespond({
+                            id: item.id,
+                            vendorName: item.vendor_name,
+                            action: 'DECLINED',
+                            hasQuote:
+                              item.proposed_quote !== null && item.proposed_quote !== undefined,
+                          })
+                        }
+                      >
+                        <X className="w-3.5 h-3.5 mr-1" />
+                        <span>Decline</span>
+                      </Button>
+                    </>
+                  )}
 
                   {item.status === 'CONFIRMED' && (
                     <Button
@@ -425,6 +573,43 @@ export function ProjectVendorsTab({ projectId, eventCity }: ProjectVendorsTabPro
                   </button>
                 </div>
               </div>
+
+              {Boolean(item.marketplace_submitted_at) &&
+                (item.proposed_quote != null || item.marketplace_message) && (
+                  <div className="rounded-xl bg-[#FAF0F4]/60 border border-[#DFC0CB] px-4 py-3 space-y-1.5 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 font-bold text-[#762D46]">
+                        <MessageSquare className="w-3.5 h-3.5" />
+                        <span>
+                          {item.proposed_quote != null
+                            ? 'Vendor Quotation Details'
+                            : 'Vendor Marketplace Enquiry'}
+                        </span>
+                      </span>
+                      {item.marketplace_submitted_at && (
+                        <span className="text-[11px] text-[#75666D]">
+                          Submitted {new Date(item.marketplace_submitted_at).toLocaleString()}
+                        </span>
+                      )}
+                    </div>
+                    {item.proposed_quote != null && (
+                      <p className="text-sm font-bold text-[#30232A]">
+                        Proposed Quote:{' '}
+                        <span className="text-[#762D46]">
+                          {eventCurrency ? `${eventCurrency} ` : '₹'}
+                          {Number(item.proposed_quote).toLocaleString('en-IN', {
+                            maximumFractionDigits: 2,
+                          })}
+                        </span>
+                      </p>
+                    )}
+                    {item.marketplace_message && (
+                      <p className="whitespace-pre-wrap break-words text-[#30232A] leading-relaxed">
+                        {item.marketplace_message}
+                      </p>
+                    )}
+                  </div>
+                )}
 
               {item.review && (item.review.tags.length > 0 || item.review.comment) && (
                 <div className="rounded-xl bg-[#FDF9FA] border border-[#E9DDE1] px-3.5 py-2.5 space-y-1.5 text-xs">
@@ -546,6 +731,73 @@ export function ProjectVendorsTab({ projectId, eventCity }: ProjectVendorsTabPro
           }
         }}
       />
+      <ConfirmActionModal
+        open={Boolean(pendingRespond)}
+        variant={pendingRespond?.action === 'DECLINED' ? 'danger' : 'primary'}
+        title={
+          pendingRespond?.action === 'CONFIRMED'
+            ? pendingRespond.negotiate
+              ? 'Accept request & negotiate price?'
+              : pendingRespond.hasQuote
+                ? 'Accept this quotation?'
+                : 'Accept this enquiry?'
+            : pendingRespond?.hasQuote
+              ? 'Decline this quotation?'
+              : 'Decline this enquiry?'
+        }
+        description={
+          pendingRespond?.action === 'CONFIRMED' ? (
+            pendingRespond.negotiate ? (
+              <>
+                Accept <strong className="text-[#30232A]">{pendingRespond.vendorName}</strong> for
+                this event <strong>without locking the price yet</strong>? Chat will open in Sent
+                Inquiries so you can send a counter-offer or discuss pricing directly.
+              </>
+            ) : (
+              <>
+                Confirm <strong className="text-[#30232A]">{pendingRespond.vendorName}</strong> for
+                this event
+                {pendingRespond.proposedQuote != null
+                  ? ` with agreed budget ${eventCurrency ? `${eventCurrency} ` : '₹'}${pendingRespond.proposedQuote.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
+                  : ''}
+                ? This opens a direct chat thread and notifies the partner.
+              </>
+            )
+          ) : (
+            <>
+              Decline the {pendingRespond?.hasQuote ? 'quotation' : 'enquiry'} from{' '}
+              <strong className="text-[#30232A]">{pendingRespond?.vendorName}</strong>? They will be
+              notified.
+            </>
+          )
+        }
+        confirmLabel={
+          pendingRespond?.action === 'CONFIRMED'
+            ? pendingRespond.negotiate
+              ? 'Yes, Accept & Open Chat'
+              : pendingRespond.hasQuote
+                ? 'Yes, Accept & Book'
+                : 'Yes, Accept Enquiry'
+            : 'Yes, Decline'
+        }
+        isLoading={respondMutation.isPending}
+        onCancel={() => setPendingRespond(null)}
+        onConfirm={() => {
+          if (!pendingRespond) return;
+          respondMutation.mutate({
+            assignmentId: pendingRespond.id,
+            status: pendingRespond.action,
+            negotiate: pendingRespond.negotiate,
+            agreed_budget:
+              pendingRespond.action === 'CONFIRMED' &&
+              !pendingRespond.negotiate &&
+              pendingRespond.proposedQuote != null
+                ? pendingRespond.proposedQuote
+                : undefined,
+          });
+        }}
+      />
+
       <ConfirmActionModal
         open={Boolean(pendingComplete)}
         variant="primary"
