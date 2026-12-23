@@ -956,6 +956,29 @@ class VendorInquiryReplyView(APIView):
 
         with transaction.atomic():
             inquiry = get_object_or_404(inquiry_qs.select_for_update(of=("self",)))
+            from projects.models import EventProject, EventVendor
+
+            if inquiry.project_id:
+                proj_status = inquiry.project.status
+                if proj_status == EventProject.Status.COMPLETED:
+                    return Response(
+                        {"detail": "This event is completed. Conversation history is read-only."},
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
+                if proj_status == EventProject.Status.CANCELLED:
+                    return Response(
+                        {"detail": "This event was cancelled. Conversation history is read-only."},
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
+                assignment = EventVendor.objects.filter(
+                    project_id=inquiry.project_id,
+                    partner_id=inquiry.vendor.user_id,
+                ).values_list("status", flat=True).first()
+                if assignment == EventVendor.BookingStatus.COMPLETED:
+                    return Response(
+                        {"detail": "This assignment is completed. Conversation history is read-only."},
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
             if not sender_display:
                 sender_display = inquiry.sender_name
 
@@ -1060,6 +1083,23 @@ class VendorInquiryQuotationActionView(APIView):
 
         with transaction.atomic():
             inquiry = get_object_or_404(inquiry_qs.select_for_update(of=("self",)))
+            if inquiry.project_id:
+                from projects.models import EventProject
+
+                if inquiry.project.status in (EventProject.Status.COMPLETED, EventProject.Status.CANCELLED):
+                    return Response(
+                        {"detail": "This event is closed. Quotations can no longer be modified."},
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
+                assignment_status = EventVendor.objects.filter(
+                    project_id=inquiry.project_id,
+                    partner_id=inquiry.vendor.user_id,
+                ).values_list("status", flat=True).first()
+                if assignment_status == EventVendor.BookingStatus.COMPLETED:
+                    return Response(
+                        {"detail": "This assignment is completed. Quotations can no longer be modified."},
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
             reply = get_object_or_404(
                 VendorInquiryReply.objects.select_for_update(),
                 id=reply_id,

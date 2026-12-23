@@ -841,6 +841,8 @@ class VendorInquirySerializer(serializers.ModelSerializer):
     status_display = serializers.CharField(source="get_status_display", read_only=True)
     replies = VendorInquiryReplySerializer(many=True, read_only=True)
     budget_fit_context = serializers.SerializerMethodField()
+    is_read_only = serializers.SerializerMethodField()
+    read_only_reason = serializers.SerializerMethodField()
 
     class Meta:
         model = VendorInquiry
@@ -852,6 +854,8 @@ class VendorInquirySerializer(serializers.ModelSerializer):
             "vendor_phone",
             "project_id",
             "project_name",
+            "is_read_only",
+            "read_only_reason",
             "sender_name",
             "sender_email",
             "sender_phone",
@@ -879,6 +883,8 @@ class VendorInquirySerializer(serializers.ModelSerializer):
             "vendor_phone",
             "project_id",
             "project_name",
+            "is_read_only",
+            "read_only_reason",
             "budget_fit_context",
             "unread_for_vendor",
             "unread_for_sender",
@@ -888,6 +894,33 @@ class VendorInquirySerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
+
+    def _get_read_only_info(self, obj: VendorInquiry) -> tuple[bool, str]:
+        if not obj.project_id or obj.project is None:
+            return False, ""
+        from projects.models import EventProject, EventVendor
+
+        if obj.project.status == EventProject.Status.COMPLETED:
+            return True, "This event is completed. Conversation history is preserved in read-only mode."
+        if obj.project.status == EventProject.Status.CANCELLED:
+            return True, "This event was cancelled. Conversation history is preserved in read-only mode."
+        assignment_status = (
+            EventVendor.objects.filter(
+                project_id=obj.project_id,
+                partner_id=obj.vendor.user_id,
+            )
+            .values_list("status", flat=True)
+            .first()
+        )
+        if assignment_status == EventVendor.BookingStatus.COMPLETED:
+            return True, "This assignment is completed. Conversation history is preserved in read-only mode."
+        return False, ""
+
+    def get_is_read_only(self, obj: VendorInquiry) -> bool:
+        return self._get_read_only_info(obj)[0]
+
+    def get_read_only_reason(self, obj: VendorInquiry) -> str:
+        return self._get_read_only_info(obj)[1]
 
     def get_budget_fit_context(self, obj: VendorInquiry) -> dict[str, Any] | None:
         """

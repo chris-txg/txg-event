@@ -7,6 +7,7 @@ from projects.views import (
     EventMarketplaceQuotaView,
     EventProjectDetailView,
     EventProjectDocumentDeleteView,
+    EventProjectLifecycleView,
     EventProjectListCreateView,
     EventProjectReviewCreateView,
     EventProjectReviewUpdateView,
@@ -24,6 +25,7 @@ urlpatterns = [
     path("api/projects/", EventProjectListCreateView.as_view(), name="project_list_create"),
     path("api/projects/pending-reviews/", HostPendingReviewsView.as_view(), name="host_pending_reviews"),
     path("api/projects/<uuid:id>/", EventProjectDetailView.as_view(), name="project_detail"),
+    path("api/projects/<uuid:id>/lifecycle/", EventProjectLifecycleView.as_view(), name="project_lifecycle"),
     path("api/projects/<uuid:id>/reviews/", EventProjectReviewCreateView.as_view(), name="project_reviews_create"),
     path(
         "api/projects/<uuid:id>/reviews/<uuid:review_id>/",

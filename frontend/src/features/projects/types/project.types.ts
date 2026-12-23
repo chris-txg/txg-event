@@ -6,13 +6,14 @@ export interface SupportingDocument {
   uploaded_at: string;
 }
 
-export type ProjectStatus = 'draft' | 'created';
+export type ProjectStatus = 'draft' | 'created' | 'closed' | 'completed' | 'cancelled';
 export type ProjectVisibility = 'public' | 'private';
 
 export interface EventProjectListItem {
   id: string;
   project_name: string;
   status: ProjectStatus;
+  status_display?: string;
   visibility?: ProjectVisibility;
   event_segment: string;
   event_category: string;
@@ -22,6 +23,10 @@ export interface EventProjectListItem {
   event_city: string;
   event_country: string;
   proposed_date?: string | null;
+  event_end_date?: string | null;
+  closed_at?: string | null;
+  completed_at?: string | null;
+  cancelled_at?: string | null;
   created_at: string;
   updated_at: string;
 }

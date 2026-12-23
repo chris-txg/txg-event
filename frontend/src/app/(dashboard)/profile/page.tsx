@@ -7,6 +7,7 @@ import { ProfileHeader } from '@/features/profile/components/ProfileHeader';
 import { CustomerProfileCard } from '@/features/profile/components/CustomerProfileCard';
 import { PartnerBusinessProfileEditor } from '@/features/profile/components/PartnerBusinessProfileEditor';
 import { ChangePasswordForm } from '@/features/profile/components/ChangePasswordForm';
+import { VendorReviewsSection } from '@/features/vendors/components/VendorReviewsSection';
 import { Spinner } from '@/components/ui/Spinner';
 import { Button } from '@/components/ui/Button';
 import { User as UserIcon } from 'lucide-react';
@@ -82,7 +83,10 @@ export default function ProfilePage() {
         )}
 
         {partnerProfile && (
-          <PartnerBusinessProfileEditor profile={partnerProfile} audience={isManager ? 'event_managers' : 'service_providers'} onProfileUpdated={refreshSession} />
+          <>
+            <PartnerBusinessProfileEditor profile={partnerProfile} audience={isManager ? 'event_managers' : 'service_providers'} onProfileUpdated={refreshSession} />
+            <VendorReviewsSection vendorId={partnerProfile.id} />
+          </>
         )}
 
         {/* Security / Change Password */}

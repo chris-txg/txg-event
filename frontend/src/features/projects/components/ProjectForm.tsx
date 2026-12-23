@@ -133,6 +133,7 @@ export function ProjectForm({
         'event_city',
         'event_locality',
         'proposed_date',
+        'event_end_date',
         'duration',
         'expected_attendance',
         'target_audience',
@@ -188,7 +189,7 @@ export function ProjectForm({
   } = useForm<ProjectFormData>({
     resolver: zodResolver(projectFormSchema),
     defaultValues: {
-      status: initialData?.status ?? 'created',
+      status: initialData?.status === 'draft' ? 'draft' : 'created',
       visibility: initialData?.visibility ?? 'public',
       project_name: initialData?.project_name ?? '',
       event_category: initialData?.event_category ?? '',
@@ -203,6 +204,7 @@ export function ProjectForm({
       event_locality: initialData?.event_locality ?? '',
       event_format: initialData?.event_format ?? '',
       proposed_date: initialData?.proposed_date ?? '',
+      event_end_date: initialData?.event_end_date ?? '',
       duration: initialData?.duration ?? '',
       expected_attendance:
         initialData?.expected_attendance !== undefined && initialData?.expected_attendance !== null
@@ -297,6 +299,7 @@ export function ProjectForm({
     if (data.event_locality) fd.append('event_locality', data.event_locality.trim());
     if (data.event_format) fd.append('event_format', data.event_format.trim());
     if (data.proposed_date) fd.append('proposed_date', data.proposed_date);
+    if (data.event_end_date) fd.append('event_end_date', data.event_end_date);
     if (data.duration) fd.append('duration', data.duration.trim());
     if (data.expected_attendance !== undefined && data.expected_attendance !== null && data.expected_attendance !== '') {
       fd.append('expected_attendance', String(data.expected_attendance));
@@ -907,6 +910,22 @@ export function ProjectForm({
               />
               {errors.proposed_date && (
                 <p className="text-xs text-rose-600 font-medium mt-1 leading-tight">{errors.proposed_date.message}</p>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-[#30232A]">
+                Event End Date <span className="text-stone-400 font-normal">(Optional)</span>
+              </label>
+              <input
+                type="date"
+                min={watch('proposed_date') || (mode === 'create' ? minDate : undefined)}
+                aria-invalid={Boolean(errors.event_end_date)}
+                {...register('event_end_date')}
+                className={getFieldClass(Boolean(errors.event_end_date), 'text-xs sm:text-sm')}
+              />
+              {errors.event_end_date && (
+                <p className="text-xs text-rose-600 font-medium mt-1 leading-tight">{errors.event_end_date.message}</p>
               )}
             </div>
 

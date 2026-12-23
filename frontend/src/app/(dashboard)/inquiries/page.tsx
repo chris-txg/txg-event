@@ -978,6 +978,15 @@ function InquiriesContent() {
                 </div>
 
                 {/* Reply & OLX-Style Quotation Composer */}
+                {selectedInquiry.is_read_only ? (
+                  <div className="rounded-xl border border-stone-200 bg-stone-50 px-4 py-3 text-xs text-stone-700">
+                    <p className="font-semibold text-stone-900">Read-only conversation</p>
+                    <p className="mt-0.5">
+                      {selectedInquiry.read_only_reason ||
+                        'This event is completed — conversation history is preserved in read-only mode.'}
+                    </p>
+                  </div>
+                ) : (
                 <form
                   onSubmit={handleComposerSubmit}
                   className="pt-3 border-t border-[#F8EFF2] space-y-3"
@@ -1093,6 +1102,7 @@ function InquiriesContent() {
                     </div>
                   )}
                 </form>
+                )}
               </div>
             ) : (
               <div className="bg-white rounded-2xl border border-[#E9DDE1] p-12 text-center text-xs text-[#75666D]">

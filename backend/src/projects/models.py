@@ -19,7 +19,10 @@ def project_document_upload_path(instance: Any, filename: str) -> str:
 class EventProject(models.Model):
     class Status(models.TextChoices):
         DRAFT = "draft", "Draft"
-        CREATED = "created", "Created"
+        CREATED = "created", "Open"
+        CLOSED = "closed", "Enquiries Closed"
+        COMPLETED = "completed", "Completed"
+        CANCELLED = "cancelled", "Cancelled"
 
     class Visibility(models.TextChoices):
         PUBLIC = "public", "Public"
@@ -67,10 +70,15 @@ class EventProject(models.Model):
 
     # C. Proposed event details
     proposed_date = models.DateField(null=True, blank=True)
+    event_end_date = models.DateField(null=True, blank=True)
     duration = models.CharField(max_length=100, blank=True, default="")
     expected_attendance = models.CharField(max_length=100, blank=True, default="")
     event_format = models.CharField(max_length=100, blank=True, default="")
     target_audience = models.TextField(blank=True, default="")
+
+    closed_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    cancelled_at = models.DateTimeField(null=True, blank=True)
 
     # D. Budget and services
     estimated_budget_range = models.CharField(max_length=120, blank=True, default="")
@@ -92,6 +100,7 @@ class EventProject(models.Model):
         indexes = [
             models.Index(fields=["owner", "status", "-created_at"]),
             models.Index(fields=["status", "visibility", "event_city"]),
+            models.Index(fields=["status", "visibility", "proposed_date"]),
             GinIndex(fields=["required_services"]),
         ]
 
@@ -99,6 +108,14 @@ class EventProject(models.Model):
         return f"{self.project_name} ({self.get_status_display()})"
 
     def clean(self) -> None:
+        if (
+            self.proposed_date
+            and self.event_end_date
+            and self.proposed_date > self.event_end_date
+        ):
+            raise ValidationError(
+                {"event_end_date": "Event end date cannot be earlier than the start date."}
+            )
         if (
             self.research_start_date
             and self.research_end_date

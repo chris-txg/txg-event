@@ -59,6 +59,7 @@ export const projectFormSchema = z
     event_locality: z.string().trim().max(255).optional(),
     event_format: z.string().trim().max(50).optional(),
     proposed_date: z.string().trim().optional(),
+    event_end_date: z.string().trim().optional(),
     duration: z
       .string()
       .trim()
@@ -203,6 +204,16 @@ export const projectFormSchema = z
           code: z.ZodIssueCode.custom,
           message: 'Proposed event date cannot be in the past',
           path: ['proposed_date'],
+        });
+      }
+    }
+
+    if (data.proposed_date && data.event_end_date) {
+      if (data.event_end_date < data.proposed_date) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Event end date must be on or after the event start date',
+          path: ['event_end_date'],
         });
       }
     }

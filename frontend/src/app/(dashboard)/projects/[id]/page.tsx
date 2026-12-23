@@ -30,11 +30,13 @@ import {
 import { Spinner } from '@/components/ui/Spinner';
 import { Button } from '@/components/ui/Button';
 import { BackButton } from '@/components/ui/BackButton';
+import { ConfirmActionModal } from '@/components/ui/ConfirmActionModal';
 import { useToast } from '@/components/ui/Toast';
 import { ProjectSurveysTab } from '@/features/surveys/components/ProjectSurveysTab';
 import { ProjectVendorsTab } from '@/features/vendors/components/ProjectVendorsTab';
 import { EventJourneyWorkspace } from '@/features/projects/components/EventJourneyWorkspace';
-import { APP_ROUTES } from '@/config/endpoints';
+import { APP_ROUTES, BFF_ENDPOINTS } from '@/config/endpoints';
+import { bffFetch } from '@/lib/api/bff-client';
 
 function ProjectWorkspaceContent() {
   const params = useParams();
@@ -51,6 +53,9 @@ function ProjectWorkspaceContent() {
   );
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [pendingLifecycle, setPendingLifecycle] = useState<
+    'close_enquiries' | 'reopen_enquiries' | 'complete' | 'cancel' | null
+  >(null);
 
   const {
     data: project,
@@ -80,6 +85,45 @@ function ProjectWorkspaceContent() {
     { id: 'surveys', label: 'Surveys' },
     { id: 'vendors', label: 'Vendors & Budget' },
   ];
+
+  const lifecycleMutation = useMutation({
+    mutationFn: async (action: 'close_enquiries' | 'reopen_enquiries' | 'complete' | 'cancel') => {
+      const res = await bffFetch<{ status: string; status_display: string }>(
+        BFF_ENDPOINTS.PROJECTS.LIFECYCLE(id),
+        {
+          method: 'POST',
+          body: JSON.stringify({ action }),
+        }
+      );
+      if (!res.ok || !res.data) {
+        const msg =
+          typeof res.error === 'object' && res.error && 'detail' in res.error
+            ? String((res.error as { detail: unknown }).detail)
+            : 'Could not update event status.';
+        throw new Error(msg);
+      }
+      return res.data;
+    },
+    onSuccess: (_data, action) => {
+      setPendingLifecycle(null);
+      queryClient.invalidateQueries({ queryKey: ['project', id] });
+      queryClient.invalidateQueries({ queryKey: ['projects'] });
+      queryClient.invalidateQueries({ queryKey: ['project-vendors', id] });
+      queryClient.invalidateQueries({ queryKey: ['vendor-inquiries'] });
+      queryClient.invalidateQueries({ queryKey: ['host-pending-reviews'] });
+      const messages: Record<typeof action, string> = {
+        close_enquiries: 'Marketplace enquiries closed. Confirmed bookings & chats remain active.',
+        reopen_enquiries: 'Marketplace enquiries reopened.',
+        complete: 'Event marked as completed. Chats are now read-only and preserved.',
+        cancel: 'Event cancelled. Associated partners have been notified.',
+      };
+      toast.success(messages[action]);
+    },
+    onError: (err: Error) => {
+      setPendingLifecycle(null);
+      toast.error(err.message || 'Could not update event status.');
+    },
+  });
 
   const deleteMutation = useMutation({
     mutationFn: async () => {
@@ -156,15 +200,31 @@ function ProjectWorkspaceContent() {
               <span className="text-xs font-medium text-[#75666D]">
                 {project.event_segment || 'General'} &bull; {project.event_category || 'Event'}
               </span>
-              {project.status === 'draft' ? (
+              {project.status === 'draft' && (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
                   <Clock className="w-3 h-3 text-amber-600" />
                   Draft
                 </span>
-              ) : (
+              )}
+              {project.status === 'created' && (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
-                  Created
+                  Open
+                </span>
+              )}
+              {project.status === 'closed' && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-900 border border-amber-200">
+                  Enquiries Closed
+                </span>
+              )}
+              {project.status === 'completed' && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-stone-100 text-stone-800 border border-stone-300">
+                  Completed
+                </span>
+              )}
+              {project.status === 'cancelled' && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
+                  Cancelled
                 </span>
               )}
               {project.visibility === 'private' ? (
@@ -185,10 +245,47 @@ function ProjectWorkspaceContent() {
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs text-[#75666D] hidden md:inline">
             Created on {new Date(project.created_at).toLocaleDateString()}
           </span>
+          {project.status === 'created' && (
+            <button
+              type="button"
+              onClick={() => setPendingLifecycle('close_enquiries')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 hover:bg-amber-100 text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+            >
+              <span>Close Enquiries</span>
+            </button>
+          )}
+          {project.status === 'closed' && (
+            <button
+              type="button"
+              onClick={() => setPendingLifecycle('reopen_enquiries')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-50 border border-sky-200 text-sky-900 hover:bg-sky-100 text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+            >
+              <span>Reopen Enquiries</span>
+            </button>
+          )}
+          {(project.status === 'created' || project.status === 'closed') && (
+            <>
+              <button
+                type="button"
+                onClick={() => setPendingLifecycle('complete')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 hover:bg-emerald-100 text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>Mark Completed</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingLifecycle('cancel')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+              >
+                <span>Cancel Event</span>
+              </button>
+            </>
+          )}
           <Link
             href={`/projects/${project.id}/edit`}
             className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-white border border-[#E9DDE1] text-stone-700 hover:bg-[#F8EFF2] hover:text-[#762D46] text-xs font-semibold shadow-xs transition-colors"
@@ -439,6 +536,10 @@ function ProjectWorkspaceContent() {
                 <p className="font-semibold text-[#30232A] mt-0.5">{project.proposed_date || '—'}</p>
               </div>
               <div>
+                <p className="text-[#75666D] font-medium">Event End Date</p>
+                <p className="font-semibold text-[#30232A] mt-0.5">{project.event_end_date || '—'}</p>
+              </div>
+              <div>
                 <p className="text-[#75666D] font-medium">Duration</p>
                 <p className="font-semibold text-[#30232A] mt-0.5">{project.duration || '—'}</p>
               </div>
@@ -631,6 +732,43 @@ function ProjectWorkspaceContent() {
           </div>
         </div>
       )}
+
+      <ConfirmActionModal
+        open={Boolean(pendingLifecycle)}
+        variant={pendingLifecycle === 'cancel' ? 'danger' : 'primary'}
+        title={
+          pendingLifecycle === 'close_enquiries'
+            ? 'Close marketplace enquiries?'
+            : pendingLifecycle === 'reopen_enquiries'
+              ? 'Reopen marketplace enquiries?'
+              : pendingLifecycle === 'complete'
+                ? 'Mark this event as completed?'
+                : 'Cancel this event?'
+        }
+        description={
+          pendingLifecycle === 'close_enquiries'
+            ? 'New marketplace enquiries and quotations will be blocked, while existing bookings and chats stay active.'
+            : pendingLifecycle === 'reopen_enquiries'
+              ? 'This event will accept new marketplace enquiries and quotations again.'
+              : pendingLifecycle === 'complete'
+                ? 'All confirmed vendor assignments will be marked completed, chats will become read-only, history will be preserved, and partner ratings will unlock.'
+                : 'Associated partners will be notified and all history, quotations, and messages will remain preserved in read-only mode.'
+        }
+        confirmLabel={
+          pendingLifecycle === 'close_enquiries'
+            ? 'Yes, Close Enquiries'
+            : pendingLifecycle === 'reopen_enquiries'
+              ? 'Yes, Reopen'
+              : pendingLifecycle === 'complete'
+                ? 'Yes, Mark Completed'
+                : 'Yes, Cancel Event'
+        }
+        isLoading={lifecycleMutation.isPending}
+        onCancel={() => setPendingLifecycle(null)}
+        onConfirm={() => {
+          if (pendingLifecycle) lifecycleMutation.mutate(pendingLifecycle);
+        }}
+      />
     </div>
   );
 }

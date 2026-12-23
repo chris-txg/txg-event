@@ -40,13 +40,15 @@ def is_assignment_ratable(assignment: EventVendor) -> bool:
     - The host manually marked the assignment COMPLETED, OR
     - The assignment is CONFIRMED and the event's proposed_date has passed.
     """
-    if assignment.project.status == EventProject.Status.DRAFT:
+    if assignment.project.status in (EventProject.Status.DRAFT, EventProject.Status.CANCELLED):
         return False
     if assignment.status == EventVendor.BookingStatus.COMPLETED:
         return True
     if assignment.status == EventVendor.BookingStatus.CONFIRMED:
-        proposed_date = assignment.project.proposed_date
-        if proposed_date is not None and proposed_date < timezone.localdate():
+        if assignment.project.status == EventProject.Status.COMPLETED:
+            return True
+        effective_end = assignment.project.event_end_date or assignment.project.proposed_date
+        if effective_end is not None and effective_end < timezone.localdate():
             return True
     return False
 

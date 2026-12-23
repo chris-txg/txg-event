@@ -84,6 +84,7 @@ export const DJANGO_ENDPOINTS = {
     LIST_CREATE: '/api/projects/',
     PENDING_REVIEWS: '/api/projects/pending-reviews/',
     DETAIL: (projectId: string) => `/api/projects/${encodeURIComponent(projectId.trim())}/`,
+    LIFECYCLE: (projectId: string) => `/api/projects/${encodeURIComponent(projectId.trim())}/lifecycle/`,
     SURVEYS: (projectId: string, queryString?: string) =>
       `/api/projects/${encodeURIComponent(projectId.trim())}/surveys/${queryString ? `?${queryString}` : ''}`,
     DOCUMENT: (projectId: string, documentId: string) =>
@@ -238,6 +239,8 @@ export const BFF_ENDPOINTS = {
       `/api/projects/${encodeURIComponent(projectId.trim())}/reviews`,
     REVIEW_DETAIL: (projectId: string, reviewId: string) =>
       `/api/projects/${encodeURIComponent(projectId.trim())}/reviews/${encodeURIComponent(reviewId.trim())}`,
+    LIFECYCLE: (projectId: string) =>
+      `/api/projects/${encodeURIComponent(projectId.trim())}/lifecycle`,
   },
   CHATBOT: {
     CHAT: (surveyId: string) =>

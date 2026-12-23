@@ -225,6 +225,121 @@ class EventProjectDocumentDeleteView(APIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+class EventProjectLifecycleView(APIView):
+    """
+    Host-only endpoint to close/reopen marketplace enquiries, mark an event completed, or cancel it.
+    Preserves all bookings, quotations, and conversation history.
+    """
+    permission_classes = [permissions.IsAuthenticated, IsProjectOwnerOrStaff]
+
+    @transaction.atomic
+    def post(self, request: Request, id: Any) -> Response:
+        project = get_object_or_404(
+            EventProject.objects.select_for_update(),
+            id=id,
+        )
+        self.check_object_permissions(request, project)
+
+        action = str(request.data.get("action") or "").strip().lower()
+        now = timezone.now()
+        today = timezone.localdate()
+        effective_end_date = project.event_end_date or project.proposed_date
+
+        notify_title = ""
+        notify_message = ""
+
+        if action == "close_enquiries":
+            if project.status != EventProject.Status.CREATED:
+                return Response(
+                    {"detail": "Only open events can have enquiries closed."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            project.status = EventProject.Status.CLOSED
+            project.closed_at = now
+            project.save(update_fields=["status", "closed_at", "updated_at"])
+            notify_title = f"Enquiries closed for {project.project_name}"
+            notify_message = "The host closed marketplace enquiries for this event. Confirmed bookings and chats remain active."
+        elif action == "reopen_enquiries":
+            if project.status != EventProject.Status.CLOSED:
+                return Response(
+                    {"detail": "Only events with closed enquiries can be reopened."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if effective_end_date is not None and effective_end_date < today:
+                return Response(
+                    {"detail": "Cannot reopen enquiries after the event end date has passed."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            project.status = EventProject.Status.CREATED
+            project.closed_at = None
+            project.save(update_fields=["status", "closed_at", "updated_at"])
+        elif action == "complete":
+            if project.status not in (EventProject.Status.CREATED, EventProject.Status.CLOSED):
+                return Response(
+                    {"detail": "Only open or closed events can be marked as completed."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            project.status = EventProject.Status.COMPLETED
+            project.completed_at = now
+            if project.closed_at is None:
+                project.closed_at = now
+            project.save(update_fields=["status", "closed_at", "completed_at", "updated_at"])
+            EventVendor.objects.filter(
+                project=project,
+                status=EventVendor.BookingStatus.CONFIRMED,
+            ).update(status=EventVendor.BookingStatus.COMPLETED, updated_at=now)
+            notify_title = f"Event completed: {project.project_name}"
+            notify_message = "The host marked this event as completed. Conversations are now read-only and preserved in your history."
+        elif action == "cancel":
+            if project.status not in (EventProject.Status.CREATED, EventProject.Status.CLOSED):
+                return Response(
+                    {"detail": "Only open or closed events can be cancelled."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            project.status = EventProject.Status.CANCELLED
+            project.cancelled_at = now
+            if project.closed_at is None:
+                project.closed_at = now
+            project.save(update_fields=["status", "closed_at", "cancelled_at", "updated_at"])
+            notify_title = f"Event cancelled: {project.project_name}"
+            notify_message = "The host cancelled this event. All history and quotations remain preserved."
+        else:
+            return Response(
+                {"detail": "Invalid action. Use close_enquiries, reopen_enquiries, complete, or cancel."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if notify_title:
+            partner_ids = (
+                EventVendor.objects.filter(project=project)
+                .exclude(status=EventVendor.BookingStatus.DECLINED)
+                .values_list("partner_id", flat=True)
+                .distinct()
+            )
+            for pid in partner_ids:
+                if pid:
+                    create_notification(
+                        recipient_id=pid,
+                        category=NotificationCategory.PROJECT_REQUEST,
+                        title=notify_title,
+                        message=notify_message,
+                        link="/vendor-projects",
+                        metadata={"project_id": str(project.id), "action": action},
+                    )
+
+        return Response(
+            {
+                "id": str(project.id),
+                "status": project.status,
+                "status_display": project.get_status_display(),
+                "closed_at": project.closed_at,
+                "completed_at": project.completed_at,
+                "cancelled_at": project.cancelled_at,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
 class EventProjectSurveysListView(generics.ListAPIView):
     """List all surveys belonging to a specific Event Project."""
 
@@ -545,12 +660,18 @@ class VendorAssignmentActionView(APIView):
 class EventMarketplaceListView(generics.ListAPIView):
     permission_classes = (permissions.IsAuthenticated, IsMarketplacePartner)
     serializer_class = EventMarketplaceSerializer
-    queryset = EventProject.objects.filter(
-        status=EventProject.Status.CREATED,
-        visibility=EventProject.Visibility.PUBLIC,
-    ).order_by("-created_at", "id")
 
     def get_queryset(self):
+        today = timezone.localdate()
+        base_qs = EventProject.objects.filter(
+            status=EventProject.Status.CREATED,
+            visibility=EventProject.Visibility.PUBLIC,
+        ).filter(
+            Q(event_end_date__gte=today)
+            | Q(event_end_date__isnull=True, proposed_date__gte=today)
+            | Q(event_end_date__isnull=True, proposed_date__isnull=True)
+        ).order_by("-created_at", "id")
+
         filters = EventMarketplaceFiltersSerializer(data=self.request.query_params)
         filters.is_valid(raise_exception=True)
         lookups = {
@@ -559,7 +680,7 @@ class EventMarketplaceListView(generics.ListAPIView):
             "date_from": "proposed_date__gte",
             "date_to": "proposed_date__lte",
         }
-        queryset = super().get_queryset().filter(**{
+        queryset = base_qs.filter(**{
             lookup: filters.validated_data[name]
             for name, lookup in lookups.items()
             if filters.validated_data.get(name)
@@ -575,13 +696,18 @@ class EventMarketplaceDetailView(generics.RetrieveAPIView):
     permission_classes = (permissions.IsAuthenticated, IsMarketplacePartner)
     serializer_class = EventMarketplaceDetailSerializer
     lookup_url_kwarg = "project_id"
-    queryset = EventProject.objects.filter(
-        status=EventProject.Status.CREATED,
-        visibility=EventProject.Visibility.PUBLIC,
-    )
 
     def get_queryset(self):
-        return with_existing_assignment(super().get_queryset(), self.request.user)
+        today = timezone.localdate()
+        qs = EventProject.objects.filter(
+            status=EventProject.Status.CREATED,
+            visibility=EventProject.Visibility.PUBLIC,
+        ).filter(
+            Q(event_end_date__gte=today)
+            | Q(event_end_date__isnull=True, proposed_date__gte=today)
+            | Q(event_end_date__isnull=True, proposed_date__isnull=True)
+        )
+        return with_existing_assignment(qs, self.request.user)
 
 
 class EventMarketplaceQuotaView(APIView):
@@ -623,9 +749,17 @@ class EventMarketplaceEnquiryView(APIView):
                 project = get_object_or_404(
                     EventProject.objects.select_for_update(),
                     pk=project_id,
-                    status=EventProject.Status.CREATED,
-                    visibility=EventProject.Visibility.PUBLIC,
                 )
+                effective_end_date = project.event_end_date or project.proposed_date
+                if (
+                    project.status != EventProject.Status.CREATED
+                    or project.visibility != EventProject.Visibility.PUBLIC
+                    or (effective_end_date is not None and effective_end_date < timezone.localdate())
+                ):
+                    return Response(
+                        {"detail": "This event is no longer accepting new enquiries or quotations."},
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
                 if project.owner_id == partner.pk:
                     raise PermissionDenied("You cannot submit an enquiry for your own event.")
                 existing = EventVendor.objects.filter(project=project, partner=partner).first()

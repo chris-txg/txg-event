@@ -74,6 +74,33 @@ function EventCard({ item, userId, isResponding, onRespond }: {
           </span>
         </div>
 
+        {item.project_status && (
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+            <span className="text-muted font-medium">Event status:</span>
+            <span
+              className={`rounded-full border px-2 py-0.5 ${
+                item.project_status === 'completed'
+                  ? 'border-stone-300 bg-stone-100 text-stone-800'
+                  : item.project_status === 'closed'
+                    ? 'border-amber-200 bg-amber-50 text-amber-900'
+                    : item.project_status === 'cancelled'
+                      ? 'border-rose-200 bg-rose-50 text-rose-700'
+                      : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+              }`}
+            >
+              {item.project_status === 'created'
+                ? 'Open'
+                : item.project_status === 'closed'
+                  ? 'Enquiries Closed'
+                  : item.project_status === 'completed'
+                    ? 'Completed'
+                    : item.project_status === 'cancelled'
+                      ? 'Cancelled'
+                      : item.project_status_display || item.project_status}
+            </span>
+          </div>
+        )}
+
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0 flex-1 basis-40">
             <h2 className="break-words text-lg font-bold text-burgundy-deep">

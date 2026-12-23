@@ -148,6 +148,8 @@ export interface VendorInquiry {
   vendor_phone?: string;
   project_id?: string | null;
   project_name?: string | null;
+  is_read_only?: boolean;
+  read_only_reason?: string;
   sender_name: string;
   sender_email: string;
   sender_phone: string;
@@ -239,10 +241,13 @@ export interface VendorProjectAssignment {
   id: string;
   project_id: string;
   project_name: string;
+  project_status?: string;
+  project_status_display?: string;
   project_created_at: string;
   event_city: string;
   event_country: string;
   proposed_date?: string | null;
+  event_end_date?: string | null;
   event_format?: string;
   organiser_name?: string;
   service_type: string;

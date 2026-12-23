@@ -125,6 +125,30 @@ function VendorProjectDetailContent() {
               >
                 {detail.status_display || detail.status}
               </span>
+              {detail.project_status && (
+                <span
+                  className={`px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
+                    detail.project_status === 'completed'
+                      ? 'bg-stone-100 text-stone-800 border-stone-300'
+                      : detail.project_status === 'closed'
+                        ? 'bg-amber-50 text-amber-900 border-amber-200'
+                        : detail.project_status === 'cancelled'
+                          ? 'bg-rose-50 text-rose-700 border-rose-200'
+                          : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                  }`}
+                >
+                  Event:{' '}
+                  {detail.project_status === 'created'
+                    ? 'Open'
+                    : detail.project_status === 'closed'
+                      ? 'Enquiries Closed'
+                      : detail.project_status === 'completed'
+                        ? 'Completed'
+                        : detail.project_status === 'cancelled'
+                          ? 'Cancelled'
+                          : detail.project_status_display || detail.project_status}
+                </span>
+              )}
             </div>
             <h1 className="text-2xl font-bold text-[#30232A] flex items-center gap-2">
               <FolderKanban className="w-6 h-6 text-[#762D46]" />

@@ -64,6 +64,7 @@ class EventProjectDocumentSerializer(serializers.ModelSerializer):
 
 class EventProjectListSerializer(serializers.ModelSerializer):
     owner_username = serializers.CharField(source="owner.username", read_only=True)
+    status_display = serializers.CharField(source="get_status_display", read_only=True)
     survey_count = serializers.IntegerField(read_only=True)
     document_count = serializers.IntegerField(read_only=True)
 
@@ -73,6 +74,7 @@ class EventProjectListSerializer(serializers.ModelSerializer):
             "id",
             "project_name",
             "status",
+            "status_display",
             "visibility",
             "event_segment",
             "event_category",
@@ -81,6 +83,10 @@ class EventProjectListSerializer(serializers.ModelSerializer):
             "event_city",
             "event_format",
             "proposed_date",
+            "event_end_date",
+            "closed_at",
+            "completed_at",
+            "cancelled_at",
             "currency",
             "estimated_budget_range",
             "required_services",
@@ -125,10 +131,14 @@ class EventProjectDetailSerializer(serializers.ModelSerializer):
             "organiser_region",
             # C. Proposed event details
             "proposed_date",
+            "event_end_date",
             "duration",
             "expected_attendance",
             "event_format",
             "target_audience",
+            "closed_at",
+            "completed_at",
+            "cancelled_at",
             # D. Budget and services
             "estimated_budget_range",
             "currency",
@@ -182,6 +192,7 @@ class EventProjectCreateUpdateSerializer(serializers.ModelSerializer):
             "organiser_region",
             # C. Proposed event details
             "proposed_date",
+            "event_end_date",
             "duration",
             "expected_attendance",
             "event_format",
@@ -682,9 +693,12 @@ class EventVendorBudgetSummarySerializer(serializers.Serializer):
 class VendorAssignmentSerializer(EventVendorWorkflowSerializer):
     """Serializer for a vendor viewing the event projects they are assigned to."""
     project_name = serializers.CharField(source="project.project_name", read_only=True)
+    project_status = serializers.CharField(source="project.status", read_only=True)
+    project_status_display = serializers.CharField(source="project.get_status_display", read_only=True)
     event_city = serializers.CharField(source="project.event_city", read_only=True)
     event_country = serializers.CharField(source="project.event_country", read_only=True)
     proposed_date = serializers.DateField(source="project.proposed_date", read_only=True)
+    event_end_date = serializers.DateField(source="project.event_end_date", read_only=True)
     event_format = serializers.CharField(source="project.event_format", read_only=True)
     organiser_name = serializers.CharField(source="project.organiser_name", read_only=True)
     official_email = serializers.EmailField(source="project.official_email", read_only=True)
@@ -696,9 +710,12 @@ class VendorAssignmentSerializer(EventVendorWorkflowSerializer):
             "id",
             "project_id",
             "project_name",
+            "project_status",
+            "project_status_display",
             "event_city",
             "event_country",
             "proposed_date",
+            "event_end_date",
             "event_format",
             "organiser_name",
             "official_email",
@@ -730,6 +747,8 @@ class VendorAssignmentSerializer(EventVendorWorkflowSerializer):
 class VendorProjectDetailSerializer(EventVendorWorkflowSerializer):
     """Non-confidential project brief for an assigned vendor."""
     project_name = serializers.CharField(source="project.project_name", read_only=True)
+    project_status = serializers.CharField(source="project.status", read_only=True)
+    project_status_display = serializers.CharField(source="project.get_status_display", read_only=True)
     event_segment = serializers.CharField(source="project.event_segment", read_only=True)
     event_category = serializers.CharField(source="project.event_category", read_only=True)
     event_subcategory = serializers.CharField(source="project.event_subcategory", read_only=True)
@@ -742,6 +761,7 @@ class VendorProjectDetailSerializer(EventVendorWorkflowSerializer):
     event_city = serializers.CharField(source="project.event_city", read_only=True)
     event_locality = serializers.CharField(source="project.event_locality", read_only=True)
     proposed_date = serializers.DateField(source="project.proposed_date", read_only=True)
+    event_end_date = serializers.DateField(source="project.event_end_date", read_only=True)
     duration = serializers.CharField(source="project.duration", read_only=True)
     expected_attendance = serializers.CharField(source="project.expected_attendance", read_only=True)
     event_format = serializers.CharField(source="project.event_format", read_only=True)
@@ -755,6 +775,8 @@ class VendorProjectDetailSerializer(EventVendorWorkflowSerializer):
             "id",
             "project_id",
             "project_name",
+            "project_status",
+            "project_status_display",
             "event_segment",
             "event_category",
             "event_subcategory",
@@ -767,6 +789,7 @@ class VendorProjectDetailSerializer(EventVendorWorkflowSerializer):
             "event_city",
             "event_locality",
             "proposed_date",
+            "event_end_date",
             "duration",
             "expected_attendance",
             "event_format",
