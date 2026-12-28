@@ -228,13 +228,14 @@ function InquiriesContent() {
   const searchParams = useSearchParams();
   const initialInquiryParam = searchParams.get('inquiry');
   const initialVendorParam = searchParams.get('vendor');
+  const selectionTarget = JSON.stringify([initialInquiryParam, initialVendorParam]);
 
   const { user, isLoading: isAuthLoading } = useAuth();
   const queryClient = useQueryClient();
   const toast = useToast();
   const isVendor = isPartnerAccount(user);
 
-  const [selectedInquiryId, setSelectedInquiryId] = useState<string | null>(initialInquiryParam);
+  const [selection, setSelection] = useState<{ target: string; inquiryId: string | null }>();
   const [copiedPhone, setCopiedPhone] = useState(false);
   const [composerMode, setComposerMode] = useState<'message' | 'quotation'>('message');
   const [replyText, setReplyText] = useState('');
@@ -278,8 +279,8 @@ function InquiriesContent() {
 
   const { data: inquiries = [], isLoading, isError, error, refetch } = useQuery<VendorInquiry[]>({
     queryKey: ['vendor-inquiries', user?.id],
-    queryFn: async () => {
-      const res = await vendorClientService.getInquiries();
+    queryFn: async ({ signal }) => {
+      const res = await vendorClientService.getInquiries({ signal });
       if (!res.ok || !res.data) {
         const msg =
           typeof res.error === 'object' && res.error && 'detail' in res.error
@@ -291,23 +292,14 @@ function InquiriesContent() {
     },
     enabled: Boolean(user?.id),
     refetchOnMount: 'always',
-    refetchInterval: 30 * 1000,
   });
 
-  // Auto-select inquiry from query params (?inquiry=... or ?vendor=...)
-  useEffect(() => {
-    if (!inquiries.length) return;
-    if (initialInquiryParam && inquiries.some((inq) => inq.id === initialInquiryParam)) {
-      setSelectedInquiryId(initialInquiryParam);
-      return;
-    }
-    if (initialVendorParam && !selectedInquiryId) {
-      const match = inquiries.find((inq) => inq.vendor_id === initialVendorParam);
-      if (match) {
-        setSelectedInquiryId(match.id);
-      }
-    }
-  }, [inquiries, initialInquiryParam, initialVendorParam, selectedInquiryId]);
+  const selectedInquiryId = selection?.target === selectionTarget
+    ? selection.inquiryId
+    : initialInquiryParam ?? inquiries.find((inquiry) => inquiry.vendor_id === initialVendorParam)?.id ?? null;
+  const setSelectedInquiryId = (inquiryId: string | null) => {
+    setSelection({ target: selectionTarget, inquiryId });
+  };
 
   const markReadMutation = useMutation({
     mutationFn: async (inquiryId: string) => {

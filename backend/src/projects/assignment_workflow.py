@@ -1,6 +1,7 @@
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
+from accounts.inquiry_realtime import notify_inquiry_changed
 from accounts.models import InquiryStatus, QuotationStatus, VendorInquiry, VendorInquiryReply
 from projects.models import EventVendor
 
@@ -161,6 +162,7 @@ def ensure_inquiry_chat_for_confirmed_assignment(assignment: EventVendor, actor)
                 quotation_responded_at=now,
             )
 
+    notify_inquiry_changed(inquiry)
     return inquiry
 
 

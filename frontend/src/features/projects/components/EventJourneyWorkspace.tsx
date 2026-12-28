@@ -111,8 +111,8 @@ export function EventJourneyWorkspace({
     isFetching: isFetchingInquiries,
   } = useQuery<VendorInquiry[]>({
     queryKey: ['vendor-inquiries', user?.id],
-    queryFn: async () => {
-      const res = await vendorClientService.getInquiries();
+    queryFn: async ({ signal }) => {
+      const res = await vendorClientService.getInquiries({ signal });
       if (!res.ok || !res.data) return [];
       return Array.isArray(res.data) ? res.data : res.data.results ?? [];
     },
@@ -120,7 +120,6 @@ export function EventJourneyWorkspace({
     staleTime: 0,
     refetchOnMount: 'always',
     refetchOnWindowFocus: true,
-    refetchInterval: 20_000,
   });
 
   const isRefreshingUpdates =

@@ -124,6 +124,7 @@ export const DJANGO_ENDPOINTS = {
       `/api/vendors/${encodeURIComponent(vendorId.trim())}/inquire/`,
     INQUIRIES: (queryString?: string) =>
       `/api/vendors/inquiries/${queryString ? `?${queryString}` : ''}`,
+    INQUIRY_SOCKET_TICKET: '/api/vendors/inquiries/socket-ticket/',
     INQUIRY_DETAIL: (inquiryId: string) =>
       `/api/vendors/inquiries/${encodeURIComponent(inquiryId.trim())}/`,
     INQUIRY_REPLY: (inquiryId: string) =>
@@ -267,6 +268,8 @@ export const BFF_ENDPOINTS = {
       `/api/vendors/${encodeURIComponent(vendorId.trim())}/inquire`,
     INQUIRIES: (queryString?: string) =>
       `/api/vendors/inquiries${queryString ? `?${queryString}` : ''}`,
+    INQUIRY_SOCKET_TICKET: '/api/vendors/inquiries/socket-ticket',
+    INQUIRY_SOCKET: '/ws/inquiries/',
     INQUIRY_DETAIL: (inquiryId: string) =>
       `/api/vendors/inquiries/${encodeURIComponent(inquiryId.trim())}`,
     INQUIRY_REPLY: (inquiryId: string) =>

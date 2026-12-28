@@ -42,7 +42,7 @@ services:
       - event_prod_net
 
   # -------------------------------------------------------------
-  # Django REST Framework Backend (Gunicorn)
+  # Django REST Framework and WebSocket Backend (Gunicorn ASGI)
   # -------------------------------------------------------------
   backend:
     build:
@@ -50,7 +50,7 @@ services:
       dockerfile: Dockerfile
     container_name: event_backend_prod
     restart: always
-    command: gunicorn core.wsgi:application --bind 0.0.0.0:8000 --workers 3 --timeout 120
+    command: gunicorn core.asgi:application --worker-class asgi --bind 0.0.0.0:8000 --workers 3 --timeout 120 --websocket-max-message-size 4096
     volumes:
       - media_volume_prod:/app/media
       - static_volume_prod:/app/static
@@ -148,6 +148,7 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3000
+      DJANGO_API_URL: ${DJANGO_API_URL:-http://backend:8000}
     depends_on:
       - backend
     networks:

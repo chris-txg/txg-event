@@ -6,6 +6,7 @@ from django.db.models import Q
 from accounts.models import Notification, NotificationCategory, User, UserType
 
 logger = logging.getLogger(__name__)
+INQUIRY_NOTIFICATION_MESSAGE = "Open Inquiries to view the details."
 
 
 def create_notification(
