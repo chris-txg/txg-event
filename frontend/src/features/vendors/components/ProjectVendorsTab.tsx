@@ -40,14 +40,21 @@ import {
   isBudgetExceededPayload,
 } from '@/features/vendors/components/OverBudgetQuotationModal';
 import { QuotationBudgetFitMeter } from '@/features/vendors/components/QuotationBudgetFitRating';
+import { CancelAgreementModal } from '@/features/vendors/components/CancelAgreementModal';
 
 export interface ProjectVendorsTabProps {
   projectId: string;
   eventCity?: string;
   eventCurrency?: string;
+  projectStatus?: string;
 }
 
-export function ProjectVendorsTab({ projectId, eventCity, eventCurrency }: ProjectVendorsTabProps) {
+export function ProjectVendorsTab({
+  projectId,
+  eventCity,
+  eventCurrency,
+  projectStatus,
+}: ProjectVendorsTabProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -62,6 +69,11 @@ export function ProjectVendorsTab({ projectId, eventCity, eventCurrency }: Proje
     notes: string;
   } | null>(null);
   const [pendingComplete, setPendingComplete] = useState<{ id: string; vendorName: string } | null>(null);
+  const [pendingCancelAgreement, setPendingCancelAgreement] = useState<{
+    id: string;
+    vendorName: string;
+    amount: number;
+  } | null>(null);
   const [pendingRespond, setPendingRespond] = useState<{
     id: string;
     vendorName: string;
@@ -346,6 +358,38 @@ export function ProjectVendorsTab({ projectId, eventCity, eventCurrency }: Proje
     },
   });
 
+  const cancelAgreementMutation = useMutation({
+    mutationFn: async (vars: { assignmentId: string; reason: string }) => {
+      const res = await vendorClientService.updateProjectVendor(projectId, vars.assignmentId, {
+        cancel_agreement: true,
+        cancellation_reason: vars.reason,
+      });
+      if (!res.ok) {
+        const msg =
+          typeof res.error === 'object' && res.error && 'detail' in res.error
+            ? String((res.error as { detail: unknown }).detail)
+            : typeof res.error === 'object' && res.error && 'cancellation_reason' in res.error
+              ? String((res.error as { cancellation_reason: unknown }).cancellation_reason)
+              : 'Could not cancel this agreement.';
+        throw new Error(msg);
+      }
+      return res.data;
+    },
+    onSuccess: () => {
+      setPendingCancelAgreement(null);
+      queryClient.invalidateQueries({ queryKey: ['project-vendors', projectId] });
+      queryClient.invalidateQueries({ queryKey: ['project-vendor-budget', projectId] });
+      queryClient.invalidateQueries({ queryKey: ['vendor-inquiries'] });
+      queryClient.invalidateQueries({ queryKey: ['project', projectId] });
+      queryClient.invalidateQueries({ queryKey: ['projects'] });
+      toast.success('Agreed quotation cancelled. Budget released and vendor moved to In Negotiation.');
+    },
+    onError: (err: Error) => {
+      setPendingCancelAgreement(null);
+      toast.error(err.message || 'Could not cancel this agreement.');
+    },
+  });
+
   const completeMutation = useMutation({
     mutationFn: async (assignmentId: string) => {
       const res = await vendorClientService.updateProjectVendor(projectId, assignmentId, {
@@ -458,6 +502,8 @@ export function ProjectVendorsTab({ projectId, eventCity, eventCurrency }: Proje
     findVendorsParams.set('city', eventCity);
   }
   const findVendorsHref = `${APP_ROUTES.VENDORS}?${findVendorsParams.toString()}`;
+  const canFindVendors = !projectStatus || projectStatus === 'created';
+  const isProjectFinalized = projectStatus === 'completed' || projectStatus === 'cancelled';
 
   const isPendingStatus = (status: string) =>
     status === 'SHORTLISTED' || status === 'INQUIRY_SENT' || status === 'QUOTED';
@@ -484,11 +530,13 @@ export function ProjectVendorsTab({ projectId, eventCity, eventCurrency }: Proje
   const assignedVendorsCount = assignments.filter(isAssignedVendor).length;
   const negotiatingVendorsCount = assignments.filter(isNegotiatingVendor).length;
 
-  const filteredAssignments = assignments.filter((item) => {
-    if (vendorStatusFilter === 'ASSIGNED') return isAssignedVendor(item);
-    if (vendorStatusFilter === 'NEGOTIATING') return isNegotiatingVendor(item);
-    return true;
-  });
+  const filteredAssignments = isProjectFinalized
+    ? assignments
+    : assignments.filter((item) => {
+        if (vendorStatusFilter === 'ASSIGNED') return isAssignedVendor(item);
+        if (vendorStatusFilter === 'NEGOTIATING') return isNegotiatingVendor(item);
+        return true;
+      });
 
   const getVendorChatHref = (item: EventVendorAssignment) =>
     item.inquiry_id
@@ -574,7 +622,11 @@ export function ProjectVendorsTab({ projectId, eventCity, eventCurrency }: Proje
   return (
     <div className="space-y-6 text-left">
       {summary && (
-        <BudgetAllocationBar summary={summary} assignments={assignments} />
+        <BudgetAllocationBar
+          summary={summary}
+          assignments={assignments}
+          projectStatus={projectStatus}
+        />
       )}
 
       {unratedEligible.length > 0 && (
@@ -620,7 +672,7 @@ export function ProjectVendorsTab({ projectId, eventCity, eventCurrency }: Proje
           <h3 className="text-sm font-bold text-[#30232A]">
             Project Vendors ({assignments.length})
           </h3>
-          {assignments.length > 0 && (
+          {!isProjectFinalized && assignments.length > 0 && (
             <div className="inline-flex items-center gap-1 rounded-xl bg-[#FBF7F8] border border-[#E9DDE1] p-0.5">
               <button
                 type="button"
@@ -658,12 +710,24 @@ export function ProjectVendorsTab({ projectId, eventCity, eventCurrency }: Proje
             </div>
           )}
         </div>
-        <Link href={findVendorsHref}>
-          <Button variant="primary" size="sm">
-            <Search className="w-3.5 h-3.5 mr-1.5" />
-            <span>Find Matching Vendors</span>
-          </Button>
-        </Link>
+        {canFindVendors ? (
+          <Link href={findVendorsHref}>
+            <Button variant="primary" size="sm">
+              <Search className="w-3.5 h-3.5 mr-1.5" />
+              <span>Find Matching Vendors</span>
+            </Button>
+          </Link>
+        ) : (
+          <span className="inline-flex items-center px-3 py-1 rounded-full text-[11px] font-semibold bg-stone-100 text-stone-600 border border-stone-200">
+            {projectStatus === 'completed'
+              ? 'Event Completed • Roster Locked'
+              : projectStatus === 'cancelled'
+                ? 'Event Cancelled • Roster Locked'
+                : projectStatus === 'closed'
+                  ? 'Event Closed • Not Accepting New Vendors'
+                  : 'Draft Event • Publish to Find Vendors'}
+          </span>
+        )}
       </div>
 
       {isLoading ? (
@@ -675,13 +739,17 @@ export function ProjectVendorsTab({ projectId, eventCity, eventCurrency }: Proje
           <Store className="w-8 h-8 text-stone-400 mx-auto" />
           <h3 className="text-sm font-bold text-[#30232A]">No vendors requested yet</h3>
           <p className="text-xs text-[#75666D]">
-            Browse the Vendor Marketplace, inquire with vendors, and send a project request to the ones you want to work with.
+            {canFindVendors
+              ? 'Browse the Vendor Marketplace, inquire with vendors, and send a project request to the ones you want to work with.'
+              : 'This event is no longer open for new vendor requests.'}
           </p>
-          <Link href={findVendorsHref}>
-            <Button variant="outline" size="sm">
-              Browse Vendor Marketplace
-            </Button>
-          </Link>
+          {canFindVendors && (
+            <Link href={findVendorsHref}>
+              <Button variant="outline" size="sm">
+                Browse Vendor Marketplace
+              </Button>
+            </Link>
+          )}
         </div>
       ) : filteredAssignments.length === 0 ? (
         <div className="bg-white rounded-2xl border border-[#E9DDE1] p-8 text-center space-y-2">
@@ -728,7 +796,9 @@ export function ProjectVendorsTab({ projectId, eventCity, eventCurrency }: Proje
                 <div className="flex flex-wrap items-center gap-2">
                   {renderRequestBadge(item)}
 
-                  {Boolean(item.marketplace_submitted_at) && isPendingStatus(item.status) && (
+                  {!isProjectFinalized &&
+                    Boolean(item.marketplace_submitted_at) &&
+                    isPendingStatus(item.status) && (
                     <>
                       <Button
                         type="button"
@@ -813,18 +883,39 @@ export function ProjectVendorsTab({ projectId, eventCity, eventCurrency }: Proje
                     </>
                   )}
 
-                  {item.status === 'CONFIRMED' && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() =>
-                        setPendingComplete({ id: item.id, vendorName: item.vendor_name })
-                      }
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5 mr-1 text-emerald-600" />
-                      <span>Mark Completed</span>
-                    </Button>
+                  {!isProjectFinalized && item.status === 'CONFIRMED' && (
+                    <>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          setPendingComplete({ id: item.id, vendorName: item.vendor_name })
+                        }
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5 mr-1 text-emerald-600" />
+                        <span>Mark Completed</span>
+                      </Button>
+
+                      {getAgreedBudgetNumber(item) > 0 && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            setPendingCancelAgreement({
+                              id: item.id,
+                              vendorName: item.vendor_name,
+                              amount: getAgreedBudgetNumber(item),
+                            })
+                          }
+                          className="border-rose-200 text-rose-700 hover:bg-rose-50"
+                        >
+                          <X className="w-3.5 h-3.5 mr-1" />
+                          <span>Cancel Agreement</span>
+                        </Button>
+                      )}
+                    </>
                   )}
 
                   {item.review ? (
@@ -865,14 +956,16 @@ export function ProjectVendorsTab({ projectId, eventCity, eventCurrency }: Proje
                     )
                   )}
 
-                  <button
-                    type="button"
-                    onClick={() => setPendingDelete({ id: item.id, vendorName: item.vendor_name })}
-                    className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 border border-rose-200 cursor-pointer"
-                    title="Remove vendor from project"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  {!isProjectFinalized && item.status !== 'COMPLETED' && (
+                    <button
+                      type="button"
+                      onClick={() => setPendingDelete({ id: item.id, vendorName: item.vendor_name })}
+                      className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 border border-rose-200 cursor-pointer"
+                      title="Remove vendor from project"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -947,76 +1040,104 @@ export function ProjectVendorsTab({ projectId, eventCity, eventCurrency }: Proje
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-[#F8EFF2]">
-                <input
-                  type="number"
-                  placeholder="Agreed budget (INR)"
-                  value={
-                    draftBudgets[item.id] ??
-                    (item.agreed_budget !== null && item.agreed_budget !== undefined
-                      ? String(item.agreed_budget)
-                      : '')
-                  }
-                  onChange={(e) =>
-                    setDraftBudgets((prev) => ({ ...prev, [item.id]: e.target.value }))
-                  }
-                  className="px-3 py-1.5 text-xs rounded-xl border border-[#E9DDE1] bg-[#FBF7F8]"
-                />
-                <input
-                  type="text"
-                  placeholder="Notes..."
-                  value={draftNotes[item.id] ?? item.notes ?? ''}
-                  onChange={(e) =>
-                    setDraftNotes((prev) => ({ ...prev, [item.id]: e.target.value }))
-                  }
-                  className="px-3 py-1.5 text-xs rounded-xl border border-[#E9DDE1] bg-[#FBF7F8]"
-                />
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    const bVal =
-                      draftBudgets[item.id] ??
-                      (item.agreed_budget !== null && item.agreed_budget !== undefined
-                        ? String(item.agreed_budget)
-                        : '');
-                    const parsedBudget = bVal ? Number(bVal) : null;
-                    const notesVal = draftNotes[item.id] ?? item.notes ?? '';
-                    if (parsedBudget !== null && parsedBudget > 0) {
-                      const localErr = buildLocalOverBudgetError(item.id, parsedBudget, 'save');
-                      if (localErr) {
-                        setBudgetConflict({
-                          mode: 'save',
+              {isProjectFinalized || item.status === 'COMPLETED' ? (
+                (item.agreed_budget !== null && item.agreed_budget !== undefined) || item.notes ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#F8EFF2] text-xs text-[#594951]">
+                    <div className="flex flex-wrap items-center gap-3">
+                      {item.agreed_budget !== null && item.agreed_budget !== undefined && (
+                        <span>
+                          Final Agreed Budget:{' '}
+                          <strong className="text-[#30232A]">
+                            {currencyPrefix}
+                            {Number(item.agreed_budget).toLocaleString('en-IN', {
+                              maximumFractionDigits: 2,
+                            })}
+                          </strong>
+                        </span>
+                      )}
+                      {item.notes && (
+                        <span className="text-[#75666D]">
+                          Notes: <span className="text-[#30232A]">{item.notes}</span>
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-[11px] font-medium text-stone-500">Locked</span>
+                  </div>
+                ) : null
+              ) : (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-[#F8EFF2]">
+                    <input
+                      type="number"
+                      placeholder="Agreed budget (INR)"
+                      value={
+                        draftBudgets[item.id] ??
+                        (item.agreed_budget !== null && item.agreed_budget !== undefined
+                          ? String(item.agreed_budget)
+                          : '')
+                      }
+                      onChange={(e) =>
+                        setDraftBudgets((prev) => ({ ...prev, [item.id]: e.target.value }))
+                      }
+                      className="px-3 py-1.5 text-xs rounded-xl border border-[#E9DDE1] bg-[#FBF7F8]"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Notes..."
+                      value={draftNotes[item.id] ?? item.notes ?? ''}
+                      onChange={(e) =>
+                        setDraftNotes((prev) => ({ ...prev, [item.id]: e.target.value }))
+                      }
+                      className="px-3 py-1.5 text-xs rounded-xl border border-[#E9DDE1] bg-[#FBF7F8]"
+                    />
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        const bVal =
+                          draftBudgets[item.id] ??
+                          (item.agreed_budget !== null && item.agreed_budget !== undefined
+                            ? String(item.agreed_budget)
+                            : '');
+                        const parsedBudget = bVal ? Number(bVal) : null;
+                        const notesVal = draftNotes[item.id] ?? item.notes ?? '';
+                        if (parsedBudget !== null && parsedBudget > 0) {
+                          const localErr = buildLocalOverBudgetError(item.id, parsedBudget, 'save');
+                          if (localErr) {
+                            setBudgetConflict({
+                              mode: 'save',
+                              assignmentId: item.id,
+                              vendorName: item.vendor_name,
+                              agreed_budget: parsedBudget,
+                              notes: notesVal,
+                              error: localErr,
+                            });
+                            return;
+                          }
+                        }
+                        setPendingSave({
                           assignmentId: item.id,
                           vendorName: item.vendor_name,
                           agreed_budget: parsedBudget,
                           notes: notesVal,
-                          error: localErr,
                         });
-                        return;
-                      }
-                    }
-                    setPendingSave({
-                      assignmentId: item.id,
-                      vendorName: item.vendor_name,
-                      agreed_budget: parsedBudget,
-                      notes: notesVal,
-                    });
-                  }}
-                >
-                  <Save className="w-3.5 h-3.5 mr-1.5" />
-                  <span>Save Budget & Notes</span>
-                </Button>
-              </div>
-              {draftBudgets[item.id] !== undefined &&
-                draftBudgets[item.id].trim() !== '' &&
-                Number(draftBudgets[item.id]) > 0 && (
-                  <QuotationBudgetFitMeter
-                    amount={Number(draftBudgets[item.id])}
-                    context={getBudgetFitContextForAssignment(item.id)}
-                    variant="live"
-                  />
-                )}
+                      }}
+                    >
+                      <Save className="w-3.5 h-3.5 mr-1.5" />
+                      <span>Save Budget & Notes</span>
+                    </Button>
+                  </div>
+                  {draftBudgets[item.id] !== undefined &&
+                    draftBudgets[item.id].trim() !== '' &&
+                    Number(draftBudgets[item.id]) > 0 && (
+                      <QuotationBudgetFitMeter
+                        amount={Number(draftBudgets[item.id])}
+                        context={getBudgetFitContextForAssignment(item.id)}
+                        variant="live"
+                      />
+                    )}
+                </>
+              )}
             </div>
           ))}
         </div>
@@ -1152,6 +1273,23 @@ export function ProjectVendorsTab({ projectId, eventCity, eventCurrency }: Proje
         onCancel={() => setPendingComplete(null)}
         onConfirm={() => {
           if (pendingComplete) completeMutation.mutate(pendingComplete.id);
+        }}
+      />
+
+      <CancelAgreementModal
+        open={Boolean(pendingCancelAgreement)}
+        amount={pendingCancelAgreement?.amount ?? 0}
+        partnerName={pendingCancelAgreement?.vendorName}
+        currency={eventCurrency}
+        isLoading={cancelAgreementMutation.isPending}
+        onCancel={() => setPendingCancelAgreement(null)}
+        onConfirm={(reason) => {
+          if (pendingCancelAgreement) {
+            cancelAgreementMutation.mutate({
+              assignmentId: pendingCancelAgreement.id,
+              reason,
+            });
+          }
         }}
       />
 

@@ -40,6 +40,7 @@ import {
   isBudgetExceededPayload,
 } from '@/features/vendors/components/OverBudgetQuotationModal';
 import { QuotationBudgetFitMeter } from '@/features/vendors/components/QuotationBudgetFitRating';
+import { CancelAgreementModal } from '@/features/vendors/components/CancelAgreementModal';
 
 function MessageStatusTick({ seen }: { seen: boolean }) {
   const circleClass = seen
@@ -245,6 +246,12 @@ function InquiriesContent() {
     action: 'ACCEPT' | 'DECLINE';
     amount: number;
   } | null>(null);
+  const [pendingQuotationCancel, setPendingQuotationCancel] = useState<{
+    inquiryId: string;
+    replyId: string;
+    amount: number;
+    partnerName: string;
+  } | null>(null);
   const [pendingQuotationSend, setPendingQuotationSend] = useState<{
     inquiryId: string;
     body: string;
@@ -267,6 +274,7 @@ function InquiriesContent() {
     | null
   >(null);
   const threadBottomRef = useRef<HTMLDivElement | null>(null);
+  const quotationInputRef = useRef<HTMLInputElement | null>(null);
 
   const { data: inquiries = [], isLoading, isError, error, refetch } = useQuery<VendorInquiry[]>({
     queryKey: ['vendor-inquiries', user?.id],
@@ -407,16 +415,22 @@ function InquiriesContent() {
     mutationFn: async (vars: {
       inquiryId: string;
       replyId: string;
-      action: 'ACCEPT' | 'DECLINE';
+      action: 'ACCEPT' | 'DECLINE' | 'CANCEL';
       increaseBudget?: boolean;
       newBudget?: number;
+      reason?: string;
     }) => {
       const res = await vendorClientService.respondToQuotation(
         vars.inquiryId,
         vars.replyId,
         vars.action,
-        vars.increaseBudget
-          ? { increase_budget: true, new_budget: vars.newBudget }
+        vars.increaseBudget || vars.reason
+          ? {
+              ...(vars.increaseBudget
+                ? { increase_budget: true, new_budget: vars.newBudget }
+                : {}),
+              ...(vars.reason ? { reason: vars.reason } : {}),
+            }
           : undefined
       );
       if (!res.ok) {
@@ -426,7 +440,9 @@ function InquiriesContent() {
         const msg =
           typeof res.error === 'object' && res.error && 'detail' in res.error
             ? String((res.error as { detail: unknown }).detail)
-            : 'Failed to update quotation.';
+            : typeof res.error === 'object' && res.error && 'reason' in res.error
+              ? String((res.error as { reason: unknown }).reason)
+              : 'Failed to update quotation.';
         throw new Error(msg);
       }
       return { data: res.data };
@@ -446,6 +462,7 @@ function InquiriesContent() {
 
       const data = result.data;
       setPendingQuotationAction(null);
+      setPendingQuotationCancel(null);
       setBudgetConflict(null);
       queryClient.invalidateQueries({ queryKey: ['vendor-inquiries'] });
       queryClient.invalidateQueries({ queryKey: ['vendor-inquiries-new-count'] });
@@ -465,12 +482,15 @@ function InquiriesContent() {
         } else {
           toast.success('Quotation accepted! Project budget progress has been updated.');
         }
+      } else if (vars.action === 'CANCEL') {
+        toast.success('Agreed quotation cancelled. Budget has been released and status moved to In Negotiation.');
       } else {
         toast.success('Quotation declined. You can send a counter-offer.');
       }
     },
     onError: (err: Error) => {
       setPendingQuotationAction(null);
+      setPendingQuotationCancel(null);
       toast.error(err.message || 'Could not update quotation.');
     },
   });
@@ -824,7 +844,16 @@ function InquiriesContent() {
                     if (isQuotation) {
                       const amountNum = Number(msg.quotationAmount);
                       const status = msg.quotationStatus || 'PENDING';
-                      const canRespond = status === 'PENDING' && !msg.isMine && Boolean(msg.replyId);
+                      const isReadOnlyThread = Boolean(selectedInquiry.is_read_only);
+                      const canRespond =
+                        !isReadOnlyThread &&
+                        status === 'PENDING' &&
+                        !msg.isMine &&
+                        Boolean(msg.replyId);
+                      const canModifyAccepted =
+                        !isReadOnlyThread &&
+                        status === 'ACCEPTED' &&
+                        Boolean(msg.replyId);
                       const showNote =
                         msg.body && !msg.body.startsWith('Proposed quotation: INR');
 
@@ -834,12 +863,14 @@ function InquiriesContent() {
                           className={`flex ${msg.isMine ? 'justify-end' : 'justify-start'}`}
                         >
                           <div
-                            className={`w-full max-w-[320px] rounded-2xl border shadow-xs overflow-hidden ${
+                            className={`w-full max-w-[340px] rounded-2xl border shadow-xs overflow-hidden ${
                               status === 'ACCEPTED'
                                 ? 'bg-emerald-50/70 border-emerald-200'
-                                : status === 'DECLINED'
-                                ? 'bg-stone-50 border-stone-200'
-                                : 'bg-[#FDF8FA] border-[#E4CBD3]'
+                                : status === 'CANCELLED'
+                                  ? 'bg-rose-50/50 border-rose-200'
+                                  : status === 'DECLINED' || status === 'SUPERSEDED'
+                                    ? 'bg-stone-50 border-stone-200'
+                                    : 'bg-[#FDF8FA] border-[#E4CBD3]'
                             }`}
                           >
                             <div className="px-4 py-2.5 flex items-center justify-between gap-2 border-b border-black/5">
@@ -851,9 +882,11 @@ function InquiriesContent() {
                                 className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
                                   status === 'ACCEPTED'
                                     ? 'bg-emerald-100 text-emerald-800'
-                                    : status === 'DECLINED'
-                                    ? 'bg-rose-100 text-rose-700'
-                                    : 'bg-amber-100 text-amber-800'
+                                    : status === 'DECLINED' || status === 'CANCELLED'
+                                      ? 'bg-rose-100 text-rose-700'
+                                      : status === 'SUPERSEDED'
+                                        ? 'bg-stone-200 text-stone-700'
+                                        : 'bg-amber-100 text-amber-800'
                                 }`}
                               >
                                 {status}
@@ -923,9 +956,65 @@ function InquiriesContent() {
                               )}
 
                               {status === 'ACCEPTED' && (
-                                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-800 bg-emerald-100/80 px-2.5 py-1.5 rounded-lg">
-                                  <Check className="w-3.5 h-3.5 shrink-0" />
-                                  <span>Accepted • Reflected in Event Budget</span>
+                                <div className="space-y-2">
+                                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-800 bg-emerald-100/80 px-2.5 py-1.5 rounded-lg">
+                                    <Check className="w-3.5 h-3.5 shrink-0" />
+                                    <span>Accepted • Reflected in Event Budget</span>
+                                  </div>
+
+                                  {canModifyAccepted && (
+                                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        disabled={quotationActionMutation.isPending}
+                                        onClick={() => {
+                                          setComposerMode('quotation');
+                                          setQuotationAmount('');
+                                          setQuotationNote('');
+                                          setTimeout(() => quotationInputRef.current?.focus(), 60);
+                                        }}
+                                        className="flex-1 text-[11px] py-1.5"
+                                      >
+                                        <BadgeIndianRupee className="w-3 h-3 mr-1" />
+                                        <span>Propose Revised Quote</span>
+                                      </Button>
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        disabled={quotationActionMutation.isPending}
+                                        onClick={() =>
+                                          setPendingQuotationCancel({
+                                            inquiryId: selectedInquiry.id,
+                                            replyId: msg.replyId!,
+                                            amount: amountNum,
+                                            partnerName: isVendor
+                                              ? selectedInquiry.sender_name
+                                              : selectedInquiry.vendor_business_name,
+                                          })
+                                        }
+                                        className="text-[11px] py-1.5 border-rose-200 text-rose-700 hover:bg-rose-50"
+                                      >
+                                        <X className="w-3 h-3 mr-1" />
+                                        <span>Cancel Agreement</span>
+                                      </Button>
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+
+                              {status === 'CANCELLED' && (
+                                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-rose-800 bg-rose-100/80 px-2.5 py-1.5 rounded-lg">
+                                  <X className="w-3.5 h-3.5 shrink-0" />
+                                  <span>Agreement Cancelled • Budget Released</span>
+                                </div>
+                              )}
+
+                              {status === 'SUPERSEDED' && (
+                                <div className="flex items-center gap-1.5 text-[11px] font-medium text-stone-600 bg-stone-200/70 px-2.5 py-1.5 rounded-lg">
+                                  <span>Replaced by a newer accepted quotation</span>
                                 </div>
                               )}
 
@@ -1052,6 +1141,7 @@ function InquiriesContent() {
                               ₹
                             </span>
                             <input
+                              ref={quotationInputRef}
                               type="number"
                               min="1"
                               step="0.01"
@@ -1153,6 +1243,28 @@ function InquiriesContent() {
         onConfirm={() => {
           if (pendingQuotationSend) {
             replyMutation.mutate(pendingQuotationSend);
+          }
+        }}
+      />
+
+      <CancelAgreementModal
+        open={Boolean(pendingQuotationCancel)}
+        amount={pendingQuotationCancel?.amount ?? 0}
+        partnerName={pendingQuotationCancel?.partnerName}
+        currency={selectedInquiry?.budget_fit_context?.currency}
+        isLoading={
+          quotationActionMutation.isPending &&
+          quotationActionMutation.variables?.action === 'CANCEL'
+        }
+        onCancel={() => setPendingQuotationCancel(null)}
+        onConfirm={(reason) => {
+          if (pendingQuotationCancel) {
+            quotationActionMutation.mutate({
+              inquiryId: pendingQuotationCancel.inquiryId,
+              replyId: pendingQuotationCancel.replyId,
+              action: 'CANCEL',
+              reason,
+            });
           }
         }}
       />

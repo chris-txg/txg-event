@@ -845,8 +845,15 @@ class PublicSurveyRetrieveView(APIView):
             )
 
         if not survey.is_active:
+            code, detail = survey.get_inactive_reason()
             return Response(
-                {"detail": f"This survey is not currently active (Status: {survey.status})."},
+                {
+                    "code": code,
+                    "detail": detail,
+                    "status": survey.status,
+                    "start_date": survey.start_date.isoformat() if survey.start_date else None,
+                    "end_date": survey.end_date.isoformat() if survey.end_date else None,
+                },
                 status=status.HTTP_400_BAD_REQUEST,
             )
 

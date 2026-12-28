@@ -1,7 +1,7 @@
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
-from accounts.models import InquiryStatus, VendorInquiry, VendorInquiryReply
+from accounts.models import InquiryStatus, QuotationStatus, VendorInquiry, VendorInquiryReply
 from projects.models import EventVendor
 
 
@@ -92,7 +92,7 @@ def ensure_inquiry_chat_for_confirmed_assignment(assignment: EventVendor, actor)
             if project.estimated_budget_range
             else ""
         )
-        return VendorInquiry.objects.create(
+        inquiry = VendorInquiry.objects.create(
             vendor=vendor_profile,
             sender=owner,
             project=project,
@@ -107,25 +107,61 @@ def ensure_inquiry_chat_for_confirmed_assignment(assignment: EventVendor, actor)
             unread_for_vendor=True,
             unread_for_sender=True,
         )
+    else:
+        is_vendor_actor = actor is not None and actor.pk == assignment.partner_id
+        actor_name = (
+            vendor_profile.business_name
+            if is_vendor_actor
+            else (owner.get_full_name().strip() or owner.username)
+        )
+        VendorInquiryReply.objects.create(
+            inquiry=existing,
+            sender=actor,
+            sender_name=actor_name[:150],
+            is_vendor_reply=is_vendor_actor,
+            body=details_message,
+        )
+        existing.status = InquiryStatus.RESPONDED
+        existing.unread_for_vendor = not is_vendor_actor
+        existing.unread_for_sender = is_vendor_actor
+        existing.save(update_fields=["status", "unread_for_vendor", "unread_for_sender", "updated_at"])
+        inquiry = existing
 
-    is_vendor_actor = actor is not None and actor.pk == assignment.partner_id
-    actor_name = (
-        vendor_profile.business_name
-        if is_vendor_actor
-        else (owner.get_full_name().strip() or owner.username)
-    )
-    VendorInquiryReply.objects.create(
-        inquiry=existing,
-        sender=actor,
-        sender_name=actor_name[:150],
-        is_vendor_reply=is_vendor_actor,
-        body=details_message,
-    )
-    existing.status = InquiryStatus.RESPONDED
-    existing.unread_for_vendor = not is_vendor_actor
-    existing.unread_for_sender = is_vendor_actor
-    existing.save(update_fields=["status", "unread_for_vendor", "unread_for_sender", "updated_at"])
-    return existing
+    # If the host confirmed via Marketplace "Accept & Book" with a locked agreed_budget,
+    # record an ACCEPTED quotation card in chat so both Host and Partner have consistent
+    # revise/cancel controls inside the chat thread too.
+    if assignment.agreed_budget is not None and assignment.agreed_budget > 0:
+        already_logged = VendorInquiryReply.objects.filter(
+            inquiry=inquiry,
+            quotation_status=QuotationStatus.ACCEPTED,
+            quotation_amount=assignment.agreed_budget,
+        ).exists()
+        if not already_logged:
+            now = timezone.now()
+            from_marketplace = assignment.marketplace_submitted_at is not None
+            quote_sender = assignment.partner if from_marketplace else owner
+            quote_sender_name = (
+                vendor_profile.business_name
+                if from_marketplace
+                else (owner.get_full_name().strip() or owner.username)
+            )
+            quote_body = (
+                (assignment.marketplace_message or "").strip()
+                or (assignment.notes or "").strip()
+                or f"Proposed quotation: INR {assignment.agreed_budget}"
+            )
+            VendorInquiryReply.objects.create(
+                inquiry=inquiry,
+                sender=quote_sender,
+                sender_name=quote_sender_name[:150],
+                is_vendor_reply=from_marketplace,
+                body=quote_body,
+                quotation_amount=assignment.agreed_budget,
+                quotation_status=QuotationStatus.ACCEPTED,
+                quotation_responded_at=now,
+            )
+
+    return inquiry
 
 
 def change_assignment_status(assignment, new_status, actor):

@@ -246,6 +246,28 @@ class Survey(models.Model):
             return False
         return True
 
+    def get_inactive_reason(self) -> tuple[str, str]:
+        """
+        Returns a structured `(code, message)` explaining why this survey is not
+        currently accepting responses.
+        """
+        if self.status == self.Status.DRAFT:
+            return ("NOT_PUBLISHED", "This survey has not been published yet.")
+        if self.status == self.Status.CLOSED:
+            return ("CLOSED", "This survey has been closed and is no longer accepting responses.")
+
+        now = timezone.now()
+        if self.start_date and now < self.start_date:
+            start_str = timezone.localtime(self.start_date).strftime("%d %b %Y, %I:%M %p")
+            return ("SCHEDULED", f"This survey is scheduled to open on {start_str}.")
+        if self.end_date and now > self.end_date:
+            end_str = timezone.localtime(self.end_date).strftime("%d %b %Y, %I:%M %p")
+            return (
+                "ENDED",
+                f"This survey ended on {end_str} and is no longer accepting responses.",
+            )
+        return ("INACTIVE", f"This survey is not currently active (Status: {self.status}).")
+
     @property
     def response_count(self) -> int:
         return self.responses.count()

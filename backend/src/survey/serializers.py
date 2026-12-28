@@ -316,7 +316,8 @@ class SurveySubmitSerializer(serializers.Serializer):
 
         # 1. Survey Availability Check
         if not survey.is_active:
-            raise serializers.ValidationError("This survey is not currently accepting responses.")
+            _, detail = survey.get_inactive_reason()
+            raise serializers.ValidationError(detail)
 
         # 2. Authentication and Visibility Check
         is_authenticated = bool(request and request.user and request.user.is_authenticated)

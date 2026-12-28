@@ -91,25 +91,72 @@ export function RespondentSurveyContainer({ surveyId }: RespondentSurveyContaine
       );
     }
 
-    // 400 Bad Request: Inactive/Closed survey from backend
+    // 400 Bad Request: Inactive/Scheduled/Ended/Closed survey from backend
     if (surveyError.status === 400) {
-      // Backend contract (PublicSurveyRetrieveView#L489):
-      // {"detail": "This survey is not currently active (Status: <status>)."}
-      const detail =
+      const errObj =
         typeof surveyError.originalError === 'object' && surveyError.originalError !== null
-          ? (surveyError.originalError as Record<string, unknown>).detail
-          : surveyError.message;
+          ? (surveyError.originalError as Record<string, unknown>)
+          : null;
+      const detail = errObj?.detail ?? surveyError.message;
+      const code = typeof errObj?.code === 'string' ? errObj.code : '';
+      const startDateIso = typeof errObj?.start_date === 'string' ? errObj.start_date : null;
+      const endDateIso = typeof errObj?.end_date === 'string' ? errObj.end_date : null;
 
-      const isInactiveContract =
+      const formatLocalDateTime = (iso: string | null) => {
+        if (!iso) return null;
+        const d = new Date(iso);
+        if (Number.isNaN(d.getTime())) return null;
+        return d.toLocaleString(undefined, {
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+          hour: 'numeric',
+          minute: '2-digit',
+        });
+      };
+
+      const isKnownInactiveCode = ['SCHEDULED', 'ENDED', 'CLOSED', 'NOT_PUBLISHED', 'INACTIVE'].includes(code);
+      const isLegacyInactiveContract =
         typeof detail === 'string' &&
         detail.trim().startsWith('This survey is not currently active (Status:');
 
-      if (isInactiveContract) {
+      if (isKnownInactiveCode || isLegacyInactiveContract) {
+        let title = 'Survey Inactive';
+        let message = typeof detail === 'string' ? detail : 'This survey is not currently accepting responses.';
+        let bannerNote: string | undefined;
+
+        if (code === 'SCHEDULED') {
+          const formattedStart = formatLocalDateTime(startDateIso);
+          title = 'Survey Opens Soon';
+          if (formattedStart) {
+            message = `This survey is scheduled to open on ${formattedStart}.`;
+          }
+          bannerNote =
+            'This survey has not started yet. Please return once the scheduled start time arrives.';
+        } else if (code === 'ENDED') {
+          const formattedEnd = formatLocalDateTime(endDateIso);
+          title = 'Survey Ended';
+          if (formattedEnd) {
+            message = `This survey ended on ${formattedEnd} and is no longer accepting responses.`;
+          }
+          bannerNote =
+            'The response window for this survey has concluded. Thank you for your interest.';
+        } else if (code === 'CLOSED') {
+          title = 'Survey Closed';
+          bannerNote =
+            'The organiser has closed this survey. No further answers can be submitted.';
+        } else if (code === 'NOT_PUBLISHED') {
+          title = 'Survey Not Published Yet';
+          bannerNote =
+            'This survey is still in draft mode and is not open for responses yet.';
+        }
+
         return (
           <div className="py-8 sm:py-12 animate-fadeIn">
             <RespondentClosedCard
-              title="Survey Inactive"
-              message={detail}
+              title={title}
+              message={message}
+              bannerNote={bannerNote}
             />
           </div>
         );

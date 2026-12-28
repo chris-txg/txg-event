@@ -691,13 +691,15 @@ export function EventJourneyWorkspace({
 
               {currentStep.number === 4 && (
                 <>
-                  <Link
-                    href={findVendorsHref}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#762D46] hover:bg-[#542037] text-white text-xs font-semibold shadow-xs transition-colors"
-                  >
-                    <Store className="w-3.5 h-3.5" />
-                    <span>Find Vendors</span>
-                  </Link>
+                  {project.status === 'created' && (
+                    <Link
+                      href={findVendorsHref}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#762D46] hover:bg-[#542037] text-white text-xs font-semibold shadow-xs transition-colors"
+                    >
+                      <Store className="w-3.5 h-3.5" />
+                      <span>Find Vendors</span>
+                    </Link>
+                  )}
                   <Link
                     href={APP_ROUTES.INQUIRIES}
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-[#E9DDE1] hover:bg-[#F8EFF2] text-[#30232A] text-xs font-semibold transition-colors"

@@ -370,6 +370,8 @@ class QuotationStatus(models.TextChoices):
     PENDING = "PENDING", "Pending"
     ACCEPTED = "ACCEPTED", "Accepted"
     DECLINED = "DECLINED", "Declined"
+    CANCELLED = "CANCELLED", "Cancelled"
+    SUPERSEDED = "SUPERSEDED", "Superseded"
 
 
 class VendorInquiryReply(models.Model):

@@ -107,7 +107,7 @@ export interface VendorDirectoryFilters extends DirectoryFilters {
 
 export type InquiryStatus = 'NEW' | 'VIEWED' | 'RESPONDED' | 'DECLINED' | 'CLOSED';
 
-export type QuotationStatus = 'PENDING' | 'ACCEPTED' | 'DECLINED' | '';
+export type QuotationStatus = 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'CANCELLED' | 'SUPERSEDED' | '';
 
 export interface QuotationBudgetExceededError {
   code: 'BUDGET_EXCEEDED';
@@ -220,10 +220,25 @@ export interface EventVendorAssignment {
   updated_at: string;
 }
 
+export interface ProjectBudgetChangeEntry {
+  old_budget: string;
+  new_budget: string;
+  old_target: number;
+  new_target: number;
+  delta: number;
+  reason: string;
+  changed_at: string;
+}
+
 export interface EventVendorBudgetSummary {
   project_id: string;
   project_name: string;
+  project_status?: string;
+  currency?: string;
   estimated_budget_range?: string;
+  initial_budget_range?: string;
+  budget_change_history?: ProjectBudgetChangeEntry[];
+  completed_at?: string | null;
   total_allocated_budget: number;
   total_vendors_count: number;
   confirmed_vendors_count: number;

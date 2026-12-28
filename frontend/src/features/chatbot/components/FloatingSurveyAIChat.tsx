@@ -13,6 +13,7 @@ import {
   Plus,
   Trash2,
   MessageSquare,
+  Square,
 } from 'lucide-react';
 import { chatbotClientService } from '@/features/chatbot/services/chatbotClientService';
 import {
@@ -161,6 +162,7 @@ export function FloatingSurveyAIChat({
   const [expandedEvidence, setExpandedEvidence] = useState<Record<string, boolean>>({});
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
   const resizingRef = useRef<{
     startX: number;
     startY: number;
@@ -169,10 +171,19 @@ export function FloatingSurveyAIChat({
   } | null>(null);
 
   useEffect(() => {
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
     setActiveSessionId(null);
     setMessages([]);
+    setIsSending(false);
     setShowSessions(false);
   }, [surveyId]);
+
+  useEffect(() => {
+    return () => {
+      abortControllerRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -237,6 +248,21 @@ export function FloatingSurveyAIChat({
     }
   };
 
+  const handleCancelGeneration = () => {
+    if (!isSending) return;
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+    setIsSending(false);
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `c-${Date.now()}`,
+        role: 'assistant',
+        content: 'Response generation cancelled.',
+      },
+    ]);
+  };
+
   const handleSend = async (textOverride?: string) => {
     const text = (textOverride ?? input).trim();
     if (!text || isSending) return;
@@ -250,11 +276,20 @@ export function FloatingSurveyAIChat({
     if (!textOverride) setInput('');
     setIsSending(true);
 
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     try {
-      const res = await chatbotClientService.sendMessage(surveyId, {
-        message: text,
-        session_id: activeSessionId,
-      });
+      const res = await chatbotClientService.sendMessage(
+        surveyId,
+        {
+          message: text,
+          session_id: activeSessionId,
+        },
+        controller.signal
+      );
+
+      if (controller.signal.aborted) return;
 
       if (!res.ok || !res.data) {
         const errDetail =
@@ -288,7 +323,13 @@ export function FloatingSurveyAIChat({
         },
       ]);
       queryClient.invalidateQueries({ queryKey: ['survey-chat-sessions', surveyId] });
-    } catch {
+    } catch (err) {
+      if (
+        controller.signal.aborted ||
+        (err instanceof DOMException && err.name === 'AbortError')
+      ) {
+        return;
+      }
       setMessages((prev) => [
         ...prev,
         {
@@ -299,6 +340,9 @@ export function FloatingSurveyAIChat({
         },
       ]);
     } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
       setIsSending(false);
     }
   };
@@ -608,9 +652,19 @@ export function FloatingSurveyAIChat({
             )}
 
             {isSending && (
-              <div className="flex items-center gap-2 text-xs text-[#75666D] pl-1">
-                <Spinner size="sm" />
-                <span>Analyzing survey data...</span>
+              <div className="flex items-center justify-between gap-2 text-xs text-[#75666D] pl-1">
+                <div className="flex items-center gap-2">
+                  <Spinner size="sm" />
+                  <span>Analyzing survey data...</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCancelGeneration}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-[11px] font-semibold cursor-pointer"
+                >
+                  <Square className="w-2.5 h-2.5 fill-current" />
+                  <span>Cancel</span>
+                </button>
               </div>
             )}
             <div ref={messagesEndRef} />
@@ -631,14 +685,26 @@ export function FloatingSurveyAIChat({
               placeholder="Ask about responses, ratings, themes..."
               className="flex-1 px-3 py-2 text-xs rounded-xl border border-[#E9DDE1] bg-[#FBF7F8] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#762D46]/25 focus:border-[#762D46]"
             />
-            <button
-              type="submit"
-              disabled={!input.trim() || isSending}
-              className="p-2 rounded-xl bg-[#762D46] hover:bg-[#542037] text-white disabled:opacity-40 transition-colors cursor-pointer shrink-0"
-              aria-label="Send message"
-            >
-              <Send className="w-3.5 h-3.5" />
-            </button>
+            {isSending ? (
+              <button
+                type="button"
+                onClick={handleCancelGeneration}
+                className="p-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white transition-colors cursor-pointer shrink-0"
+                aria-label="Stop generating"
+                title="Stop generating"
+              >
+                <Square className="w-3.5 h-3.5 fill-current" />
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={!input.trim()}
+                className="p-2 rounded-xl bg-[#762D46] hover:bg-[#542037] text-white disabled:opacity-40 transition-colors cursor-pointer shrink-0"
+                aria-label="Send message"
+              >
+                <Send className="w-3.5 h-3.5" />
+              </button>
+            )}
           </form>
         </div>
       </div>

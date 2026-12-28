@@ -327,6 +327,8 @@ class EventProjectCreateUpdateSerializer(serializers.ModelSerializer):
         documents = validated_data.pop("supporting_documents", [])
         confirmed_price = validated_data.pop("test_event_price", None)
         project = EventProject(**validated_data)
+        if project.estimated_budget_range and not project.initial_budget_range:
+            project.initial_budget_range = project.estimated_budget_range
         with transaction.atomic():
             if project.status == EventProject.Status.CREATED:
                 apply_event_creation_credit(project.owner, project.pk, confirmed_price)
@@ -340,6 +342,8 @@ class EventProjectCreateUpdateSerializer(serializers.ModelSerializer):
         return project
 
     def update(self, instance: EventProject, validated_data: dict[str, Any]) -> EventProject:
+        from projects.budget_checks import record_project_budget_change
+
         documents = validated_data.pop("supporting_documents", [])
         confirmed_price = validated_data.pop("test_event_price", None)
         with transaction.atomic():
@@ -349,9 +353,26 @@ class EventProjectCreateUpdateSerializer(serializers.ModelSerializer):
                 and instance.visibility == EventProject.Visibility.PUBLIC
             )
             was_draft = instance.status == EventProject.Status.DRAFT
+            old_budget_range = (instance.estimated_budget_range or "").strip()
             if was_draft and validated_data.get("status") == EventProject.Status.CREATED:
                 apply_event_creation_credit(instance.owner, instance.pk, confirmed_price)
             project = super().update(instance, validated_data)
+            new_budget_range = (project.estimated_budget_range or "").strip()
+            if was_draft and project.status == EventProject.Status.CREATED:
+                if new_budget_range and not (project.initial_budget_range or "").strip():
+                    project.initial_budget_range = new_budget_range
+                    project.save(update_fields=["initial_budget_range", "updated_at"])
+            elif not was_draft and new_budget_range != old_budget_range:
+                if record_project_budget_change(
+                    project, old_budget_range, new_budget_range, "Updated in Event Details"
+                ):
+                    project.save(
+                        update_fields=[
+                            "initial_budget_range",
+                            "budget_change_history",
+                            "updated_at",
+                        ]
+                    )
             self._save_documents(project, documents)
             is_public_created = (
                 project.status == EventProject.Status.CREATED
@@ -497,6 +518,15 @@ class EventVendorCreateSerializer(EventVendorListSerializer):
             raise serializers.ValidationError(
                 {"project": "Vendors cannot be assigned while the event project is in draft state."}
             )
+        if project.status != EventProject.Status.CREATED:
+            raise serializers.ValidationError(
+                {
+                    "project": (
+                        f"New vendors cannot be added because this event is "
+                        f"{project.get_status_display().lower()}."
+                    )
+                }
+            )
         if attrs.get("status", EventVendor.BookingStatus.SHORTLISTED) not in PENDING_ASSIGNMENT_STATUSES:
             raise serializers.ValidationError({"status": "A new request must be pending until the recipient accepts it."})
 
@@ -545,6 +575,15 @@ class EventVendorCreateSerializer(EventVendorListSerializer):
         project = EventProject.objects.select_for_update().get(pk=self.context["project"].pk)
         if project.status == EventProject.Status.DRAFT:
             raise serializers.ValidationError({"project": "Vendors cannot be assigned while the event project is in draft state."})
+        if project.status != EventProject.Status.CREATED:
+            raise serializers.ValidationError(
+                {
+                    "project": (
+                        f"New vendors cannot be added because this event is "
+                        f"{project.get_status_display().lower()}."
+                    )
+                }
+            )
         if EventVendor.objects.filter(project=project, partner=partner).exists():
             identifier = "vendor_id" if "vendor_id" in self.initial_data else "partner_id"
             raise serializers.ValidationError({identifier: "This partner is already added to this event project."})
@@ -576,12 +615,21 @@ class EventVendorUpdateSerializer(EventVendorWorkflowSerializer):
         min_value=1,
         write_only=True,
     )
+    cancel_agreement = serializers.BooleanField(required=False, default=False, write_only=True)
+    cancellation_reason = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        default="",
+        max_length=500,
+        write_only=True,
+    )
 
     class Meta:
         model = EventVendor
         fields = [
             "service_type", "status", "agreed_budget", "notes", "created_by", "confirmed_by",
             "confirmed_at", "recipient_id", "increase_budget", "new_budget",
+            "cancel_agreement", "cancellation_reason",
         ]
         read_only_fields = ["created_by", "confirmed_by", "confirmed_at", "recipient_id"]
 
@@ -590,18 +638,127 @@ class EventVendorUpdateSerializer(EventVendorWorkflowSerializer):
             raise serializers.ValidationError(
                 {"project": "Vendor assignments cannot be modified while the event project is in draft state."}
             )
+        if self.instance and self.instance.project.status in (
+            EventProject.Status.COMPLETED,
+            EventProject.Status.CANCELLED,
+        ):
+            raise serializers.ValidationError(
+                {
+                    "project": (
+                        f"Vendor assignments cannot be modified because this event is "
+                        f"{self.instance.project.get_status_display().lower()}."
+                    )
+                }
+            )
+        if self.instance and self.instance.status == EventVendor.BookingStatus.COMPLETED:
+            raise serializers.ValidationError(
+                {"status": "Completed vendor assignments are locked and cannot be modified."}
+            )
+        if attrs.get("cancel_agreement"):
+            reason = (attrs.get("cancellation_reason") or "").strip()
+            attrs["cancellation_reason"] = reason
+            if not reason:
+                raise serializers.ValidationError(
+                    {"cancellation_reason": "Please provide a short reason for cancelling this agreement."}
+                )
         return attrs
 
     @transaction.atomic
     def update(self, instance, validated_data):
+        from django.utils import timezone
+        from accounts.models import QuotationStatus, VendorInquiry, VendorInquiryReply
         from projects.budget_checks import enforce_event_budget_for_amount
 
         assignment = EventVendor.objects.select_related("project").select_for_update().get(pk=instance.pk)
         if assignment.project.status == EventProject.Status.DRAFT:
             raise serializers.ValidationError({"project": "Vendor assignments cannot be modified while the event project is in draft state."})
+        if assignment.project.status in (
+            EventProject.Status.COMPLETED,
+            EventProject.Status.CANCELLED,
+        ):
+            raise serializers.ValidationError(
+                {
+                    "project": (
+                        f"Vendor assignments cannot be modified because this event is "
+                        f"{assignment.project.get_status_display().lower()}."
+                    )
+                }
+            )
+        if assignment.status == EventVendor.BookingStatus.COMPLETED:
+            raise serializers.ValidationError(
+                {"status": "Completed vendor assignments are locked and cannot be modified."}
+            )
 
         increase_budget = validated_data.pop("increase_budget", False)
         new_budget = validated_data.pop("new_budget", None)
+        cancel_agreement = validated_data.pop("cancel_agreement", False)
+        cancellation_reason = (validated_data.pop("cancellation_reason", "") or "").strip()
+
+        if cancel_agreement:
+            if assignment.project.status in (EventProject.Status.COMPLETED, EventProject.Status.CANCELLED):
+                raise serializers.ValidationError(
+                    {"detail": "This event is closed. Accepted agreements can no longer be cancelled."}
+                )
+            if assignment.status != EventVendor.BookingStatus.CONFIRMED:
+                raise serializers.ValidationError(
+                    {"detail": "Only an active confirmed assignment can have its agreement cancelled."}
+                )
+            if assignment.agreed_budget is None or assignment.agreed_budget <= 0:
+                raise serializers.ValidationError(
+                    {"detail": "There is no active agreed budget to cancel on this vendor."}
+                )
+
+            now = timezone.now()
+            cancelled_amount = assignment.agreed_budget
+            assignment.agreed_budget = None
+            assignment.save(update_fields=["agreed_budget", "updated_at"])
+
+            actor = self.context["request"].user
+            actor_name = actor.get_full_name().strip() or actor.username
+            proj_name = assignment.project.project_name
+
+            inquiry = (
+                VendorInquiry.objects.select_for_update()
+                .filter(project_id=assignment.project_id, vendor__user_id=assignment.partner_id)
+                .order_by("-updated_at")
+                .first()
+            )
+            if inquiry is not None:
+                VendorInquiryReply.objects.filter(
+                    inquiry=inquiry,
+                    quotation_status=QuotationStatus.ACCEPTED,
+                ).update(
+                    quotation_status=QuotationStatus.CANCELLED,
+                    quotation_responded_at=now,
+                )
+                VendorInquiryReply.objects.create(
+                    inquiry=inquiry,
+                    sender=actor,
+                    sender_name=actor_name[:150],
+                    is_vendor_reply=False,
+                    body=f"Agreement cancelled (₹{cancelled_amount:,.0f}): {cancellation_reason}",
+                )
+                inquiry.unread_for_vendor = True
+                inquiry.unread_for_sender = False
+                inquiry.sender_last_read_at = now
+                inquiry.save(
+                    update_fields=[
+                        "unread_for_vendor",
+                        "unread_for_sender",
+                        "sender_last_read_at",
+                        "updated_at",
+                    ]
+                )
+
+            create_notification(
+                recipient_id=assignment.partner_id,
+                category=NotificationCategory.QUOTATION,
+                title=f"Agreed quotation (₹{cancelled_amount:,.0f}) cancelled",
+                message=f"{actor_name} cancelled the agreed quotation for {proj_name}. Reason: {cancellation_reason[:140]}",
+                link=f"/inquiries?inquiry={inquiry.id}" if inquiry else f"/vendor-projects/{assignment.id}",
+                metadata={"project_id": str(assignment.project_id), "assignment_id": str(assignment.id)},
+            )
+            return assignment
 
         was_confirmed = assignment.status == EventVendor.BookingStatus.CONFIRMED
         previous_status = assignment.status

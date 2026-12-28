@@ -818,7 +818,7 @@ class VendorInquiryReplyCreateSerializer(serializers.Serializer):
 
 
 class VendorInquiryQuotationActionSerializer(serializers.Serializer):
-    action = serializers.ChoiceField(choices=["ACCEPT", "DECLINE"])
+    action = serializers.ChoiceField(choices=["ACCEPT", "DECLINE", "CANCEL"])
     increase_budget = serializers.BooleanField(required=False, default=False)
     new_budget = serializers.DecimalField(
         max_digits=14,
@@ -826,11 +826,21 @@ class VendorInquiryQuotationActionSerializer(serializers.Serializer):
         required=False,
         allow_null=True,
     )
+    reason = serializers.CharField(required=False, allow_blank=True, default="", max_length=500)
 
     def validate_new_budget(self, value: Any) -> Any:
         if value is not None and value <= 0:
             raise serializers.ValidationError("New event budget must be greater than 0.")
         return value
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        cleaned_reason = (attrs.get("reason") or "").strip()
+        attrs["reason"] = cleaned_reason
+        if attrs.get("action") == "CANCEL" and not cleaned_reason:
+            raise serializers.ValidationError(
+                {"reason": "Please provide a short reason for cancelling this accepted quotation."}
+            )
+        return attrs
 
 
 class VendorInquirySerializer(serializers.ModelSerializer):

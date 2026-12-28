@@ -11,10 +11,14 @@ export async function GET(
     const res = await djangoFetch(DJANGO_ENDPOINTS.CHATBOT.INSIGHTS(surveyId), {
       method: 'GET',
       requiresAuth: true,
+      cache: 'no-store',
     });
 
     const payload = res.ok ? res.data : (res.error ?? { detail: 'AI insights not found' });
-    return NextResponse.json(payload, { status: res.status });
+    return NextResponse.json(payload, {
+      status: res.status,
+      headers: { 'Cache-Control': 'private, no-store' },
+    });
   } catch (error) {
     return NextResponse.json(
       { detail: error instanceof Error ? error.message : 'Internal Server Error' },
@@ -35,6 +39,27 @@ export async function POST(
     });
 
     const payload = res.ok ? res.data : (res.error ?? { detail: 'Failed to trigger AI insights' });
+    return NextResponse.json(payload, { status: res.status });
+  } catch (error) {
+    return NextResponse.json(
+      { detail: error instanceof Error ? error.message : 'Internal Server Error' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(
+  _request: NextRequest,
+  { params }: { params: Promise<{ surveyId: string }> }
+) {
+  try {
+    const { surveyId } = await params;
+    const res = await djangoFetch(DJANGO_ENDPOINTS.CHATBOT.INSIGHTS(surveyId), {
+      method: 'DELETE',
+      requiresAuth: true,
+    });
+
+    const payload = res.ok ? res.data : (res.error ?? { detail: 'Failed to cancel AI insights generation' });
     return NextResponse.json(payload, { status: res.status });
   } catch (error) {
     return NextResponse.json(

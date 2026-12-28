@@ -120,8 +120,12 @@ export const vendorClientService = {
   async respondToQuotation(
     inquiryId: string,
     replyId: string,
-    action: 'ACCEPT' | 'DECLINE',
-    budgetOptions?: { increase_budget?: boolean; new_budget?: number | string | null }
+    action: 'ACCEPT' | 'DECLINE' | 'CANCEL',
+    options?: {
+      increase_budget?: boolean;
+      new_budget?: number | string | null;
+      reason?: string;
+    }
   ): Promise<
     BffResponse<{
       reply: VendorInquiryReply;
@@ -131,11 +135,14 @@ export const vendorClientService = {
     }>
   > {
     const payload: Record<string, unknown> = { action };
-    if (budgetOptions?.increase_budget) {
+    if (options?.increase_budget) {
       payload.increase_budget = true;
-      if (budgetOptions.new_budget !== undefined && budgetOptions.new_budget !== null) {
-        payload.new_budget = budgetOptions.new_budget;
+      if (options.new_budget !== undefined && options.new_budget !== null) {
+        payload.new_budget = options.new_budget;
       }
+    }
+    if (options?.reason !== undefined) {
+      payload.reason = options.reason;
     }
     return bffFetch(BFF_ENDPOINTS.VENDORS.INQUIRY_QUOTATION_ACTION(inquiryId, replyId), {
       method: 'PATCH',
@@ -179,6 +186,8 @@ export const vendorClientService = {
       notes?: string;
       increase_budget?: boolean;
       new_budget?: number | string | null;
+      cancel_agreement?: boolean;
+      cancellation_reason?: string;
     }
   ): Promise<BffResponse<EventVendorAssignment>> {
     return bffFetch<EventVendorAssignment>(

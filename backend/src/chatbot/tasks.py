@@ -43,8 +43,16 @@ def generate_survey_ai_insight_task(
         return False
 
     insight, _ = SurveyAIInsight.objects.get_or_create(survey=survey)
+    if insight.status not in (SurveyAIInsight.Status.PENDING, SurveyAIInsight.Status.PROCESSING):
+        logger.info(
+            "Survey AI insight task skipped for survey %s because status is already %s.",
+            survey_id,
+            insight.status,
+        )
+        return False
+
     held = int(insight.pending_credits_held or 0)
-    if held_credits is not None:
+    if held_credits is not None and held > 0:
         held = max(held, int(held_credits))
     actor = survey.created_by
 
@@ -119,6 +127,16 @@ def generate_survey_ai_insight_task(
         generated = ai_model.generate_full_survey_insights(
             config, stats_context, response_samples, metrics
         )
+
+        # If the user cancelled while the LLM call was in flight, do not overwrite
+        insight.refresh_from_db(fields=["status", "pending_credits_held"])
+        if insight.status != SurveyAIInsight.Status.PROCESSING:
+            logger.info(
+                "Survey AI insight generation discarded for survey %s (status changed to %s).",
+                survey_id,
+                insight.status,
+            )
+            return False
 
         calc = calculate_weighted_credits(metrics)
         settle_credits(

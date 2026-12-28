@@ -466,6 +466,22 @@ class EventVendorDetailView(generics.RetrieveUpdateDestroyAPIView):
             return Response(exc.payload, status=exc.status_code)
 
     def perform_destroy(self, instance: EventVendor) -> None:
+        if instance.project.status in (
+            EventProject.Status.COMPLETED,
+            EventProject.Status.CANCELLED,
+        ):
+            raise ValidationError(
+                {
+                    "detail": (
+                        f"Vendors cannot be removed because this event is "
+                        f"{instance.project.get_status_display().lower()}."
+                    )
+                }
+            )
+        if instance.status == EventVendor.BookingStatus.COMPLETED:
+            raise ValidationError(
+                {"detail": "Completed vendor assignments cannot be removed."}
+            )
         partner_id = instance.partner_id
         proj_name = instance.project.project_name
         service_type = instance.service_type
@@ -528,7 +544,12 @@ class EventVendorBudgetSummaryView(APIView):
             {
                 "project_id": str(project.id),
                 "project_name": project.project_name,
+                "project_status": project.status,
+                "currency": project.currency or "INR",
                 "estimated_budget_range": project.estimated_budget_range,
+                "initial_budget_range": project.initial_budget_range or project.estimated_budget_range,
+                "budget_change_history": project.budget_change_history or [],
+                "completed_at": project.completed_at.isoformat() if project.completed_at else None,
                 "total_allocated_budget": float(total_allocated),
                 "total_vendors_count": total_vendors,
                 "confirmed_vendors_count": confirmed_vendors,

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, Suspense } from 'react';
+import React, { useEffect, useState, Suspense } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -69,15 +69,36 @@ function VendorDetailContent() {
     refetchOnWindowFocus: true,
   });
 
-  const { data: myProjects = [] } = useQuery({
-    queryKey: ['projects', 'selector'],
+  const isPartnerViewer = isPartnerAccount(user);
+
+  const {
+    data: myProjects = [],
+    isLoading: isProjectsLoading,
+    refetch: refetchProjects,
+  } = useQuery({
+    queryKey: ['projects', 'selector', user?.id],
     queryFn: async () => {
       const res = await projectClientService.getProjects({ page_size: 50 });
       if (!res.ok || !res.data) return [];
-      return res.data.results ?? [];
+      return Array.isArray(res.data) ? res.data : (res.data.results ?? []);
     },
-    enabled: Boolean(user),
+    enabled: Boolean(user?.id) && !isPartnerViewer,
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
   });
+
+  useEffect(() => {
+    if (!isShortlistOpen || !contextProjectId || shortlistProjectId) return;
+    const match = myProjects.find((p) => p.id === contextProjectId);
+    if (
+      match &&
+      match.status === 'created' &&
+      !vendor?.assigned_project_ids?.includes(contextProjectId)
+    ) {
+      setShortlistProjectId(contextProjectId);
+    }
+  }, [isShortlistOpen, contextProjectId, shortlistProjectId, myProjects, vendor]);
 
   const handleOpenChat = () => {
     if (!vendor) return;
@@ -94,8 +115,15 @@ function VendorDetailContent() {
   const openShortlistModal = () => {
     setShortlistFieldError(null);
     setShortlistModalError(null);
+    if (!myProjects.length) {
+      void refetchProjects();
+    }
+    const contextMatch = contextProjectId
+      ? myProjects.find((p) => p.id === contextProjectId)
+      : undefined;
     if (
       contextProjectId &&
+      (!contextMatch || contextMatch.status === 'created') &&
       !vendor?.assigned_project_ids?.includes(contextProjectId)
     ) {
       setShortlistProjectId(contextProjectId);
@@ -186,7 +214,7 @@ function VendorDetailContent() {
   const declinedIds = vendor.declined_project_ids ?? [];
   const assignedIds = vendor.assigned_project_ids ?? [];
 
-  const activeProjects = myProjects.filter((p) => p.status !== 'draft');
+  const activeProjects = myProjects.filter((p) => p.status === 'created');
   const unassignedActiveProjects = activeProjects.filter((p) => !assignedIds.includes(p.id));
   const contextProject = contextProjectId
     ? myProjects.find((p) => p.id === contextProjectId)
@@ -202,8 +230,6 @@ function VendorDetailContent() {
   // Direct sidebar logic (no ?projectId):
   // - Allow Send Project Request whenever the host has another unassigned active event.
   // - Keep Send Inquiry available if any event with this vendor was accepted.
-  const isPartnerViewer = isPartnerAccount(user);
-
   const showSendInquiryButton = !isPartnerViewer && (
     contextProjectId
       ? isAcceptedForContext
@@ -414,22 +440,40 @@ function VendorDetailContent() {
                     shortlistFieldError ? 'border-rose-400 bg-rose-50/30' : 'border-[#E9DDE1]'
                   }`}
                 >
-                  <option value="">-- Choose a project --</option>
+                  <option value="">
+                    {isProjectsLoading ? 'Loading your projects...' : '-- Choose a project --'}
+                  </option>
                   {myProjects.map((p) => {
                     const isDraft = p.status === 'draft';
+                    const isClosed = p.status === 'closed';
+                    const isCompleted = p.status === 'completed';
+                    const isCancelled = p.status === 'cancelled';
                     const isAccepted = acceptedIds.includes(p.id);
                     const isPending = pendingIds.includes(p.id);
                     const isDeclined = declinedIds.includes(p.id);
-                    const isDisabled = isDraft || isAccepted || isPending || isDeclined;
+                    const isDisabled =
+                      isDraft ||
+                      isClosed ||
+                      isCompleted ||
+                      isCancelled ||
+                      isAccepted ||
+                      isPending ||
+                      isDeclined;
                     const suffix = isDraft
                       ? ' (Draft — publish event first)'
-                      : isAccepted
-                        ? ' (Already accepted)'
-                        : isPending
-                          ? ' (Request pending)'
-                          : isDeclined
-                            ? ' (Declined)'
-                            : '';
+                      : isClosed
+                        ? ' (Closed)'
+                        : isCompleted
+                          ? ' (Completed)'
+                          : isCancelled
+                            ? ' (Cancelled)'
+                            : isAccepted
+                              ? ' (Already accepted)'
+                              : isPending
+                                ? ' (Request pending)'
+                                : isDeclined
+                                  ? ' (Declined)'
+                                  : '';
                     return (
                       <option key={p.id} value={p.id} disabled={isDisabled}>
                         {p.project_name}

@@ -59,6 +59,47 @@ def format_increased_budget_range(existing_range: str | None, new_target: Decima
     return new_str
 
 
+def record_project_budget_change(
+    project: Any,
+    old_range: str | None,
+    new_range: str | None,
+    reason: str,
+) -> bool:
+    """
+    Appends an audit entry to `project.budget_change_history` whenever a
+    project's `estimated_budget_range` actually changes, while preserving
+    `project.initial_budget_range` as the starting baseline.
+    """
+    from django.utils import timezone
+
+    old_clean = (old_range or "").strip()
+    new_clean = (new_range or "").strip()
+    if old_clean == new_clean or (not old_clean and not new_clean):
+        return False
+
+    if not (project.initial_budget_range or "").strip() and old_clean:
+        project.initial_budget_range = old_clean
+
+    old_target = parse_target_budget_decimal(old_clean)
+    new_target = parse_target_budget_decimal(new_clean)
+    delta = float(new_target - old_target)
+
+    history = list(project.budget_change_history or [])
+    history.append(
+        {
+            "old_budget": old_clean,
+            "new_budget": new_clean,
+            "old_target": float(old_target),
+            "new_target": float(new_target),
+            "delta": delta,
+            "reason": reason,
+            "changed_at": timezone.now().isoformat(),
+        }
+    )
+    project.budget_change_history = history
+    return True
+
+
 def enforce_event_budget_for_amount(
     *,
     project_id: Any,
@@ -137,10 +178,23 @@ def enforce_event_budget_for_amount(
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
 
-        project.estimated_budget_range = format_increased_budget_range(
-            project.estimated_budget_range, desired_budget
+        old_budget_range = project.estimated_budget_range
+        new_budget_range = format_increased_budget_range(old_budget_range, desired_budget)
+        change_reason = {
+            "accept": "Increased to accept quotation",
+            "send": "Increased to send quotation",
+            "save": "Increased while updating vendor budget",
+        }.get(mode, "Increased event budget")
+        record_project_budget_change(project, old_budget_range, new_budget_range, change_reason)
+        project.estimated_budget_range = new_budget_range
+        project.save(
+            update_fields=[
+                "estimated_budget_range",
+                "initial_budget_range",
+                "budget_change_history",
+                "updated_at",
+            ]
         )
-        project.save(update_fields=["estimated_budget_range", "updated_at"])
 
         formatted_inquiry_budget = f"{project.currency} {project.estimated_budget_range}".strip()[:100]
         VendorInquiry.objects.filter(project_id=project.id).exclude(

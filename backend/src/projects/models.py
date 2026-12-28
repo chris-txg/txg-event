@@ -82,6 +82,8 @@ class EventProject(models.Model):
 
     # D. Budget and services
     estimated_budget_range = models.CharField(max_length=120, blank=True, default="")
+    initial_budget_range = models.CharField(max_length=120, blank=True, default="")
+    budget_change_history = models.JSONField(default=list, blank=True)
     currency = models.CharField(max_length=20, blank=True, default="")
     required_services = models.JSONField(default=list, blank=True)
 

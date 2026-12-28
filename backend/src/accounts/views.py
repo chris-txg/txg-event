@@ -1080,6 +1080,7 @@ class VendorInquiryQuotationActionView(APIView):
         action = serializer.validated_data["action"]
         increase_budget = serializer.validated_data.get("increase_budget", False)
         new_budget = serializer.validated_data.get("new_budget")
+        reason = serializer.validated_data.get("reason", "")
 
         with transaction.atomic():
             inquiry = get_object_or_404(inquiry_qs.select_for_update(of=("self",)))
@@ -1111,47 +1112,27 @@ class VendorInquiryQuotationActionView(APIView):
                     {"detail": "This message is not a quotation."},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
-            if reply.quotation_status != QuotationStatus.PENDING:
-                return Response(
-                    {"detail": f"This quotation has already been {reply.quotation_status.lower()}."},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-            if is_vendor == reply.is_vendor_reply:
-                return Response(
-                    {"detail": "You cannot accept or decline your own quotation."},
-                    status=status.HTTP_403_FORBIDDEN,
-                )
 
             now = timezone.now()
+            actor_name = (
+                user.vendor_profile.business_name
+                if is_vendor
+                else (user.get_full_name().strip() or user.username or inquiry.sender_name)
+            )
+            proj_name = inquiry.project.project_name if inquiry.project_id else "your inquiry"
             updated_agreed_budget = None
             updated_event_budget = None
-            if action == "ACCEPT":
-                budget_err, updated_event_budget = _check_or_increase_event_budget_for_quotation(
-                    inquiry=inquiry,
-                    quotation_amount=reply.quotation_amount,
-                    actor_user=user,
-                    is_vendor=is_vendor,
-                    increase_budget=increase_budget,
-                    new_budget=new_budget,
-                    mode="accept",
-                )
-                if budget_err is not None:
-                    return budget_err
 
-                reply.quotation_status = QuotationStatus.ACCEPTED
+            if action == "CANCEL":
+                if reply.quotation_status != QuotationStatus.ACCEPTED:
+                    return Response(
+                        {"detail": "Only an accepted quotation can be cancelled."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                reply.quotation_status = QuotationStatus.CANCELLED
                 reply.quotation_responded_at = now
                 reply.save(update_fields=["quotation_status", "quotation_responded_at"])
 
-                # Auto-decline any other older pending quotations in this thread
-                VendorInquiryReply.objects.filter(
-                    inquiry=inquiry,
-                    quotation_status=QuotationStatus.PENDING,
-                ).exclude(id=reply.id).update(
-                    quotation_status=QuotationStatus.DECLINED,
-                    quotation_responded_at=now,
-                )
-
-                # Sync accepted quotation amount into the project's EventVendor agreed_budget
                 if inquiry.project_id:
                     assignment = (
                         EventVendor.objects.select_for_update()
@@ -1159,13 +1140,110 @@ class VendorInquiryQuotationActionView(APIView):
                         .first()
                     )
                     if assignment is not None:
-                        assignment.agreed_budget = reply.quotation_amount
+                        assignment.agreed_budget = None
                         assignment.save(update_fields=["agreed_budget", "updated_at"])
-                        updated_agreed_budget = float(assignment.agreed_budget)
+
+                VendorInquiryReply.objects.create(
+                    inquiry=inquiry,
+                    sender=user,
+                    sender_name=actor_name[:150],
+                    is_vendor_reply=is_vendor,
+                    body=f"Agreement cancelled (₹{reply.quotation_amount:,.0f}): {reason}",
+                )
+
+                recipient_id = inquiry.sender_id if is_vendor else inquiry.vendor.user_id
+                create_notification(
+                    recipient_id=recipient_id,
+                    category=NotificationCategory.QUOTATION,
+                    title=f"Agreed quotation (₹{reply.quotation_amount:,.0f}) cancelled",
+                    message=f"{actor_name} cancelled the agreed quotation for {proj_name}. Reason: {reason[:140]}",
+                    link=f"/inquiries?inquiry={inquiry.id}",
+                    metadata={"inquiry_id": str(inquiry.id), "reply_id": str(reply.id)},
+                )
             else:
-                reply.quotation_status = QuotationStatus.DECLINED
-                reply.quotation_responded_at = now
-                reply.save(update_fields=["quotation_status", "quotation_responded_at"])
+                if reply.quotation_status != QuotationStatus.PENDING:
+                    return Response(
+                        {"detail": f"This quotation has already been {reply.quotation_status.lower()}."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                if is_vendor == reply.is_vendor_reply:
+                    return Response(
+                        {"detail": "You cannot accept or decline your own quotation."},
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
+
+                if action == "ACCEPT":
+                    budget_err, updated_event_budget = _check_or_increase_event_budget_for_quotation(
+                        inquiry=inquiry,
+                        quotation_amount=reply.quotation_amount,
+                        actor_user=user,
+                        is_vendor=is_vendor,
+                        increase_budget=increase_budget,
+                        new_budget=new_budget,
+                        mode="accept",
+                    )
+                    if budget_err is not None:
+                        return budget_err
+
+                    # Mark any previously accepted quotation in this thread as SUPERSEDED
+                    VendorInquiryReply.objects.filter(
+                        inquiry=inquiry,
+                        quotation_status=QuotationStatus.ACCEPTED,
+                    ).exclude(id=reply.id).update(
+                        quotation_status=QuotationStatus.SUPERSEDED,
+                        quotation_responded_at=now,
+                    )
+
+                    reply.quotation_status = QuotationStatus.ACCEPTED
+                    reply.quotation_responded_at = now
+                    reply.save(update_fields=["quotation_status", "quotation_responded_at"])
+
+                    # Auto-decline any other older pending quotations in this thread
+                    VendorInquiryReply.objects.filter(
+                        inquiry=inquiry,
+                        quotation_status=QuotationStatus.PENDING,
+                    ).exclude(id=reply.id).update(
+                        quotation_status=QuotationStatus.DECLINED,
+                        quotation_responded_at=now,
+                    )
+
+                    # Sync accepted quotation amount into the project's EventVendor agreed_budget
+                    if inquiry.project_id:
+                        assignment = (
+                            EventVendor.objects.select_for_update()
+                            .filter(project_id=inquiry.project_id, partner_id=inquiry.vendor.user_id)
+                            .first()
+                        )
+                        if assignment is not None:
+                            assignment.agreed_budget = reply.quotation_amount
+                            assignment.save(update_fields=["agreed_budget", "updated_at"])
+                            updated_agreed_budget = float(assignment.agreed_budget)
+                else:
+                    reply.quotation_status = QuotationStatus.DECLINED
+                    reply.quotation_responded_at = now
+                    reply.save(update_fields=["quotation_status", "quotation_responded_at"])
+
+                quote_sender_id = (
+                    inquiry.vendor.user_id if reply.is_vendor_reply else inquiry.sender_id
+                )
+                if action == "ACCEPT":
+                    create_notification(
+                        recipient_id=quote_sender_id,
+                        category=NotificationCategory.QUOTATION,
+                        title=f"Quotation of ₹{reply.quotation_amount:,.0f} accepted!",
+                        message=f"{actor_name} accepted your offer for {proj_name}. Project budget has been updated.",
+                        link=f"/inquiries?inquiry={inquiry.id}",
+                        metadata={"inquiry_id": str(inquiry.id), "reply_id": str(reply.id)},
+                    )
+                else:
+                    create_notification(
+                        recipient_id=quote_sender_id,
+                        category=NotificationCategory.QUOTATION,
+                        title=f"Quotation of ₹{reply.quotation_amount:,.0f} declined",
+                        message=f"{actor_name} declined your offer for {proj_name}. You can send a counter-offer in chat.",
+                        link=f"/inquiries?inquiry={inquiry.id}",
+                        metadata={"inquiry_id": str(inquiry.id), "reply_id": str(reply.id)},
+                    )
 
             if is_vendor:
                 inquiry.unread_for_sender = True
@@ -1184,33 +1262,6 @@ class VendorInquiryQuotationActionView(APIView):
                     "updated_at",
                 ]
             )
-            actor_name = (
-                user.vendor_profile.business_name
-                if is_vendor
-                else (user.get_full_name().strip() or user.username or inquiry.sender_name)
-            )
-            quote_sender_id = (
-                inquiry.vendor.user_id if reply.is_vendor_reply else inquiry.sender_id
-            )
-            proj_name = inquiry.project.project_name if inquiry.project_id else "your inquiry"
-            if action == "ACCEPT":
-                create_notification(
-                    recipient_id=quote_sender_id,
-                    category=NotificationCategory.QUOTATION,
-                    title=f"Quotation of ₹{reply.quotation_amount:,.0f} accepted!",
-                    message=f"{actor_name} accepted your offer for {proj_name}. Project budget has been updated.",
-                    link=f"/inquiries?inquiry={inquiry.id}",
-                    metadata={"inquiry_id": str(inquiry.id), "reply_id": str(reply.id)},
-                )
-            else:
-                create_notification(
-                    recipient_id=quote_sender_id,
-                    category=NotificationCategory.QUOTATION,
-                    title=f"Quotation of ₹{reply.quotation_amount:,.0f} declined",
-                    message=f"{actor_name} declined your offer for {proj_name}. You can send a counter-offer in chat.",
-                    link=f"/inquiries?inquiry={inquiry.id}",
-                    metadata={"inquiry_id": str(inquiry.id), "reply_id": str(reply.id)},
-                )
 
         return Response(
             {

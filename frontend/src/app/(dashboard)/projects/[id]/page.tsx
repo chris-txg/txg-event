@@ -371,17 +371,19 @@ function ProjectWorkspaceContent() {
                   Track your progress from project setup through audience research and vendor hiring.
                 </p>
               </div>
-              <Link
-                href={
-                  project.event_city
-                    ? `${APP_ROUTES.VENDORS}?city=${encodeURIComponent(project.event_city)}`
-                    : APP_ROUTES.VENDORS
-                }
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#762D46] hover:bg-[#542037] text-white text-xs font-semibold shadow-xs transition-colors"
-              >
-                <Search className="w-3.5 h-3.5" />
-                <span>Find Matching Vendors</span>
-              </Link>
+              {project.status === 'created' && (
+                <Link
+                  href={
+                    project.event_city
+                      ? `${APP_ROUTES.VENDORS}?projectId=${encodeURIComponent(project.id)}&city=${encodeURIComponent(project.event_city)}`
+                      : `${APP_ROUTES.VENDORS}?projectId=${encodeURIComponent(project.id)}`
+                  }
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#762D46] hover:bg-[#542037] text-white text-xs font-semibold shadow-xs transition-colors"
+                >
+                  <Search className="w-3.5 h-3.5" />
+                  <span>Find Matching Vendors</span>
+                </Link>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
@@ -661,7 +663,12 @@ function ProjectWorkspaceContent() {
 
       {/* Dedicated Vendors & Budget Tab */}
       {activeTab === 'vendors' && (
-        <ProjectVendorsTab projectId={id} eventCity={project?.event_city} eventCurrency={project?.currency ?? undefined} />
+        <ProjectVendorsTab
+          projectId={id}
+          eventCity={project?.event_city}
+          eventCurrency={project?.currency ?? undefined}
+          projectStatus={project?.status}
+        />
       )}
 
       {/* Delete Project Confirmation Modal */}
