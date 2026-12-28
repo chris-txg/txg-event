@@ -37,9 +37,14 @@ export async function POST(
       );
     }
 
+    const accessToken =
+      request.headers.get('X-Survey-Access-Token') ||
+      request.headers.get('x-survey-access-token');
+
     const res = await djangoFetch(DJANGO_ENDPOINTS.PUBLIC_SURVEYS.SUBMIT(surveyId), {
       method: 'POST',
       requiresAuth: true,
+      headers: accessToken ? { 'X-Survey-Access-Token': accessToken } : undefined,
       body: JSON.stringify(jsonBody),
     });
 

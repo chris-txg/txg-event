@@ -72,6 +72,7 @@ export const DJANGO_ENDPOINTS = {
   PUBLIC_SURVEYS: {
     DETAIL: (surveyId: string) => `/api/public/surveys/${encodeURIComponent(surveyId.trim())}/`,
     SUBMIT: (surveyId: string) => `/api/public/surveys/${encodeURIComponent(surveyId.trim())}/submit/`,
+    UNLOCK: (surveyId: string) => `/api/public/surveys/${encodeURIComponent(surveyId.trim())}/unlock/`,
   },
   QUESTIONS: {
     DETAIL: (questionId: string) => `/api/questions/${encodeURIComponent(questionId.trim())}/`,
@@ -213,6 +214,7 @@ export const BFF_ENDPOINTS = {
   PUBLIC_SURVEYS: {
     DETAIL: (surveyId: string) => `/api/public/surveys/${encodeURIComponent(surveyId.trim())}`,
     SUBMIT: (surveyId: string) => `/api/public/surveys/${encodeURIComponent(surveyId.trim())}/submit`,
+    UNLOCK: (surveyId: string) => `/api/public/surveys/${encodeURIComponent(surveyId.trim())}/unlock`,
   },
   QUESTIONS: {
     DETAIL: (questionId: string) => `/api/questions/${encodeURIComponent(questionId.trim())}`,

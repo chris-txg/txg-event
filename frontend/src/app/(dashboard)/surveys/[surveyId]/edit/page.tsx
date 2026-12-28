@@ -7,7 +7,7 @@ import {
   ArrowLeft,
 } from 'lucide-react';
 import { useSurvey, useUpdateSurvey } from '@/features/surveys/hooks/useSurveys';
-import { SurveyForm } from '@/features/surveys/components/SurveyForm';
+import { SurveyForm, type SurveyFormSubmitPayload } from '@/features/surveys/components/SurveyForm';
 import { Spinner } from '@/components/ui/Spinner';
 import { Alert } from '@/components/ui/Alert';
 import { BackButton } from '@/components/ui/BackButton';
@@ -27,16 +27,7 @@ function EditSurveyContent() {
 
   const updateSurveyMutation = useUpdateSurvey();
 
-  const handleUpdateSurvey = async (payload: {
-    project?: string | null;
-    title: string;
-    description?: string;
-    visibility: 'public' | 'private';
-    allow_anonymous: boolean;
-    duplicate_rule: 'allow_multiple' | 'one_per_user' | 'one_per_ip';
-    start_date?: string | null;
-    end_date?: string | null;
-  }) => {
+  const handleUpdateSurvey = async (payload: SurveyFormSubmitPayload) => {
     await updateSurveyMutation.mutateAsync({
       surveyId,
       payload: {
@@ -44,6 +35,10 @@ function EditSurveyContent() {
         title: payload.title,
         description: payload.description,
         visibility: payload.visibility,
+        private_access_mode: payload.private_access_mode,
+        access_passcode: payload.access_passcode,
+        allowed_email_domains: payload.allowed_email_domains,
+        allowed_emails: payload.allowed_emails,
         allow_anonymous: payload.allow_anonymous,
         duplicate_rule: payload.duplicate_rule,
         start_date: payload.start_date,

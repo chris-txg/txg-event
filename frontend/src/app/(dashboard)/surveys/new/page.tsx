@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { useCreateSurvey } from '@/features/surveys/hooks/useSurveys';
-import { SurveyForm } from '@/features/surveys/components/SurveyForm';
+import { SurveyForm, type SurveyFormSubmitPayload } from '@/features/surveys/components/SurveyForm';
 import { projectClientService } from '@/features/projects/services/projectClientService';
 import { Spinner } from '@/components/ui/Spinner';
 import { BackButton } from '@/components/ui/BackButton';
@@ -33,16 +33,7 @@ function NewSurveyContent() {
 
   const createSurveyMutation = useCreateSurvey();
 
-  const handleCreateSurvey = async (payload: {
-    project?: string | null;
-    title: string;
-    description?: string;
-    visibility: 'public' | 'private';
-    allow_anonymous: boolean;
-    duplicate_rule: 'allow_multiple' | 'one_per_user' | 'one_per_ip';
-    start_date?: string | null;
-    end_date?: string | null;
-  }) => {
+  const handleCreateSurvey = async (payload: SurveyFormSubmitPayload) => {
     const createdSurvey = await createSurveyMutation.mutateAsync(payload);
     router.push(`/surveys/${createdSurvey.id}`);
   };

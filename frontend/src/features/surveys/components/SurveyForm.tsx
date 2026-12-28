@@ -8,6 +8,8 @@ import { useQuery } from '@tanstack/react-query';
 import { z } from 'zod';
 import {
   createSurveySchema,
+  parseDomainsInput,
+  parseEmailsInput,
 } from '@/features/surveys/schemas/survey.schema';
 
 type SurveyFormInput = z.input<typeof createSurveySchema>;
@@ -15,6 +17,7 @@ type SurveyFormOutput = z.output<typeof createSurveySchema>;
 import {
   SurveyDetail,
   SurveyVisibility,
+  PrivateAccessMode,
   DuplicateRule,
 } from '@/features/surveys/types/survey.types';
 import { projectClientService } from '@/features/projects/services/projectClientService';
@@ -37,6 +40,9 @@ import {
   Clock,
   ArrowLeft,
   Save,
+  KeyRound,
+  MailCheck,
+  Sparkles,
 } from 'lucide-react';
 import { scrollToFirstFormError, getNowDateTimeLocalString } from '@/lib/utils/formValidation';
 import { getFieldClass } from '@/lib/utils/formStyles';
@@ -69,21 +75,27 @@ function toBackendIsoString(localValue?: string | null): string | null {
   }
 }
 
+export interface SurveyFormSubmitPayload {
+  project?: string | null;
+  title: string;
+  description?: string;
+  visibility: SurveyVisibility;
+  private_access_mode: PrivateAccessMode;
+  access_passcode?: string;
+  allowed_email_domains?: string[];
+  allowed_emails?: string[];
+  allow_anonymous: boolean;
+  duplicate_rule: DuplicateRule;
+  start_date?: string | null;
+  end_date?: string | null;
+}
+
 export interface SurveyFormProps {
   mode: 'create' | 'edit';
   initialData?: SurveyDetail;
   lockedProjectId?: string;
   lockedProjectName?: string;
-  onSubmit: (payload: {
-    project?: string | null;
-    title: string;
-    description?: string;
-    visibility: SurveyVisibility;
-    allow_anonymous: boolean;
-    duplicate_rule: DuplicateRule;
-    start_date?: string | null;
-    end_date?: string | null;
-  }) => Promise<void>;
+  onSubmit: (payload: SurveyFormSubmitPayload) => Promise<void>;
   isSubmitting: boolean;
   submitError?: string | null;
 }
@@ -126,6 +138,10 @@ export function SurveyForm({
     title: initialData?.title ?? '',
     description: initialData?.description ?? '',
     visibility: initialData?.visibility ?? 'public',
+    private_access_mode: initialData?.private_access_mode ?? 'registered_users',
+    access_passcode: initialData?.access_passcode ?? '',
+    allowed_email_domains_input: (initialData?.allowed_email_domains ?? []).join(', '),
+    allowed_emails_input: (initialData?.allowed_emails ?? []).join('\n'),
     allow_anonymous: initialData?.allow_anonymous ?? false,
     duplicate_rule: initialData?.duplicate_rule ?? 'one_per_user',
     start_date: toLocalDatetimeInput(initialData?.start_date),
@@ -157,6 +173,10 @@ export function SurveyForm({
         title: '',
         description: '',
         visibility: 'public',
+        private_access_mode: 'registered_users',
+        access_passcode: '',
+        allowed_email_domains_input: '',
+        allowed_emails_input: '',
         allow_anonymous: false,
         duplicate_rule: 'one_per_user',
         start_date: '',
@@ -174,25 +194,44 @@ export function SurveyForm({
 
   const watchedAllowAnonymous = watch('allow_anonymous');
   const watchedVisibility = watch('visibility');
-  const [pendingPayload, setPendingPayload] = useState<{
-    project: string | null;
-    title: string;
-    description?: string;
-    visibility: SurveyVisibility;
-    allow_anonymous: boolean;
-    duplicate_rule: DuplicateRule;
-    start_date: string | null;
-    end_date: string | null;
-  } | null>(null);
+  const watchedPrivateMode = watch('private_access_mode') ?? 'registered_users';
+  const [pendingPayload, setPendingPayload] = useState<SurveyFormSubmitPayload | null>(null);
+
+  const handleGeneratePasscode = () => {
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let code = '';
+    for (let i = 0; i < 8; i++) {
+      code += alphabet[Math.floor(Math.random() * alphabet.length)];
+    }
+    setValue('access_passcode', code, { shouldValidate: true, shouldDirty: true });
+  };
 
   const handleFormSubmit = (data: SurveyFormInput) => {
     setGeneralError(null);
     const validated = data as SurveyFormOutput;
-    const formattedPayload = {
+    const isPrivate = validated.visibility === 'private';
+    const privateMode: PrivateAccessMode = isPrivate
+      ? (validated.private_access_mode ?? 'registered_users')
+      : 'registered_users';
+
+    const formattedPayload: SurveyFormSubmitPayload = {
       project: validated.project ? validated.project : null,
       title: validated.title.trim(),
       description: validated.description?.trim() || undefined,
       visibility: validated.visibility,
+      private_access_mode: privateMode,
+      access_passcode:
+        isPrivate && privateMode === 'passcode'
+          ? (validated.access_passcode ?? '').trim()
+          : '',
+      allowed_email_domains:
+        isPrivate && privateMode === 'email_list'
+          ? parseDomainsInput(validated.allowed_email_domains_input)
+          : [],
+      allowed_emails:
+        isPrivate && privateMode === 'email_list'
+          ? parseEmailsInput(validated.allowed_emails_input)
+          : [],
       allow_anonymous: validated.allow_anonymous,
       duplicate_rule: validated.duplicate_rule,
       start_date: toBackendIsoString(validated.start_date),
@@ -468,7 +507,7 @@ export function SurveyForm({
                   <span>Private Survey</span>
                 </div>
                 <p className="text-xs text-stone-500 mt-0.5">
-                  Restricted to invited attendees; requires authenticated account access.
+                  Restricted access — protect with a passcode, verified guest email/domain OTP, or registered accounts.
                 </p>
               </div>
             </label>
@@ -477,6 +516,171 @@ export function SurveyForm({
             <p className="text-xs text-rose-600 font-medium mt-1 leading-tight">{errors.visibility.message}</p>
           )}
         </div>
+
+        {/* Hybrid Private Access Lock Method (shown only when Private is selected) */}
+        {watchedVisibility === 'private' && (
+          <div className="p-4 sm:p-5 rounded-2xl border border-purple-200/80 bg-purple-50/30 space-y-4">
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-[#421827]/90">
+                Private Access Method <span className="text-rose-500 font-bold ml-1">*</span>
+              </label>
+              <p className="text-xs text-stone-600 mt-0.5">
+                Pick one lock type for this survey. Respondents only need to verify with the option you select below.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <label className="flex items-start gap-2.5 p-3.5 rounded-xl border border-stone-200 hover:border-[#762D46]/50 cursor-pointer bg-white transition-all has-checked:border-[#762D46] has-checked:bg-[#F4E5EA]/40">
+                <input
+                  type="radio"
+                  value="passcode"
+                  {...register('private_access_mode')}
+                  className="mt-0.5 text-[#762D46] focus:ring-[#762D46]"
+                />
+                <div>
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-[#30232A]">
+                    <KeyRound className="w-3.5 h-3.5 text-[#762D46]" />
+                    <span>Passcode</span>
+                  </div>
+                  <p className="text-[11px] text-stone-500 mt-1 leading-snug">
+                    Anyone with the link + code can open &amp; submit. No account needed.
+                  </p>
+                </div>
+              </label>
+
+              <label className="flex items-start gap-2.5 p-3.5 rounded-xl border border-stone-200 hover:border-[#762D46]/50 cursor-pointer bg-white transition-all has-checked:border-[#762D46] has-checked:bg-[#F4E5EA]/40">
+                <input
+                  type="radio"
+                  value="email_list"
+                  {...register('private_access_mode')}
+                  className="mt-0.5 text-[#762D46] focus:ring-[#762D46]"
+                />
+                <div>
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-[#30232A]">
+                    <MailCheck className="w-3.5 h-3.5 text-[#762D46]" />
+                    <span>Guest Email / Domain</span>
+                  </div>
+                  <p className="text-[11px] text-stone-500 mt-1 leading-snug">
+                    Only listed emails or @company domains. Verified via 6-digit email OTP.
+                  </p>
+                </div>
+              </label>
+
+              <label className="flex items-start gap-2.5 p-3.5 rounded-xl border border-stone-200 hover:border-[#762D46]/50 cursor-pointer bg-white transition-all has-checked:border-[#762D46] has-checked:bg-[#F4E5EA]/40">
+                <input
+                  type="radio"
+                  value="registered_users"
+                  {...register('private_access_mode')}
+                  className="mt-0.5 text-[#762D46] focus:ring-[#762D46]"
+                />
+                <div>
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-[#30232A]">
+                    <Lock className="w-3.5 h-3.5 text-purple-600" />
+                    <span>Registered Users Only</span>
+                  </div>
+                  <p className="text-[11px] text-stone-500 mt-1 leading-snug">
+                    Respondents must sign in to an Event Manager account.
+                  </p>
+                </div>
+              </label>
+            </div>
+
+            {watchedPrivateMode === 'passcode' && (
+              <div className="pt-2 border-t border-purple-200/60 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="survey-access-passcode"
+                    className="block text-xs font-semibold uppercase tracking-wider text-[#421827]/85"
+                  >
+                    Access Passcode <span className="text-rose-500 font-bold">*</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleGeneratePasscode}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#762D46] hover:text-[#5C2337] cursor-pointer"
+                  >
+                    <Sparkles className="w-3 h-3" />
+                    Generate Code
+                  </button>
+                </div>
+                <input
+                  id="survey-access-passcode"
+                  type="text"
+                  maxLength={32}
+                  placeholder="e.g. SUMMIT2026"
+                  aria-invalid={Boolean(errors.access_passcode)}
+                  className={getFieldClass(Boolean(errors.access_passcode), 'font-mono tracking-wider bg-white')}
+                  {...register('access_passcode')}
+                />
+                {errors.access_passcode ? (
+                  <p className="text-xs text-rose-600 font-medium leading-tight">
+                    {errors.access_passcode.message}
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-stone-500">
+                    4 to 32 characters. Share this code alongside your survey link (or show it on stage/QR slide).
+                  </p>
+                )}
+              </div>
+            )}
+
+            {watchedPrivateMode === 'email_list' && (
+              <div className="pt-2 border-t border-purple-200/60 space-y-4">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="survey-allowed-domains"
+                    className="block text-xs font-semibold uppercase tracking-wider text-[#421827]/85"
+                  >
+                    Allowed Email Domains
+                  </label>
+                  <input
+                    id="survey-allowed-domains"
+                    type="text"
+                    placeholder="e.g. acme.com, partner.org"
+                    aria-invalid={Boolean(errors.allowed_email_domains_input)}
+                    className={getFieldClass(Boolean(errors.allowed_email_domains_input), 'bg-white')}
+                    {...register('allowed_email_domains_input')}
+                  />
+                  {errors.allowed_email_domains_input ? (
+                    <p className="text-xs text-rose-600 font-medium leading-tight">
+                      {errors.allowed_email_domains_input.message}
+                    </p>
+                  ) : (
+                    <p className="text-[11px] text-stone-500">
+                      Separate multiple domains with commas. Any guest with a matching work email can request a 6-digit OTP.
+                    </p>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="survey-allowed-emails"
+                    className="block text-xs font-semibold uppercase tracking-wider text-[#421827]/85"
+                  >
+                    Invited Guest Emails <span className="text-stone-400 font-normal normal-case">(Optional if domains set)</span>
+                  </label>
+                  <textarea
+                    id="survey-allowed-emails"
+                    rows={3}
+                    placeholder={'alice@gmail.com\nbob@outlook.com'}
+                    aria-invalid={Boolean(errors.allowed_emails_input)}
+                    className={getFieldClass(Boolean(errors.allowed_emails_input), 'bg-white resize-y font-mono text-xs')}
+                    {...register('allowed_emails_input')}
+                  />
+                  {errors.allowed_emails_input ? (
+                    <p className="text-xs text-rose-600 font-medium leading-tight">
+                      {errors.allowed_emails_input.message}
+                    </p>
+                  ) : (
+                    <p className="text-[11px] text-stone-500">
+                      Enter one email per line or comma-separated. Guests verify their inbox with a 6-digit code before opening the survey.
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Duplicate Rules */}
         <div className="space-y-2 pt-2 border-t border-stone-100">

@@ -1,3 +1,4 @@
+import logging
 from typing import Any
 from django.http import HttpResponse
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -9,6 +10,8 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
+
+logger = logging.getLogger(__name__)
 
 from accounts.permissions import IsNotParticipant
 from accounts.services import get_client_ip
@@ -27,6 +30,8 @@ from survey.serializers import (
     AnswerDetailSerializer,
     CouponValidateRequestSerializer,
     CouponValidateResponseSerializer,
+    PublicSurveyDetailSerializer,
+    PublicSurveyUnlockSerializer,
     QuestionChoiceSerializer,
     QuestionCreateSerializer,
     QuestionSerializer,
@@ -818,6 +823,163 @@ class QuestionChoiceDetailView(APIView):
 # Respondent Views
 # -----------------------------------------------------------------
 
+class PublicSurveyUnlockView(APIView):
+    """
+    POST /api/public/surveys/<id>/unlock/
+    Unlocks a private survey configured with either:
+      - Passcode (`action="verify_passcode"`, `passcode`)
+      - Guest Email / Domain OTP (`action="request_otp"` then `action="verify_otp"`)
+    Returns a signed short-lived `access_token` for subsequent GET & submit calls.
+    """
+
+    permission_classes = [permissions.AllowAny]
+
+    @extend_schema(
+        tags=["Surveys - Participation"],
+        summary="Unlock a passcode or email-OTP private survey",
+        request=PublicSurveyUnlockSerializer,
+    )
+    def post(self, request: Request, id: str) -> Response:
+        from survey.private_access import (
+            generate_and_send_survey_otp,
+            is_email_allowed_for_survey,
+            issue_survey_access_token,
+            verify_survey_otp,
+            verify_survey_passcode,
+        )
+
+        survey = get_object_or_404(Survey, id=id)
+        if not survey.is_active:
+            code, detail = survey.get_inactive_reason()
+            return Response(
+                {
+                    "code": code,
+                    "detail": detail,
+                    "status": survey.status,
+                    "start_date": survey.start_date.isoformat() if survey.start_date else None,
+                    "end_date": survey.end_date.isoformat() if survey.end_date else None,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if survey.visibility != Survey.Visibility.PRIVATE:
+            return Response(
+                {"detail": "This survey is public and does not require unlocking."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        serializer = PublicSurveyUnlockSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        action = serializer.validated_data["action"]
+        passcode = serializer.validated_data.get("passcode", "")
+        email = (serializer.validated_data.get("email") or "").strip().lower()
+        otp = (serializer.validated_data.get("otp") or "").strip()
+
+        if survey.private_access_mode == Survey.PrivateAccessMode.PASSCODE:
+            if not passcode:
+                return Response(
+                    {"detail": "Please enter the survey passcode."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if not verify_survey_passcode(survey, passcode):
+                return Response(
+                    {"code": "INVALID_PASSCODE", "detail": "Incorrect passcode. Please check with the event organiser."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            token = issue_survey_access_token(survey.id, Survey.PrivateAccessMode.PASSCODE)
+            return Response(
+                {
+                    "unlocked": True,
+                    "mode": Survey.PrivateAccessMode.PASSCODE,
+                    "access_token": token,
+                },
+                status=status.HTTP_200_OK,
+            )
+
+        if survey.private_access_mode == Survey.PrivateAccessMode.EMAIL_LIST:
+            if not email:
+                return Response(
+                    {"detail": "Please enter your email address."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if not is_email_allowed_for_survey(survey, email):
+                return Response(
+                    {
+                        "code": "EMAIL_NOT_ALLOWED",
+                        "detail": "This email address is not on the invited list or allowed domain for this survey.",
+                    },
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
+            if action == "request_otp":
+                if (
+                    survey.duplicate_rule != Survey.DuplicateRule.ALLOW_MULTIPLE
+                    and SurveyResponse.objects.filter(
+                        survey=survey, respondent_email__iexact=email
+                    ).exists()
+                ):
+                    return Response(
+                        {
+                            "code": "ALREADY_SUBMITTED",
+                            "detail": f"A response for {email} has already been submitted to this survey.",
+                        },
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                try:
+                    generate_and_send_survey_otp(survey, email)
+                except Exception:
+                    logger.exception("Failed to send survey OTP email for survey %s", survey.id)
+                    return Response(
+                        {"detail": "Could not send verification code right now. Please try again."},
+                        status=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    )
+                return Response(
+                    {
+                        "otp_sent": True,
+                        "email": email,
+                        "detail": f"A 6-digit verification code has been sent to {email}. It expires in 10 minutes.",
+                    },
+                    status=status.HTTP_200_OK,
+                )
+
+            if action == "verify_otp":
+                if not otp:
+                    return Response(
+                        {"detail": "Please enter the 6-digit verification code sent to your email."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                ok, err_msg = verify_survey_otp(survey, email, otp)
+                if not ok:
+                    return Response(
+                        {"code": "INVALID_OTP", "detail": err_msg},
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
+                token = issue_survey_access_token(
+                    survey.id,
+                    Survey.PrivateAccessMode.EMAIL_LIST,
+                    verified_email=email,
+                )
+                return Response(
+                    {
+                        "unlocked": True,
+                        "mode": Survey.PrivateAccessMode.EMAIL_LIST,
+                        "verified_email": email,
+                        "access_token": token,
+                    },
+                    status=status.HTTP_200_OK,
+                )
+
+            return Response(
+                {"detail": "Use action='request_otp' or action='verify_otp' for email-restricted surveys."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        return Response(
+            {"detail": "This private survey requires signing in with a registered account."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+
 class PublicSurveyRetrieveView(APIView):
     permission_classes = [permissions.AllowAny]
 
@@ -825,24 +987,20 @@ class PublicSurveyRetrieveView(APIView):
         tags=["Surveys - Participation"],
         summary="Get active published survey for answering",
         responses={
-            status.HTTP_200_OK: SurveyDetailSerializer,
+            status.HTTP_200_OK: PublicSurveyDetailSerializer,
             status.HTTP_400_BAD_REQUEST: OpenApiResponse(description="Survey closed or inactive."),
-            status.HTTP_403_FORBIDDEN: OpenApiResponse(description="Private survey requires authentication."),
+            status.HTTP_403_FORBIDDEN: OpenApiResponse(description="Private survey requires authentication or unlock."),
         },
     )
     def get(self, request: Request, id: str) -> Response:
+        from survey.private_access import verify_survey_access_token
+
         survey = get_object_or_404(
             Survey.objects.select_related("created_by").prefetch_related(
                 Prefetch("questions", queryset=Question.objects.prefetch_related("choices"))
             ),
             id=id,
         )
-
-        if survey.visibility == Survey.Visibility.PRIVATE and not request.user.is_authenticated:
-            return Response(
-                {"detail": "This is a private survey. Please log in to participate."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
 
         if not survey.is_active:
             code, detail = survey.get_inactive_reason()
@@ -857,7 +1015,55 @@ class PublicSurveyRetrieveView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        serializer = SurveyDetailSerializer(survey)
+        if survey.visibility == Survey.Visibility.PRIVATE:
+            is_owner_or_staff = bool(
+                request.user.is_authenticated
+                and (
+                    survey.created_by_id == request.user.id
+                    or request.user.is_staff
+                    or getattr(request.user, "role", None) in ["ADMIN", "SUPERADMIN"]
+                )
+            )
+            access_token = request.headers.get("X-Survey-Access-Token", "")
+            token_valid, verified_email = verify_survey_access_token(survey, access_token)
+
+            if survey.private_access_mode == Survey.PrivateAccessMode.PASSCODE:
+                if not token_valid and not is_owner_or_staff:
+                    return Response(
+                        {
+                            "code": "PASSCODE_REQUIRED",
+                            "private_access_mode": Survey.PrivateAccessMode.PASSCODE,
+                            "survey_title": survey.title,
+                            "detail": "This private survey requires an access passcode.",
+                        },
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
+            elif survey.private_access_mode == Survey.PrivateAccessMode.EMAIL_LIST:
+                if not token_valid and not is_owner_or_staff:
+                    return Response(
+                        {
+                            "code": "EMAIL_OTP_REQUIRED",
+                            "private_access_mode": Survey.PrivateAccessMode.EMAIL_LIST,
+                            "survey_title": survey.title,
+                            "allowed_domains_hint": list(survey.allowed_email_domains or []),
+                            "has_email_list": bool(survey.allowed_emails),
+                            "detail": "This private survey is restricted to invited guests. Verify your email with a 6-digit code to continue.",
+                        },
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
+            else:
+                if not request.user.is_authenticated:
+                    return Response(
+                        {
+                            "code": "AUTH_REQUIRED",
+                            "private_access_mode": Survey.PrivateAccessMode.REGISTERED_USERS,
+                            "survey_title": survey.title,
+                            "detail": "This is a private survey. Please log in to participate.",
+                        },
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
+
+        serializer = PublicSurveyDetailSerializer(survey)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
 
@@ -874,12 +1080,31 @@ class PublicSurveySubmitView(APIView):
         },
     )
     def post(self, request: Request, id: str) -> Response:
+        from survey.private_access import verify_survey_access_token
+
         survey = get_object_or_404(Survey, id=id)
         client_ip = get_client_ip(request)
+        access_token = request.headers.get("X-Survey-Access-Token", "")
+        has_valid_access_token, verified_email = verify_survey_access_token(survey, access_token)
+
+        # Allow survey creator/admin testing their own passcode/email survey while logged in
+        if not has_valid_access_token and request.user.is_authenticated and (
+            survey.created_by_id == request.user.id
+            or request.user.is_staff
+            or getattr(request.user, "role", None) in ["ADMIN", "SUPERADMIN"]
+        ):
+            has_valid_access_token = True
+            verified_email = (request.user.email or "").strip().lower()
 
         serializer = SurveySubmitSerializer(
             data=request.data,
-            context={"survey": survey, "request": request, "client_ip": client_ip},
+            context={
+                "survey": survey,
+                "request": request,
+                "client_ip": client_ip,
+                "has_valid_access_token": has_valid_access_token,
+                "verified_email": verified_email,
+            },
         )
         serializer.is_valid(raise_exception=True)
 
@@ -890,6 +1115,7 @@ class PublicSurveySubmitView(APIView):
                 user=request.user if request.user.is_authenticated else None,
                 client_ip=client_ip,
                 session_id=request.session.session_key or "",
+                respondent_email=verified_email,
             )
         except DjangoValidationError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)

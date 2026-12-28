@@ -15,7 +15,7 @@ import { DJANGO_ENDPOINTS } from '@/config/endpoints';
  * - Does not forward client IP headers (per critical IP security restriction).
  */
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ surveyId: string }> }
 ) {
   try {
@@ -24,9 +24,15 @@ export async function GET(
       return NextResponse.json({ detail: 'Survey ID is required.' }, { status: 400 });
     }
 
+    const accessToken =
+      request.headers.get('X-Survey-Access-Token') ||
+      request.headers.get('x-survey-access-token');
+
     const res = await djangoFetch(DJANGO_ENDPOINTS.PUBLIC_SURVEYS.DETAIL(surveyId), {
       method: 'GET',
       requiresAuth: true,
+      cache: 'no-store',
+      headers: accessToken ? { 'X-Survey-Access-Token': accessToken } : undefined,
     });
 
     if (res.status === 204) {
@@ -37,7 +43,10 @@ export async function GET(
       ? res.data
       : (res.error ?? { detail: 'Failed to retrieve public survey.' });
 
-    return NextResponse.json(payload, { status: res.status });
+    return NextResponse.json(payload, {
+      status: res.status,
+      headers: { 'Cache-Control': 'private, no-store' },
+    });
   } catch (error) {
     return NextResponse.json(
       { detail: error instanceof Error ? error.message : 'Internal Server Error' },

@@ -135,6 +135,11 @@ class Survey(models.Model):
         PUBLIC = "public", "Public (Anyone can see)"
         PRIVATE = "private", "Private (Requires authentication or invite)"
 
+    class PrivateAccessMode(models.TextChoices):
+        REGISTERED_USERS = "registered_users", "Registered Users Only"
+        PASSCODE = "passcode", "Passcode Protected"
+        EMAIL_LIST = "email_list", "Guest Email / Domain (OTP)"
+
     class DuplicateRule(models.TextChoices):
         ALLOW_MULTIPLE = "allow_multiple", "Allow Multiple Submissions"
         ONE_PER_USER = "one_per_user", "One Submission Per User"
@@ -168,6 +173,29 @@ class Survey(models.Model):
         choices=Visibility.choices,
         default=Visibility.PUBLIC,
         db_index=True,
+    )
+    private_access_mode = models.CharField(
+        max_length=24,
+        choices=PrivateAccessMode.choices,
+        default=PrivateAccessMode.REGISTERED_USERS,
+        db_index=True,
+        help_text="Controls how private surveys are unlocked when visibility is private.",
+    )
+    access_passcode = models.CharField(
+        max_length=64,
+        blank=True,
+        default="",
+        help_text="Passcode required when private_access_mode is 'passcode'.",
+    )
+    allowed_email_domains = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Allowed email domains (e.g. ['company.com']) for email_list private surveys.",
+    )
+    allowed_emails = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Specific invited guest emails for email_list private surveys.",
     )
     allow_anonymous = models.BooleanField(
         default=True,
@@ -376,6 +404,7 @@ class SurveyResponse(models.Model):
         db_index=True,
     )
     respondent_ip = models.GenericIPAddressField(null=True, blank=True)
+    respondent_email = models.EmailField(blank=True, default="", db_index=True)
     respondent_session = models.CharField(max_length=255, blank=True)
     submitted_at = models.DateTimeField(auto_now_add=True, db_index=True)
 

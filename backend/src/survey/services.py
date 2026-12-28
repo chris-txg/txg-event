@@ -215,6 +215,7 @@ class SurveyService:
         user: Optional[Any] = None,
         client_ip: Optional[str] = None,
         session_id: str = "",
+        respondent_email: str = "",
     ) -> SurveyResponse:
         with transaction.atomic():
             # Concurrency protection with select_for_update per GEMINI.md
@@ -226,6 +227,7 @@ class SurveyService:
                 survey=locked_survey,
                 user=user if user and user.is_authenticated else None,
                 respondent_ip=client_ip,
+                respondent_email=(respondent_email or "").strip().lower(),
                 respondent_session=session_id,
             )
 

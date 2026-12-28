@@ -4,6 +4,7 @@ from survey.views import (
     MySubmissionsListView,
     PublicSurveyRetrieveView,
     PublicSurveySubmitView,
+    PublicSurveyUnlockView,
     QuestionChoiceCreateView,
     QuestionChoiceDetailView,
     QuestionDetailView,
@@ -60,6 +61,7 @@ urlpatterns = [
     # Respondent APIs (Public & Authenticated)
     # -------------------------------------------------------------
     path("api/public/surveys/<uuid:id>/", PublicSurveyRetrieveView.as_view(), name="public_survey_detail"),
+    path("api/public/surveys/<uuid:id>/unlock/", PublicSurveyUnlockView.as_view(), name="public_survey_unlock"),
     path("api/public/surveys/<uuid:id>/submit/", PublicSurveySubmitView.as_view(), name="public_survey_submit"),
 
     # -------------------------------------------------------------

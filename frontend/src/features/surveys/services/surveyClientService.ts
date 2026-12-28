@@ -15,6 +15,8 @@ import {
   CreateChoicePayload,
   SurveySubmitPayload,
   SurveySubmitSuccessResponse,
+  PublicSurveyUnlockPayload,
+  PublicSurveyUnlockResponse,
   PublishSurveyResponse,
   CloseSurveyResponse,
   SurveyPaymentOrderResponse,
@@ -192,9 +194,31 @@ export const surveyClientService = {
    * Fetches public survey detail for respondent participation.
    * Invokes Next.js BFF endpoint: GET /api/public/surveys/[surveyId]
    */
-  async getPublicSurvey(surveyId: string): Promise<BffResponse<SurveyDetail>> {
+  async getPublicSurvey(
+    surveyId: string,
+    accessToken?: string | null
+  ): Promise<BffResponse<SurveyDetail>> {
     const cleanId = surveyId ? surveyId.trim() : '';
-    return bffFetch<SurveyDetail>(BFF_ENDPOINTS.PUBLIC_SURVEYS.DETAIL(cleanId), { method: 'GET' });
+    return bffFetch<SurveyDetail>(BFF_ENDPOINTS.PUBLIC_SURVEYS.DETAIL(cleanId), {
+      method: 'GET',
+      cache: 'no-store',
+      headers: accessToken ? { 'X-Survey-Access-Token': accessToken } : undefined,
+    });
+  },
+
+  /**
+   * Unlocks a private survey via passcode or 6-digit Email OTP verification.
+   * Invokes Next.js BFF endpoint: POST /api/public/surveys/[surveyId]/unlock
+   */
+  async unlockPublicSurvey(
+    surveyId: string,
+    payload: PublicSurveyUnlockPayload
+  ): Promise<BffResponse<PublicSurveyUnlockResponse>> {
+    const cleanId = surveyId ? surveyId.trim() : '';
+    return bffFetch<PublicSurveyUnlockResponse>(BFF_ENDPOINTS.PUBLIC_SURVEYS.UNLOCK(cleanId), {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
   },
 
   /**
@@ -203,11 +227,13 @@ export const surveyClientService = {
    */
   async submitPublicSurvey(
     surveyId: string,
-    payload: SurveySubmitPayload
+    payload: SurveySubmitPayload,
+    accessToken?: string | null
   ): Promise<BffResponse<SurveySubmitSuccessResponse>> {
     const cleanId = surveyId ? surveyId.trim() : '';
     return bffFetch<SurveySubmitSuccessResponse>(BFF_ENDPOINTS.PUBLIC_SURVEYS.SUBMIT(cleanId), {
       method: 'POST',
+      headers: accessToken ? { 'X-Survey-Access-Token': accessToken } : undefined,
       body: JSON.stringify(payload),
     });
   },
