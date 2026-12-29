@@ -1,4 +1,5 @@
 import os
+from decimal import Decimal
 from typing import Any, Optional
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
@@ -533,7 +534,6 @@ class AuditLogSerializer(serializers.ModelSerializer):
 class VendorDirectorySerializer(serializers.ModelSerializer):
     """Public serializer for listing and exploring vendors in the directory."""
     avatar = serializers.ImageField(source="user.avatar", read_only=True)
-    phone_number = serializers.CharField(source="user.phone_number", read_only=True, default="")
     categories = PartnerCategoryLabelSerializer(source="service_categories", many=True, read_only=True)
     business_category = serializers.CharField(source="service_category_code", read_only=True)
     category_display = serializers.CharField(source="service_category_names", read_only=True)
@@ -551,7 +551,6 @@ class VendorDirectorySerializer(serializers.ModelSerializer):
             "state",
             "country",
             "website",
-            "phone_number",
             "is_verified_vendor",
             "years_in_business",
             "service_radius_km",
@@ -768,6 +767,189 @@ class VendorInquiryCreateSerializer(serializers.ModelSerializer):
         return cleaned
 
 
+class QuotationLineItemSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=200)
+    qty = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal("0.01"))
+    unit = serializers.CharField(max_length=32, required=False, allow_blank=True, default="Package")
+    rate = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=Decimal("0"))
+
+    def validate_name(self, value: str) -> str:
+        cleaned = (value or "").strip()
+        if not cleaned:
+            raise serializers.ValidationError("Line item name cannot be empty.")
+        return cleaned
+
+    def validate_unit(self, value: str) -> str:
+        return (value or "").strip() or "Package"
+
+
+class StructuredQuotationInputSerializer(serializers.Serializer):
+    title = serializers.CharField(max_length=180)
+    valid_until = serializers.DateField(required=False, allow_null=True)
+    items = QuotationLineItemSerializer(many=True, min_length=1, max_length=30)
+    discount_type = serializers.ChoiceField(
+        choices=["flat", "percent"],
+        required=False,
+        default="flat",
+    )
+    discount_value = serializers.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        required=False,
+        default=Decimal("0"),
+        min_value=Decimal("0"),
+    )
+    gst_rate = serializers.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        required=False,
+        default=Decimal("0"),
+        min_value=Decimal("0"),
+        max_value=Decimal("28"),
+    )
+    payment_terms = serializers.CharField(
+        max_length=160,
+        required=False,
+        allow_blank=True,
+        default="50% Advance • 50% Event Day",
+    )
+    advance_percent = serializers.IntegerField(
+        required=False,
+        default=50,
+        min_value=0,
+        max_value=100,
+    )
+    delivery_timeline = serializers.CharField(
+        max_length=300,
+        required=False,
+        allow_blank=True,
+        default="",
+    )
+    cancellation_policy = serializers.CharField(
+        max_length=240,
+        required=False,
+        allow_blank=True,
+        default="",
+    )
+    inclusions = serializers.ListField(
+        child=serializers.CharField(max_length=120),
+        required=True,
+        min_length=1,
+        max_length=20,
+    )
+    exclusions = serializers.ListField(
+        child=serializers.CharField(max_length=120),
+        required=True,
+        min_length=1,
+        max_length=20,
+    )
+    notes = serializers.CharField(
+        max_length=1500,
+        required=False,
+        allow_blank=True,
+        default="",
+    )
+
+    def validate_title(self, value: str) -> str:
+        cleaned = (value or "").strip()
+        if len(cleaned) < 2:
+            raise serializers.ValidationError("Quotation title must be at least 2 characters.")
+        return cleaned
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        import secrets
+        from datetime import date
+        from decimal import ROUND_HALF_UP
+
+        q2 = Decimal("0.01")
+        normalized_items = []
+        subtotal = Decimal("0.00")
+
+        for item in attrs["items"]:
+            qty = Decimal(item["qty"])
+            rate = Decimal(item["rate"])
+            amount = (qty * rate).quantize(q2, rounding=ROUND_HALF_UP)
+            subtotal += amount
+            normalized_items.append(
+                {
+                    "name": item["name"],
+                    "qty": float(qty) if qty % 1 != 0 else int(qty),
+                    "unit": item["unit"],
+                    "rate": float(rate.quantize(q2, rounding=ROUND_HALF_UP)),
+                    "amount": float(amount),
+                }
+            )
+
+        discount_type = attrs.get("discount_type", "flat")
+        discount_value = Decimal(attrs.get("discount_value") or 0)
+        if discount_type == "percent":
+            if discount_value > Decimal("100"):
+                raise serializers.ValidationError(
+                    {"discount_value": "Percentage discount cannot exceed 100%."}
+                )
+            discount_amount = ((subtotal * discount_value) / Decimal("100")).quantize(
+                q2, rounding=ROUND_HALF_UP
+            )
+        else:
+            discount_amount = min(subtotal, discount_value.quantize(q2, rounding=ROUND_HALF_UP))
+
+        taxable = max(Decimal("0.00"), subtotal - discount_amount)
+        gst_rate = Decimal(attrs.get("gst_rate") or 0)
+        gst_amount = ((taxable * gst_rate) / Decimal("100")).quantize(
+            q2, rounding=ROUND_HALF_UP
+        )
+        grand_total = (taxable + gst_amount).quantize(q2, rounding=ROUND_HALF_UP)
+
+        if grand_total <= Decimal("0.00"):
+            raise serializers.ValidationError(
+                {"items": "Quotation grand total must be greater than ₹0."}
+            )
+
+        advance_percent = int(attrs.get("advance_percent", 50))
+        advance_amount = ((grand_total * Decimal(advance_percent)) / Decimal("100")).quantize(
+            q2, rounding=ROUND_HALF_UP
+        )
+        balance_amount = (grand_total - advance_amount).quantize(q2, rounding=ROUND_HALF_UP)
+
+        clean_inclusions = [s.strip() for s in (attrs.get("inclusions") or []) if s and s.strip()]
+        clean_exclusions = [s.strip() for s in (attrs.get("exclusions") or []) if s and s.strip()]
+
+        if not clean_inclusions:
+            raise serializers.ValidationError(
+                {"inclusions": "Please add at least one inclusion."}
+            )
+        if not clean_exclusions:
+            raise serializers.ValidationError(
+                {"exclusions": "Please add at least one exclusion."}
+            )
+
+        valid_until = attrs.get("valid_until")
+        quote_ref = f"QT-{date.today().year}-{secrets.token_hex(2).upper()}"
+
+        return {
+            "quote_ref": quote_ref,
+            "title": attrs["title"],
+            "valid_until": valid_until.isoformat() if valid_until else None,
+            "items": normalized_items,
+            "subtotal": float(subtotal),
+            "discount_type": discount_type,
+            "discount_value": float(discount_value.quantize(q2, rounding=ROUND_HALF_UP)),
+            "discount_amount": float(discount_amount),
+            "gst_rate": float(gst_rate.quantize(q2, rounding=ROUND_HALF_UP)),
+            "gst_amount": float(gst_amount),
+            "grand_total": float(grand_total),
+            "payment_terms": (attrs.get("payment_terms") or "").strip() or "50% Advance • 50% Event Day",
+            "advance_percent": advance_percent,
+            "advance_amount": float(advance_amount),
+            "balance_amount": float(balance_amount),
+            "delivery_timeline": (attrs.get("delivery_timeline") or "").strip(),
+            "cancellation_policy": (attrs.get("cancellation_policy") or "").strip(),
+            "inclusions": clean_inclusions,
+            "exclusions": clean_exclusions,
+            "notes": (attrs.get("notes") or "").strip(),
+        }
+
+
 class VendorInquiryReplySerializer(serializers.ModelSerializer):
     class Meta:
         model = VendorInquiryReply
@@ -777,6 +959,7 @@ class VendorInquiryReplySerializer(serializers.ModelSerializer):
             "is_vendor_reply",
             "body",
             "quotation_amount",
+            "quotation_details",
             "quotation_status",
             "quotation_responded_at",
             "created_at",
@@ -792,6 +975,7 @@ class VendorInquiryReplyCreateSerializer(serializers.Serializer):
         required=False,
         allow_null=True,
     )
+    quotation_details = StructuredQuotationInputSerializer(required=False, allow_null=True)
     increase_budget = serializers.BooleanField(required=False, default=False)
     new_budget = serializers.DecimalField(
         max_digits=14,
@@ -812,7 +996,16 @@ class VendorInquiryReplyCreateSerializer(serializers.Serializer):
 
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
         cleaned_body = (attrs.get("body") or "").strip()
+        quotation_details = attrs.get("quotation_details")
         quotation_amount = attrs.get("quotation_amount")
+
+        if quotation_details is not None:
+            # Always derive authoritative quotation_amount from server-validated grand_total
+            quotation_amount = Decimal(str(quotation_details["grand_total"])).quantize(Decimal("0.01"))
+            attrs["quotation_amount"] = quotation_amount
+            attrs["body"] = cleaned_body or quotation_details.get("notes") or quotation_details["title"]
+            return attrs
+
         if quotation_amount is None and not cleaned_body:
             raise serializers.ValidationError({"body": "Reply message cannot be empty."})
         attrs["body"] = cleaned_body or f"Proposed quotation: INR {quotation_amount}"

@@ -88,25 +88,41 @@ export function QuestionBuilder({ survey }: QuestionBuilderProps) {
   };
 
   return (
-    <div className="bg-white rounded-2xl border border-[#E9DDE1] p-4 sm:p-8 shadow-xs space-y-6 text-left">
+    <section
+      id="survey-questions"
+      className="services-reveal-2 vendor-elevated-surface rounded-3xl overflow-hidden text-left scroll-mt-6"
+    >
+      <div className="h-1.5 w-full bg-gradient-to-r from-[#5B2360] via-[#762D46] to-[#D95D52]" />
+
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#F8EFF2]">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-[#F4E5EA] text-[#762D46] flex items-center justify-center">
-            <ListOrdered className="w-5 h-5 text-[#A84A63]" />
+      <div className="px-6 sm:px-7 py-5 border-b border-[#F2E7EC] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#FAF0F4] to-[#F4DFE8] border border-[#E6C5D3] text-[#762D46] flex items-center justify-center shrink-0 shadow-xs">
+            <ListOrdered className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="text-lg font-bold text-[#30232A]">Survey Questions</h2>
-            <p className="text-xs text-[#75666D]">
-              {sortedQuestions.length} {sortedQuestions.length === 1 ? 'question' : 'questions'} authored for this survey.
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-lg font-extrabold text-[#24131A] tracking-tight">
+                Survey Questions
+              </h2>
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#F6ECFA] text-[#5B2360] border border-[#DFC2EB]">
+                {sortedQuestions.length} {sortedQuestions.length === 1 ? 'question' : 'questions'}
+              </span>
+            </div>
+            <p className="text-xs text-[#75666D] mt-0.5">
+              {sortedQuestions.length === 0
+                ? 'Add at least one question before publishing your survey.'
+                : hasResponses
+                  ? 'Questions locked while responses are recorded. Reordering stays available.'
+                  : `${sortedQuestions.length} ${sortedQuestions.length === 1 ? 'question' : 'questions'} authored for this survey.`}
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           {hasResponses ? (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">
-              <Lock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-[#FEF6E6] text-[#9E6514] border border-[#F2D59B]">
+              <Lock className="w-3.5 h-3.5 text-[#C88A1E] shrink-0" />
               <span>Questions Locked (Responses Recorded)</span>
             </span>
           ) : (
@@ -114,16 +130,16 @@ export function QuestionBuilder({ survey }: QuestionBuilderProps) {
               <button
                 type="button"
                 onClick={() => setIsBulkUploadModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-[#542037] bg-white hover:bg-[#FAF6F7] border border-[#E9DDE1] rounded-xl shadow-2xs transition-all cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[#5B2360] bg-[#FAF4FA] hover:bg-[#F3E6F6] border border-[#DFC2EB] rounded-xl transition-colors cursor-pointer whitespace-nowrap"
               >
-                <FileSpreadsheet className="w-3.5 h-3.5 text-[#762D46] shrink-0" />
+                <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
                 <span>Import from Excel</span>
               </button>
               <Button
                 type="button"
                 variant="primary"
                 size="sm"
-                className="whitespace-nowrap"
+                className="vendor-cta-primary rounded-xl px-4 py-2 whitespace-nowrap shadow-sm"
                 onClick={() => setIsCreateModalOpen(true)}
               >
                 <Plus className="w-4 h-4 shrink-0" />
@@ -134,68 +150,88 @@ export function QuestionBuilder({ survey }: QuestionBuilderProps) {
         </div>
       </div>
 
-      {/* Structural Lock Notification Banner */}
-      {hasResponses && (
-        <div className="flex items-start gap-3 p-4 rounded-xl bg-amber-50/80 border border-amber-200 text-amber-900 text-xs leading-relaxed">
-          <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-          <div>
-            <p className="font-semibold mb-0.5">Survey questionnaire is locked (Responses recorded)</p>
-            <p className="text-amber-800">
-              Because participant responses have already been recorded, question wording, required status, questionnaire structure, and response choices are permanently locked. Question display reordering remains available.
-            </p>
+      <div className="p-6 sm:p-7 space-y-5">
+        {/* Structural Lock Notification Banner */}
+        {hasResponses && (
+          <div className="flex items-start gap-3 p-4 rounded-2xl bg-[#FFF9ED] border border-[#F2D59B] text-[#8E5810] text-xs leading-relaxed">
+            <AlertTriangle className="w-4 h-4 text-[#C88A1E] shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold mb-0.5">
+                Survey questionnaire is locked (Responses recorded)
+              </p>
+              <p className="text-[#9E6E2B]">
+                Because participant responses have already been recorded, question wording,
+                required status, questionnaire structure, and response choices are permanently
+                locked. Question display reordering remains available.
+              </p>
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* Reorder Error Banner */}
-      {reorderError && (
-        <Alert variant="error" title="Reordering Failed">
-          <p>{reorderError}</p>
-        </Alert>
-      )}
+        {/* Reorder Error Banner */}
+        {reorderError && (
+          <Alert variant="error" title="Reordering Failed">
+            <p>{reorderError}</p>
+          </Alert>
+        )}
 
-      {/* Questions List */}
-      {sortedQuestions.length > 0 ? (
-        <div className="space-y-4">
-          {sortedQuestions.map((question, index) => (
-            <QuestionCard
-              key={question.id}
-              question={question}
-              index={index}
-              totalQuestions={sortedQuestions.length}
-              surveyId={survey.id}
-              responseCount={survey.response_count}
-              onMoveUp={() => handleSwapOrder(index, index - 1)}
-              onMoveDown={() => handleSwapOrder(index, index + 1)}
-              onEdit={() => setEditingQuestion(question)}
-              onDelete={() => setDeletingQuestion(question)}
-              isReordering={isReordering}
-            />
-          ))}
-        </div>
-      ) : (
-        /* Empty State */
-        <div className="py-12 text-center max-w-sm mx-auto">
-          <div className="w-12 h-12 rounded-xl bg-[#F4E5EA] text-[#762D46] mx-auto flex items-center justify-center mb-3">
-            <HelpCircle className="w-6 h-6 text-[#A84A63]" />
+        {/* Questions List */}
+        {sortedQuestions.length > 0 ? (
+          <div className="space-y-4">
+            {sortedQuestions.map((question, index) => (
+              <QuestionCard
+                key={question.id}
+                question={question}
+                index={index}
+                totalQuestions={sortedQuestions.length}
+                surveyId={survey.id}
+                responseCount={survey.response_count}
+                onMoveUp={() => handleSwapOrder(index, index - 1)}
+                onMoveDown={() => handleSwapOrder(index, index + 1)}
+                onEdit={() => setEditingQuestion(question)}
+                onDelete={() => setDeletingQuestion(question)}
+                isReordering={isReordering}
+              />
+            ))}
           </div>
-          <h4 className="text-sm font-bold text-[#30232A] mb-1">No Questions Added Yet</h4>
-          <p className="text-xs text-[#75666D] leading-relaxed mb-4">
-            Build your survey questionnaire by adding questions with text prompts, rating scales, single/multiple choices, or date pickers.
-          </p>
-          {!hasResponses && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setIsCreateModalOpen(true)}
-            >
-              <Plus className="w-4 h-4" />
-              <span>Add First Question</span>
-            </Button>
-          )}
-        </div>
-      )}
+        ) : (
+          /* Empty State */
+          <div className="rounded-2xl border-2 border-dashed border-[#E6D1DC] bg-gradient-to-b from-[#FCF7FA] to-[#FFFDFB] py-12 px-6 text-center space-y-3">
+            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#F6ECFA] to-[#FDEEE9] border border-[#E7CED8] text-[#762D46] mx-auto flex items-center justify-center shadow-xs">
+              <HelpCircle className="w-6 h-6" />
+            </div>
+            <div className="space-y-1">
+              <h4 className="text-base font-extrabold text-[#24131A]">No Questions Added Yet</h4>
+              <p className="text-xs text-[#75666D] max-w-md mx-auto leading-relaxed">
+                Build your survey questionnaire by adding text prompts, rating scales,
+                single/multiple choices, or date pickers — or bulk import from Excel.
+              </p>
+            </div>
+            {!hasResponses && (
+              <div className="pt-1 flex flex-wrap items-center justify-center gap-2.5">
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  className="vendor-cta-primary rounded-xl px-5 py-2.5 shadow-md"
+                  onClick={() => setIsCreateModalOpen(true)}
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Add First Question</span>
+                </Button>
+                <button
+                  type="button"
+                  onClick={() => setIsBulkUploadModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold text-[#5B2360] bg-white hover:bg-[#FAF4FA] border border-[#DFC2EB] transition-colors cursor-pointer"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  <span>Import from Excel</span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
 
       {/* Add Question Modal */}
       <QuestionModal
@@ -233,6 +269,6 @@ export function QuestionBuilder({ survey }: QuestionBuilderProps) {
           queryClient.invalidateQueries({ queryKey: surveyKeys.detail(survey.id) });
         }}
       />
-    </div>
+    </section>
   );
 }

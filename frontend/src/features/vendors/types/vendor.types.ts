@@ -122,12 +122,53 @@ export interface QuotationBudgetExceededError {
   minimum_required_budget?: number;
 }
 
+export interface QuotationLineItem {
+  name: string;
+  qty: number;
+  unit: string;
+  rate: number;
+  amount?: number;
+}
+
+export interface StructuredQuotationPayload {
+  title: string;
+  valid_until?: string | null;
+  items: QuotationLineItem[];
+  discount_type: 'flat' | 'percent';
+  discount_value: number;
+  gst_rate: number;
+  payment_terms: string;
+  advance_percent: number;
+  delivery_timeline?: string;
+  cancellation_policy?: string;
+  inclusions: string[];
+  exclusions: string[];
+  notes?: string;
+}
+
+export interface StructuredQuotationDetails extends StructuredQuotationPayload {
+  quote_ref: string;
+  items: Array<Required<QuotationLineItem>>;
+  subtotal: number;
+  discount_amount: number;
+  gst_amount: number;
+  grand_total: number;
+  advance_amount: number;
+  balance_amount: number;
+  delivery_timeline: string;
+  cancellation_policy: string;
+  inclusions: string[];
+  exclusions: string[];
+  notes: string;
+}
+
 export interface VendorInquiryReply {
   id: string;
   sender_name: string;
   is_vendor_reply: boolean;
   body: string;
   quotation_amount?: string | number | null;
+  quotation_details?: StructuredQuotationDetails | null;
   quotation_status?: QuotationStatus;
   quotation_responded_at?: string | null;
   created_at: string;

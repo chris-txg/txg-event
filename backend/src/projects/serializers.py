@@ -395,7 +395,6 @@ class EventVendorListSerializer(EventVendorWorkflowSerializer):
     vendor_category = serializers.SerializerMethodField()
     vendor_city = serializers.CharField(source="partner_profile.city", read_only=True, default="")
     is_verified_vendor = serializers.BooleanField(source="partner_profile.is_verified_vendor", read_only=True, default=False)
-    vendor_phone = serializers.CharField(source="partner.phone_number", read_only=True, default="")
     vendor_email = serializers.EmailField(source="partner.email", read_only=True, default="")
     partner_type = serializers.CharField(source="partner.user_type", read_only=True)
     status_display = serializers.CharField(source="get_status_display", read_only=True)
@@ -416,7 +415,6 @@ class EventVendorListSerializer(EventVendorWorkflowSerializer):
             "vendor_category",
             "vendor_city",
             "is_verified_vendor",
-            "vendor_phone",
             "vendor_email",
             "service_type",
             "status",

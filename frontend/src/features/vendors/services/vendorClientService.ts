@@ -12,6 +12,7 @@ import {
   PartnerReview,
   PartnerReviewInput,
   PendingReviewsResponse,
+  StructuredQuotationPayload,
   VendorDirectoryFilters,
   VendorDirectoryItem,
   VendorInquiry,
@@ -99,9 +100,13 @@ export const vendorClientService = {
     inquiryId: string,
     body: string,
     quotationAmount?: number | string | null,
-    budgetOptions?: { increase_budget?: boolean; new_budget?: number | string | null }
+    budgetOptions?: { increase_budget?: boolean; new_budget?: number | string | null },
+    quotationDetails?: StructuredQuotationPayload | null
   ): Promise<BffResponse<VendorInquiryReply>> {
     const payload: Record<string, unknown> = { body };
+    if (quotationDetails) {
+      payload.quotation_details = quotationDetails;
+    }
     if (quotationAmount !== undefined && quotationAmount !== null && String(quotationAmount).trim() !== '') {
       payload.quotation_amount = quotationAmount;
     }

@@ -359,3 +359,331 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ===== Event Management Services Hub — Analogous Palette & Topographic Waves ===== */
+.services-canvas-bg {
+  position: relative;
+  background:
+    radial-gradient(620px 380px at 8% 12%, rgba(229, 169, 60, 0.11), transparent 65%),
+    radial-gradient(680px 420px at 92% 10%, rgba(217, 93, 82, 0.12), transparent 62%),
+    radial-gradient(640px 420px at 52% 96%, rgba(156, 66, 135, 0.10), transparent 65%),
+    radial-gradient(500px 340px at 14% 88%, rgba(30, 142, 115, 0.07), transparent 65%),
+    #FDF9F6;
+}
+
+.services-pattern-topo {
+  background-image: url("data:image/svg+xml,%3Csvg width='320' height='210' viewBox='0 0 320 210' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke-width='1.35'%3E%3Cpath d='M-20 40 C 60 6, 140 80, 220 40 C 270 16, 300 32, 340 46' stroke='%23762D46' stroke-opacity='0.20'/%3E%3Cpath d='M-20 78 C 65 40, 145 118, 225 76 C 275 50, 305 66, 340 82' stroke='%239C4287' stroke-opacity='0.18'/%3E%3Cpath d='M-20 120 C 70 82, 150 160, 235 116 C 280 92, 305 108, 340 124' stroke='%23D95D52' stroke-opacity='0.18'/%3E%3Cpath d='M-20 164 C 75 126, 155 200, 240 158 C 285 134, 308 150, 340 166' stroke='%23C88A1E' stroke-opacity='0.22'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 320px 210px;
+}
+
+.services-hero-banner {
+  background: linear-gradient(125deg, #3A1226 0%, #5B2360 32%, #762D46 65%, #B84752 100%);
+}
+
+.services-active-card {
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 0.25s ease;
+}
+
+.services-active-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s ease;
+  background: radial-gradient(
+    340px circle at var(--mx, 50%) var(--my, 20%),
+    var(--glow-color, rgba(168, 74, 99, 0.14)),
+    transparent 68%
+  );
+}
+
+.services-active-card:hover {
+  transform: translateY(-5px);
+  box-shadow: 0 24px 48px -18px var(--shadow-color, rgba(66, 24, 39, 0.22)),
+              0 6px 16px -6px rgba(46, 15, 27, 0.08);
+}
+
+.services-active-card:hover::before {
+  opacity: 1;
+}
+
+.services-card-watermark {
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.35s ease;
+}
+
+.services-active-card:hover .services-card-watermark {
+  transform: scale(1.09) rotate(-5deg);
+  opacity: 0.12;
+}
+
+.services-upcoming-card {
+  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 0.25s ease,
+              box-shadow 0.25s ease;
+}
+
+.services-upcoming-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 26px -14px rgba(46, 15, 27, 0.12);
+}
+
+@keyframes servicesFadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.services-reveal-1 {
+  animation: servicesFadeSlideUp 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.services-reveal-2 {
+  animation: servicesFadeSlideUp 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.07s both;
+}
+
+.services-reveal-3 {
+  animation: servicesFadeSlideUp 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.14s both;
+}
+
+.services-reveal-4 {
+  animation: servicesFadeSlideUp 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.20s both;
+}
+
+/* ===== Surveys & Audience Research Redesign ===== */
+.surveys-hero-banner {
+  background: linear-gradient(125deg, #321024 0%, #5B2360 36%, #762D46 72%, #A63D5E 100%);
+}
+
+.surveys-kpi-card {
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 0.22s ease;
+}
+
+.surveys-kpi-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 18px 34px -16px rgba(66, 24, 39, 0.18);
+}
+
+.surveys-table-row {
+  position: relative;
+  transition: background-color 0.18s ease;
+}
+
+.surveys-table-row:hover {
+  background-color: rgba(250, 242, 248, 0.72);
+}
+
+.surveys-table-row td:first-child {
+  position: relative;
+}
+
+.surveys-table-row td:first-child::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 0 4px 4px 0;
+  background: linear-gradient(180deg, #5B2360, #9C4287);
+  opacity: 0;
+  transform: scaleY(0.5);
+  transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.surveys-table-row:hover td:first-child::before {
+  opacity: 1;
+  transform: scaleY(1);
+}
+
+/* Analytics & Reports Tab Variants */
+.analytics-hero-banner {
+  background: linear-gradient(125deg, #2B1024 0%, #55215D 36%, #762D46 72%, #206B62 100%);
+}
+
+.reports-hero-banner {
+  background: linear-gradient(125deg, #321020 0%, #68233C 36%, #9E374B 72%, #C95B48 100%);
+}
+
+.surveys-analytics-row td:first-child::before {
+  background: linear-gradient(180deg, #5B2360, #1E8E73);
+}
+
+.surveys-reports-row td:first-child::before {
+  background: linear-gradient(180deg, #762D46, #E5A93C);
+}
+
+/* Events Portfolio Banner */
+.projects-hero-banner {
+  background: linear-gradient(125deg, #2E0F1B 0%, #5B2036 38%, #762D46 70%, #9E3B55 100%);
+}
+
+/* Vendor Marketplace Banner */
+.vendors-hero-banner {
+  background: linear-gradient(125deg, #341120 0%, #6A253D 36%, #9E374B 72%, #C9524D 100%);
+}
+
+/* Inquiries Chat Redesign */
+.inquiries-hero-banner {
+  background: linear-gradient(125deg, #2E0F1B 0%, #5B2360 34%, #762D46 68%, #B84752 100%);
+}
+
+.inquiries-chat-surface {
+  background:
+    radial-gradient(420px 260px at 90% 10%, rgba(229, 169, 60, 0.06), transparent 65%),
+    radial-gradient(380px 260px at 10% 90%, rgba(156, 66, 135, 0.05), transparent 65%),
+    #FCF8FA;
+}
+
+.inquiries-thread-row {
+  position: relative;
+  transition: background-color 0.18s ease;
+}
+
+.inquiries-thread-row-active {
+  background: linear-gradient(90deg, rgba(250, 238, 245, 0.95) 0%, rgba(255, 248, 246, 0.65) 100%);
+}
+
+.inquiries-thread-row-active::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: linear-gradient(180deg, #5B2360 0%, #762D46 52%, #D95D52 100%);
+}
+
+/* Vendor Profile — Editorial Split-Screen Redesign */
+.font-editorial {
+  font-family: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, Cambria, "Times New Roman", serif;
+}
+
+.vendor-name-gradient {
+  background: linear-gradient(100deg, #240B16 0%, #5B2360 46%, #762D46 78%, #B8424D 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.vendor-editorial-cover {
+  background:
+    radial-gradient(circle at 86% 24%, rgba(229, 169, 60, 0.42) 0%, transparent 45%),
+    radial-gradient(circle at 22% 85%, rgba(156, 66, 135, 0.45) 0%, transparent 50%),
+    linear-gradient(122deg, #2D0E1B 0%, #5B2360 36%, #7E2E48 70%, #C44F4B 100%);
+}
+
+.vendor-elevated-surface {
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid rgba(226, 208, 217, 0.85);
+  box-shadow: 0 1px 2px rgba(46, 15, 27, 0.04),
+              0 14px 36px -22px rgba(66, 24, 39, 0.14);
+}
+
+.vendor-cta-primary {
+  background: linear-gradient(110deg, #5B2360 0%, #762D46 48%, #C44E4B 100%);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 0.22s ease,
+              filter 0.2s ease;
+}
+
+.vendor-cta-primary:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 14px 28px -10px rgba(118, 45, 70, 0.48);
+  filter: brightness(1.05);
+}
+
+.vendor-review-item {
+  transition: background-color 0.2s ease;
+}
+
+.vendor-review-item:hover {
+  background-color: rgba(252, 246, 249, 0.85);
+}
+
+@keyframes vendorBarGrow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.vendor-bar-fill {
+  transform-origin: left;
+  animation: vendorBarGrow 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Survey Builder Studio Redesign */
+.survey-option-card {
+  transition: border-color 0.2s ease,
+              background-color 0.2s ease,
+              box-shadow 0.2s ease,
+              transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.survey-option-card:hover {
+  transform: translateY(-1px);
+}
+
+@keyframes surveyPanelReveal {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.survey-panel-reveal {
+  animation: surveyPanelReveal 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Survey Detail Workspace — Luxury Dark Standard Plan & Warm Gold CTA */
+.survey-plan-standard-dark {
+  background:
+    radial-gradient(circle at 88% 14%, rgba(229, 169, 60, 0.34) 0%, transparent 46%),
+    radial-gradient(circle at 12% 92%, rgba(156, 66, 135, 0.36) 0%, transparent 52%),
+    linear-gradient(135deg, #2B0D1A 0%, #551E54 44%, #762D46 80%, #9E3B50 100%);
+  box-shadow: 0 18px 36px -20px rgba(46, 15, 27, 0.55);
+}
+
+.survey-cta-gold {
+  background: linear-gradient(110deg, #FFF7E4 0%, #FDE2A7 52%, #F5C368 100%);
+  color: #36121F;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 0.2s ease,
+              filter 0.2s ease;
+}
+
+.survey-cta-gold:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 12px 24px -10px rgba(229, 169, 60, 0.55);
+  filter: brightness(1.04);
+}
+
+.survey-tier-card {
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 0.24s ease,
+              border-color 0.2s ease;
+}
+
+.survey-tier-card:hover {
+  transform: translateY(-2px);
+}

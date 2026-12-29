@@ -84,27 +84,43 @@ function SurveysListTab() {
   const publishedCount = surveys.filter((s) => s.status === 'published').length;
   const totalResponses = surveys.reduce((acc, s) => acc + (s.response_count || 0), 0);
 
+  const hasActiveFilters =
+    statusFilter !== 'all' ||
+    visibilityFilter !== 'all' ||
+    projectFilter !== 'all' ||
+    Boolean(fromDate) ||
+    Boolean(toDate);
+
+  const resetAllFilters = () => {
+    setStatusFilter('all');
+    setVisibilityFilter('all');
+    setProjectFilter('all');
+    setFromDate('');
+    setToDate('');
+    setPage(1);
+  };
+
   const renderStatusBadge = (status: SurveyStatus) => {
     switch (status) {
       case 'published':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#E9F7F3] text-[#17725C] border border-[#BFE6DC]">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#1E8E73] animate-pulse" />
             Published
           </span>
         );
       case 'closed':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-stone-100 text-stone-700 border border-stone-200">
-            <span className="w-1.5 h-1.5 rounded-full bg-stone-400" />
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#F5F0F2] text-[#75656D] border border-[#E5DBE0]">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#9D8B94]" />
             Closed
           </span>
         );
       case 'draft':
       default:
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">
-            <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#FEF5E7] text-[#9E6520] border border-[#F1D5AA]">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#E5A93C]" />
             Draft
           </span>
         );
@@ -114,15 +130,15 @@ function SurveysListTab() {
   const renderVisibilityBadge = (visibility: SurveyVisibility) => {
     if (visibility === 'public') {
       return (
-        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-800 bg-sky-50 px-2 py-0.5 rounded-md border border-sky-200">
-          <Globe className="w-3 h-3 text-sky-600" />
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#FDF4EA] text-[#A8621E] border border-[#F1D5B2]">
+          <Globe className="w-3 h-3 text-[#C27829]" />
           Public
         </span>
       );
     }
     return (
-      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-purple-800 bg-purple-50 px-2 py-0.5 rounded-md border border-purple-200">
-        <Lock className="w-3 h-3 text-purple-600" />
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#F6ECFA] text-[#73326B] border border-[#E0C2E9]">
+        <Lock className="w-3 h-3 text-[#9C4287]" />
         Private
       </span>
     );
@@ -142,77 +158,134 @@ function SurveysListTab() {
   };
 
   return (
-    <div className="space-y-8 animate-fadeIn text-left">
-      {/* Header Banner */}
-      <div className="bg-gradient-to-r from-[#421827] via-[#5C2337] to-[#762D46] text-white rounded-2xl p-6 sm:p-8 shadow-lg relative overflow-hidden">
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
+    <div className="space-y-6 text-left">
+      {/* Vibrant Analogous Header Banner */}
+      <section className="services-reveal-1 surveys-hero-banner relative overflow-hidden rounded-3xl px-6 sm:px-8 py-6 sm:py-7 text-white shadow-xl">
+        {/* Warm Ambient Orbs */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-16 right-16 w-72 h-72 rounded-full bg-[#E5A93C]/24 blur-3xl"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-24 left-1/3 w-72 h-72 rounded-full bg-[#9C4287]/35 blur-3xl"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 -right-12 w-56 h-56 rounded-full bg-[#D95D52]/28 blur-3xl"
+        />
+
+        {/* Subtle Geometric Ring Accent */}
+        <svg
+          aria-hidden="true"
+          className="pointer-events-none hidden lg:block absolute right-52 top-1/2 -translate-y-1/2 w-36 h-36"
+          viewBox="0 0 200 200"
+          fill="none"
+        >
+          <circle
+            cx="100"
+            cy="100"
+            r="82"
+            stroke="#E5A93C"
+            strokeOpacity="0.22"
+            strokeWidth="1.3"
+            strokeDasharray="5 7"
+          />
+          <circle
+            cx="100"
+            cy="100"
+            r="52"
+            stroke="#F8D2DB"
+            strokeOpacity="0.22"
+            strokeWidth="1.1"
+          />
+          <circle cx="155" cy="48" r="4.5" fill="#E5A93C" fillOpacity="0.6" />
+        </svg>
+
+        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
           <div className="space-y-2 max-w-2xl">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-white/10 text-[#F4E5EA] border border-white/15">
-              <ClipboardList className="w-3.5 h-3.5 text-[#F4E5EA]" />
-              Survey Management & Intelligence
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-[11px] font-bold tracking-wide bg-white/15 text-[#FFF0CE] border border-[#E5A93C]/45 backdrop-blur-sm">
+              <ClipboardList className="w-3.5 h-3.5 text-[#E5A93C]" />
+              <span>Survey Management &amp; Intelligence</span>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-              Surveys & Audience Research
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
+              Surveys &amp; Audience Research
             </h1>
-            <p className="text-sm text-stone-200 leading-relaxed">
-              Create, configure, and monitor participant questionnaires across all your Event Projects.
+            <p className="text-xs sm:text-sm text-[#FBE6EC] leading-relaxed">
+              Create, configure, and monitor participant questionnaires across all your Event
+              Projects.
             </p>
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
             <Link
               href="/surveys/new"
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white text-[#762D46] hover:bg-[#FBF7F8] font-semibold text-sm shadow-md transition-all cursor-pointer"
+              className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-white text-[#421827] hover:bg-[#FFF5EE] font-bold text-xs sm:text-sm shadow-lg hover:shadow-xl transition-all duration-200 hover:-translate-y-0.5 cursor-pointer border border-white/60"
             >
               <Plus className="w-4 h-4 text-[#762D46]" />
               <span>Create Survey</span>
             </Link>
           </div>
         </div>
+      </section>
 
-        {/* Decorative corner glow */}
-        <div className="absolute -right-10 -bottom-10 w-48 h-48 bg-[#A84A63]/30 rounded-full blur-2xl pointer-events-none" />
-      </div>
-
-      {/* Stats Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white rounded-2xl border border-[#E9DDE1] p-5 shadow-xs flex items-center justify-between">
-          <div>
-            <p className="text-xs font-medium text-[#75666D]">Total Surveys</p>
-            <p className="text-2xl font-bold text-[#30232A] mt-1">{totalCount}</p>
-          </div>
-          <div className="w-10 h-10 rounded-xl bg-[#F4E5EA] text-[#762D46] flex items-center justify-center">
-            <ClipboardList className="w-5 h-5 text-[#A84A63]" />
+      {/* 3 Harmonized KPI Summary Cards */}
+      <section className="services-reveal-2 grid grid-cols-1 sm:grid-cols-3 gap-5">
+        {/* Total Surveys — Royal Plum & Orchid */}
+        <div className="surveys-kpi-card bg-gradient-to-b from-white via-white to-[#FCF7FD] rounded-2xl border border-[#EADAEF] hover:border-[#9C4287] shadow-sm">
+          <div className="h-1.5 w-full bg-gradient-to-r from-[#5B2360] via-[#9C4287] to-[#D46FA6]" />
+          <div className="p-5 flex items-center justify-between gap-4">
+            <div>
+              <p className="text-xs font-semibold text-[#68555E]">Total Surveys</p>
+              <p className="text-3xl font-extrabold text-[#24131A] mt-1 tabular-nums">
+                {totalCount}
+              </p>
+            </div>
+            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#F4E6F8] to-[#E6CCF0] text-[#5B2360] ring-1 ring-[#DEC0E9] flex items-center justify-center shrink-0">
+              <ClipboardList className="w-5 h-5" />
+            </div>
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-[#E9DDE1] p-5 shadow-xs flex items-center justify-between">
-          <div>
-            <p className="text-xs font-medium text-[#75666D]">Published Active</p>
-            <p className="text-2xl font-bold text-emerald-700 mt-1">{publishedCount}</p>
-          </div>
-          <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center">
-            <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+        {/* Published Active — Jewel Emerald */}
+        <div className="surveys-kpi-card bg-gradient-to-b from-white via-white to-[#F3FBF8] rounded-2xl border border-[#CBEBE2] hover:border-[#1E8E73] shadow-sm">
+          <div className="h-1.5 w-full bg-gradient-to-r from-[#136954] via-[#1E8E73] to-[#49B89D]" />
+          <div className="p-5 flex items-center justify-between gap-4">
+            <div>
+              <p className="text-xs font-semibold text-[#5E7872]">Published Active</p>
+              <p className="text-3xl font-extrabold text-[#17725C] mt-1 tabular-nums">
+                {publishedCount}
+              </p>
+            </div>
+            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#E7F7F2] to-[#CBEBE2] text-[#17725C] ring-1 ring-[#B3E0D4] flex items-center justify-center shrink-0">
+              <CheckCircle2 className="w-5 h-5" />
+            </div>
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-[#E9DDE1] p-5 shadow-xs flex items-center justify-between">
-          <div>
-            <p className="text-xs font-medium text-[#75666D]">Recorded Responses (Page)</p>
-            <p className="text-2xl font-bold text-[#762D46] mt-1">{totalResponses}</p>
-          </div>
-          <div className="w-10 h-10 rounded-xl bg-[#F4E5EA] text-[#762D46] flex items-center justify-center">
-            <TrendingUp className="w-5 h-5 text-[#A84A63]" />
+        {/* Recorded Responses (Page) — Sunset Coral & Champagne Gold */}
+        <div className="surveys-kpi-card bg-gradient-to-b from-white via-white to-[#FFF8F4] rounded-2xl border border-[#F3DDD6] hover:border-[#D95D52] shadow-sm">
+          <div className="h-1.5 w-full bg-gradient-to-r from-[#B83E52] via-[#D95D52] to-[#E5A93C]" />
+          <div className="p-5 flex items-center justify-between gap-4">
+            <div>
+              <p className="text-xs font-semibold text-[#68555E]">Recorded Responses (Page)</p>
+              <p className="text-3xl font-extrabold text-[#B8403A] mt-1 tabular-nums">
+                {totalResponses}
+              </p>
+            </div>
+            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#FDEEE9] to-[#FAD8CD] text-[#C2453B] ring-1 ring-[#F4C4B6] flex items-center justify-center shrink-0">
+              <TrendingUp className="w-5 h-5" />
+            </div>
           </div>
         </div>
-      </div>
+      </section>
 
-      {/* Filter Toolbar */}
-      <div className="bg-white rounded-2xl border border-[#E9DDE1] p-4 shadow-xs flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-500 uppercase tracking-wider">
-            <Filter className="w-3.5 h-3.5" />
-            <span>Filters:</span>
+      {/* Frosted Filter Toolbar */}
+      <section className="services-reveal-3 bg-white/92 backdrop-blur-md rounded-2xl border border-[#EADCE3] px-4 py-3.5 shadow-sm flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#762D46] pr-1">
+            <Filter className="w-3.5 h-3.5 text-[#9C4287]" />
+            <span>Filters</span>
           </div>
 
           {/* Status Filter */}
@@ -222,7 +295,7 @@ function SurveysListTab() {
               setStatusFilter(e.target.value);
               setPage(1);
             }}
-            className="text-xs font-medium rounded-xl border border-stone-200 bg-white px-3 py-2 text-[#421827] focus:outline-none focus:border-[#762D46] focus:ring-1 focus:ring-[#762D46]/20 cursor-pointer"
+            className="px-3 py-1.5 rounded-xl text-xs font-semibold text-[#30232A] bg-[#FAF4F7] border border-[#E5D5DF] hover:border-[#9C4287] focus:outline-none focus:ring-2 focus:ring-[#9C4287]/25 cursor-pointer transition-colors"
           >
             <option value="all">All Statuses</option>
             <option value="draft">Draft</option>
@@ -237,7 +310,7 @@ function SurveysListTab() {
               setVisibilityFilter(e.target.value);
               setPage(1);
             }}
-            className="text-xs font-medium rounded-xl border border-stone-200 bg-white px-3 py-2 text-[#421827] focus:outline-none focus:border-[#762D46] focus:ring-1 focus:ring-[#762D46]/20 cursor-pointer"
+            className="px-3 py-1.5 rounded-xl text-xs font-semibold text-[#30232A] bg-[#FAF4F7] border border-[#E5D5DF] hover:border-[#9C4287] focus:outline-none focus:ring-2 focus:ring-[#9C4287]/25 cursor-pointer transition-colors"
           >
             <option value="all">All Visibility</option>
             <option value="public">Public</option>
@@ -252,7 +325,7 @@ function SurveysListTab() {
                 setProjectFilter(e.target.value);
                 setPage(1);
               }}
-              className="text-xs font-medium rounded-xl border border-stone-200 bg-white px-3 py-2 text-[#421827] focus:outline-none focus:border-[#762D46] focus:ring-1 focus:ring-[#762D46]/20 cursor-pointer max-w-xs truncate"
+              className="px-3 py-1.5 rounded-xl text-xs font-semibold text-[#30232A] bg-[#FAF4F7] border border-[#E5D5DF] hover:border-[#9C4287] focus:outline-none focus:ring-2 focus:ring-[#9C4287]/25 cursor-pointer max-w-xs truncate transition-colors"
             >
               <option value="all">All Projects</option>
               {projects.map((p) => (
@@ -264,11 +337,15 @@ function SurveysListTab() {
           )}
 
           {/* From Date Filter */}
-          <div className={`flex items-center gap-1.5 rounded-xl border bg-white px-2.5 py-1.5 text-xs text-[#421827] ${
-            fromDate && toDate && toDate < fromDate ? 'border-rose-400 bg-rose-50/20' : 'border-stone-200'
-          }`}>
-            <Calendar className="w-3.5 h-3.5 text-stone-400" />
-            <span className="text-[11px] text-stone-400 font-medium">From:</span>
+          <div
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs text-[#68555E] transition-colors ${
+              fromDate && toDate && toDate < fromDate
+                ? 'border-rose-400 bg-rose-50/40'
+                : 'border-[#E5D5DF] bg-[#FAF4F7]'
+            }`}
+          >
+            <Calendar className="w-3.5 h-3.5 text-[#9C4287]" />
+            <span className="text-[11px] font-semibold text-[#8C7582]">From:</span>
             <input
               type="date"
               max={toDate || undefined}
@@ -277,16 +354,20 @@ function SurveysListTab() {
                 setFromDate(e.target.value);
                 setPage(1);
               }}
-              className="bg-transparent text-xs text-stone-700 focus:outline-none cursor-pointer"
+              className="bg-transparent text-xs text-[#30232A] focus:outline-none cursor-pointer"
             />
           </div>
 
           {/* To Date Filter */}
-          <div className={`flex items-center gap-1.5 rounded-xl border bg-white px-2.5 py-1.5 text-xs text-[#421827] ${
-            fromDate && toDate && toDate < fromDate ? 'border-rose-400 bg-rose-50/20' : 'border-stone-200'
-          }`}>
-            <Calendar className="w-3.5 h-3.5 text-stone-400" />
-            <span className="text-[11px] text-stone-400 font-medium">To:</span>
+          <div
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs text-[#68555E] transition-colors ${
+              fromDate && toDate && toDate < fromDate
+                ? 'border-rose-400 bg-rose-50/40'
+                : 'border-[#E5D5DF] bg-[#FAF4F7]'
+            }`}
+          >
+            <Calendar className="w-3.5 h-3.5 text-[#9C4287]" />
+            <span className="text-[11px] font-semibold text-[#8C7582]">To:</span>
             <input
               type="date"
               min={fromDate || undefined}
@@ -295,39 +376,33 @@ function SurveysListTab() {
                 setToDate(e.target.value);
                 setPage(1);
               }}
-              className="bg-transparent text-xs text-stone-700 focus:outline-none cursor-pointer"
+              className="bg-transparent text-xs text-[#30232A] focus:outline-none cursor-pointer"
             />
           </div>
 
           {/* Reset Filters Button */}
-          {(statusFilter !== 'all' || visibilityFilter !== 'all' || projectFilter !== 'all' || fromDate || toDate) && (
+          {hasActiveFilters && (
             <button
-              onClick={() => {
-                setStatusFilter('all');
-                setVisibilityFilter('all');
-                setProjectFilter('all');
-                setFromDate('');
-                setToDate('');
-                setPage(1);
-              }}
-              className="text-xs font-semibold text-[#762D46] hover:underline cursor-pointer px-1"
+              type="button"
+              onClick={resetAllFilters}
+              className="px-2.5 py-1.5 rounded-xl text-xs font-bold text-[#762D46] hover:bg-[#FAF0F4] transition-colors cursor-pointer"
             >
               Reset
             </button>
           )}
         </div>
 
-        <div className="text-xs text-stone-500">
-          Showing <span className="font-semibold text-stone-800">{surveys.length}</span> of{' '}
-          <span className="font-semibold text-stone-800">{totalCount}</span> surveys
-        </div>
-      </div>
+        <span className="px-3 py-1 rounded-full text-[11px] font-semibold bg-[#F8EFF5] text-[#5B2360] border border-[#E6D1E8]">
+          Showing <strong className="font-extrabold">{surveys.length}</strong> of{' '}
+          <strong className="font-extrabold">{totalCount}</strong> surveys
+        </span>
+      </section>
 
       {/* Loading State */}
       {isLoading && (
-        <div className="py-24 flex flex-col items-center justify-center bg-white rounded-2xl border border-[#E9DDE1]">
+        <div className="py-24 flex flex-col items-center justify-center bg-white/95 backdrop-blur-sm rounded-3xl border border-[#EADCE3] shadow-sm">
           <Spinner size="lg" />
-          <p className="text-sm font-medium text-stone-500 mt-3">Loading your surveys...</p>
+          <p className="text-sm font-medium text-[#68555E] mt-3">Loading your surveys...</p>
         </div>
       )}
 
@@ -337,6 +412,7 @@ function SurveysListTab() {
           <div className="flex items-center justify-between gap-4">
             <span>{error instanceof Error ? error.message : 'Could not fetch your surveys.'}</span>
             <button
+              type="button"
               onClick={() => refetch()}
               className="text-xs font-semibold text-rose-800 underline hover:no-underline cursor-pointer"
             >
@@ -348,35 +424,29 @@ function SurveysListTab() {
 
       {/* Empty State */}
       {!isLoading && !isError && surveys.length === 0 && (
-        <div className="bg-white rounded-2xl border border-[#E9DDE1] p-12 text-center max-w-md mx-auto shadow-xs my-6">
-          <div className="w-16 h-16 rounded-2xl bg-[#F4E5EA] text-[#762D46] mx-auto flex items-center justify-center mb-4">
-            <FileSpreadsheet className="w-8 h-8 text-[#A84A63]" />
+        <div className="bg-white/95 backdrop-blur-sm rounded-3xl border border-[#EADCE3] p-12 text-center max-w-md mx-auto shadow-md my-6">
+          <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-[#F4E6F8] to-[#E6CCF0] text-[#5B2360] ring-1 ring-[#DEC0E9] mx-auto flex items-center justify-center mb-4">
+            <FileSpreadsheet className="w-8 h-8" />
           </div>
-          <h3 className="text-base font-bold text-[#30232A] mb-1">
-            No Surveys Found
-          </h3>
-          <p className="text-xs sm:text-sm text-[#75666D] leading-relaxed mb-6">
-            {statusFilter !== 'all' || visibilityFilter !== 'all' || projectFilter !== 'all'
+          <h3 className="text-base font-extrabold text-[#24131A] mb-1">No Surveys Found</h3>
+          <p className="text-xs sm:text-sm text-[#68555E] leading-relaxed mb-6">
+            {hasActiveFilters
               ? 'No surveys match the selected filters. Try clearing some filters to view your surveys.'
               : 'You haven’t created any surveys yet. Create a survey to start assessing audience demand and collecting participant feedback.'}
           </p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
-            {statusFilter !== 'all' || visibilityFilter !== 'all' || projectFilter !== 'all' ? (
+            {hasActiveFilters ? (
               <button
-                onClick={() => {
-                  setStatusFilter('all');
-                  setVisibilityFilter('all');
-                  setProjectFilter('all');
-                  setPage(1);
-                }}
-                className="px-4 py-2 text-xs font-semibold rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 transition-colors cursor-pointer"
+                type="button"
+                onClick={resetAllFilters}
+                className="px-4 py-2 text-xs font-bold rounded-xl bg-[#FAF0F4] hover:bg-[#F3E2EA] text-[#762D46] border border-[#E5CCD6] transition-colors cursor-pointer"
               >
                 Reset Filters
               </button>
             ) : (
               <Link
                 href="/surveys/new"
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#762D46] hover:bg-[#5C2337] text-white font-semibold text-xs shadow-xs transition-colors"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#5B2360] to-[#762D46] hover:opacity-95 text-white font-bold text-xs shadow-sm transition-all"
               >
                 <Plus className="w-4 h-4" />
                 <span>Create Your First Survey</span>
@@ -386,23 +456,26 @@ function SurveysListTab() {
         </div>
       )}
 
-      {/* Surveys List & Table */}
+      {/* Elevated Surveys List & Table */}
       {!isLoading && !isError && surveys.length > 0 && (
-        <div className="bg-white rounded-2xl border border-[#E9DDE1] shadow-xs overflow-hidden">
+        <section className="services-reveal-4 bg-white/95 backdrop-blur-sm rounded-3xl border border-[#EADCE3] shadow-md overflow-hidden">
           {/* Mobile Card Presentation (< md) */}
-          <div className="md:hidden divide-y divide-[#F8EFF2]">
+          <div className="md:hidden divide-y divide-[#F3E9EF]">
             {surveys.map((survey) => (
-              <div key={survey.id} className="p-4 space-y-3 hover:bg-[#FDF9FA] transition-colors">
+              <div
+                key={survey.id}
+                className="p-4 space-y-3 hover:bg-[#FAF2F8]/60 transition-colors"
+              >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <Link
                       href={`/surveys/${survey.id}`}
-                      className="font-bold text-[#30232A] hover:text-[#762D46] hover:underline text-sm leading-snug line-clamp-2"
+                      className="font-bold text-[#24131A] hover:text-[#5B2360] hover:underline text-sm leading-snug line-clamp-2"
                     >
                       {survey.title}
                     </Link>
                     {survey.description && (
-                      <p className="text-xs text-stone-500 line-clamp-2 mt-1">
+                      <p className="text-xs text-[#7D6A74] line-clamp-2 mt-1">
                         {survey.description}
                       </p>
                     )}
@@ -410,14 +483,15 @@ function SurveysListTab() {
                   <div className="shrink-0 flex items-center gap-1">
                     <Link
                       href={`/surveys/${survey.id}`}
-                      className="p-2 text-stone-500 hover:text-[#762D46] hover:bg-[#F4E5EA]/60 rounded-lg transition-colors"
+                      className="w-8 h-8 rounded-xl text-[#6F2D76] hover:bg-[#F4E6F8] inline-flex items-center justify-center transition-colors"
                       title="View Survey"
                     >
                       <Eye className="w-4 h-4" />
                     </Link>
                     <button
+                      type="button"
                       onClick={() => setSurveyToDelete(survey)}
-                      className="p-2 text-stone-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                      className="w-8 h-8 rounded-xl text-[#A85A67] hover:text-rose-700 hover:bg-rose-50 inline-flex items-center justify-center transition-colors cursor-pointer"
                       title="Delete Survey"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -428,13 +502,13 @@ function SurveysListTab() {
                 <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
                   {renderStatusBadge(survey.status)}
                   {renderVisibilityBadge(survey.visibility)}
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-stone-100 text-stone-700 font-semibold text-[11px]">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FAF0F4] text-[#762D46] border border-[#E7CFD9] font-bold text-[11px] tabular-nums">
                     {survey.response_count} responses
                   </span>
                 </div>
 
-                <div className="flex items-center justify-between text-xs text-stone-400 pt-1 border-t border-stone-100/80">
-                  <span className="truncate max-w-[200px]">
+                <div className="flex items-center justify-between text-xs text-[#7D6A74] pt-2 border-t border-[#F3E9EF]">
+                  <span className="truncate max-w-[200px] font-medium">
                     {survey.project_name ||
                       (survey.project ? `Project #${survey.project.slice(0, 8)}` : 'Standalone')}
                   </span>
@@ -448,27 +522,27 @@ function SurveysListTab() {
           <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
-                <tr className="border-b border-[#F8EFF2] bg-[#FDFBFB] text-[11px] font-semibold uppercase tracking-wider text-stone-500">
-                  <th className="py-3.5 px-4">Survey</th>
+                <tr className="bg-gradient-to-r from-[#FAF2F7] via-[#FCF6F8] to-[#FDF8F4] border-b border-[#ECE0E7] text-[10px] font-bold uppercase tracking-widest text-[#7E6575]">
+                  <th className="py-3.5 pl-6 pr-4">Survey</th>
                   <th className="py-3.5 px-4">Associated Project</th>
                   <th className="py-3.5 px-4">Status</th>
                   <th className="py-3.5 px-4">Visibility</th>
                   <th className="py-3.5 px-4 text-center">Responses</th>
                   <th className="py-3.5 px-4">Schedule</th>
-                  <th className="py-3.5 px-4 text-right">Actions</th>
+                  <th className="py-3.5 pl-4 pr-6 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#F8EFF2]">
+              <tbody className="divide-y divide-[#F3E9EF]">
                 {surveys.map((survey) => (
-                  <tr key={survey.id} className="hover:bg-[#FDF9FA] transition-colors group">
-                    <td className="py-4 px-4">
-                      <div className="font-semibold text-[#30232A] group-hover:text-[#762D46] transition-colors">
+                  <tr key={survey.id} className="surveys-table-row group">
+                    <td className="py-4 pl-6 pr-4">
+                      <div className="font-bold text-[#24131A] group-hover:text-[#5B2360] transition-colors">
                         <Link href={`/surveys/${survey.id}`} className="hover:underline">
                           {survey.title}
                         </Link>
                       </div>
                       {survey.description && (
-                        <p className="text-xs text-stone-500 line-clamp-1 max-w-sm mt-0.5">
+                        <p className="text-xs text-[#7D6A74] line-clamp-1 max-w-md mt-0.5">
                           {survey.description}
                         </p>
                       )}
@@ -477,17 +551,17 @@ function SurveysListTab() {
                       {survey.project_name && survey.project ? (
                         <Link
                           href={`/projects/${survey.project}`}
-                          className="inline-flex items-center gap-1.5 text-xs font-medium text-[#762D46] hover:underline"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#FAF0F4] text-[#762D46] border border-[#E8D2DC] hover:border-[#762D46] text-xs font-semibold transition-colors"
                         >
                           <FolderKanban className="w-3.5 h-3.5 text-[#A84A63]" />
                           <span>{survey.project_name}</span>
                         </Link>
                       ) : survey.project ? (
-                        <span className="text-xs text-stone-400">
+                        <span className="text-xs text-[#8C7882]">
                           Project #{survey.project.slice(0, 8)}
                         </span>
                       ) : (
-                        <span className="text-xs text-stone-400 italic">Standalone</span>
+                        <span className="text-xs text-[#9C8894] italic">Standalone</span>
                       )}
                     </td>
                     <td className="py-4 px-4 whitespace-nowrap">
@@ -497,28 +571,33 @@ function SurveysListTab() {
                       {renderVisibilityBadge(survey.visibility)}
                     </td>
                     <td className="py-4 px-4 text-center whitespace-nowrap">
-                      <span className="font-semibold text-xs text-[#30232A]">
-                        {survey.response_count}
-                      </span>
+                      {(survey.response_count || 0) > 0 ? (
+                        <span className="inline-flex items-center justify-center min-w-[28px] px-2 py-0.5 rounded-full bg-[#FAF0F4] text-[#762D46] border border-[#E7CFD9] text-xs font-extrabold tabular-nums">
+                          {survey.response_count}
+                        </span>
+                      ) : (
+                        <span className="text-xs font-semibold text-[#A4939C] tabular-nums">0</span>
+                      )}
                     </td>
-                    <td className="py-4 px-4 whitespace-nowrap text-xs text-stone-500">
+                    <td className="py-4 px-4 whitespace-nowrap text-xs text-[#68555E]">
                       <div className="flex items-center gap-1.5">
-                        <Calendar className="w-3.5 h-3.5 text-stone-400" />
+                        <Calendar className="w-3.5 h-3.5 text-[#A87594]" />
                         <span>{formatDateRange(survey.start_date, survey.end_date)}</span>
                       </div>
                     </td>
-                    <td className="py-4 px-4 text-right whitespace-nowrap">
-                      <div className="flex items-center justify-end gap-1.5">
+                    <td className="py-4 pl-4 pr-6 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center justify-end gap-1.5">
                         <Link
                           href={`/surveys/${survey.id}`}
-                          className="p-1.5 text-stone-500 hover:text-[#762D46] hover:bg-[#F4E5EA]/60 rounded-lg transition-colors"
+                          className="w-8 h-8 rounded-xl text-[#6F2D76] hover:bg-[#F4E6F8] border border-transparent hover:border-[#DEC0E9] inline-flex items-center justify-center transition-colors"
                           title="View Survey"
                         >
                           <Eye className="w-4 h-4" />
                         </Link>
                         <button
+                          type="button"
                           onClick={() => setSurveyToDelete(survey)}
-                          className="p-1.5 text-stone-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                          className="w-8 h-8 rounded-xl text-[#A85A67] hover:text-rose-700 hover:bg-rose-50 border border-transparent hover:border-rose-200 inline-flex items-center justify-center transition-colors cursor-pointer"
                           title="Delete Survey"
                         >
                           <Trash2 className="w-4 h-4" />
@@ -532,20 +611,22 @@ function SurveysListTab() {
           </div>
 
           {/* Centralized Pagination */}
-          <Pagination
-            currentPage={page}
-            totalPages={totalPages}
-            totalCount={totalCount}
-            pageSize={pageSize}
-            pageSizeOptions={[5, 10, 20, 50]}
-            onPageChange={(newPage) => setPage(newPage)}
-            onPageSizeChange={(newSize) => {
-              setPageSize(newSize);
-              setPage(1);
-            }}
-            isLoading={isLoading}
-          />
-        </div>
+          <div className="bg-[#FCF8FA] border-t border-[#EFE3EA]">
+            <Pagination
+              currentPage={page}
+              totalPages={totalPages}
+              totalCount={totalCount}
+              pageSize={pageSize}
+              pageSizeOptions={[5, 10, 20, 50]}
+              onPageChange={(newPage) => setPage(newPage)}
+              onPageSizeChange={(newSize) => {
+                setPageSize(newSize);
+                setPage(1);
+              }}
+              isLoading={isLoading}
+            />
+          </div>
+        </section>
       )}
 
       {/* Delete Survey Confirmation Modal */}
@@ -567,7 +648,11 @@ function GlobalSurveysWorkspaceContent() {
   const activeTab: ResearchTab =
     tabParam === 'analytics' || tabParam === 'reports' ? tabParam : 'surveys';
 
-  const tabs: { id: ResearchTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  const tabs: {
+    id: ResearchTab;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }[] = [
     { id: 'surveys', label: 'Surveys', icon: ClipboardList },
     { id: 'analytics', label: 'Analytics', icon: BarChart3 },
     { id: 'reports', label: 'Reports', icon: FileText },
@@ -579,33 +664,43 @@ function GlobalSurveysWorkspaceContent() {
   };
 
   return (
-    <div className="space-y-6">
-      {/* Top 3-Tab Bar: Surveys | Analytics | Reports */}
-      <div className="no-print border-b border-[#E9DDE1] flex overflow-x-auto scrollbar-none gap-2">
-        {tabs.map((tab) => {
-          const Icon = tab.icon;
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => handleTabChange(tab.id)}
-              className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold whitespace-nowrap border-b-2 transition-all cursor-pointer ${
-                isActive
-                  ? 'border-[#762D46] text-[#762D46] bg-[#F4E5EA]/40'
-                  : 'border-transparent text-stone-600 hover:text-[#762D46] hover:border-stone-300'
-              }`}
-            >
-              <Icon className="w-4 h-4" />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </div>
+    <div className="services-canvas-bg -m-4 sm:-m-6 lg:-m-8 p-4 sm:p-6 lg:p-8 min-h-[calc(100%+2rem)] sm:min-h-[calc(100%+3rem)] lg:min-h-[calc(100%+4rem)] overflow-x-hidden">
+      {/* Topographic Waves Minimalistic Background Pattern */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 services-pattern-topo"
+      />
 
-      {activeTab === 'surveys' && <SurveysListTab />}
-      {activeTab === 'analytics' && <SurveysAnalyticsTab />}
-      {activeTab === 'reports' && <SurveysReportsTab />}
+      <div className="relative z-10 w-full space-y-6">
+        {/* Top Segmented 3-Tab Pill Bar: Surveys | Analytics | Reports */}
+        <div className="no-print services-reveal-1 flex items-center justify-between flex-wrap gap-3">
+          <div className="inline-flex items-center gap-1 p-1 rounded-2xl bg-white/90 backdrop-blur-md border border-[#EADAEF] shadow-sm overflow-x-auto scrollbar-none">
+            {tabs.map((tab) => {
+              const Icon = tab.icon;
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => handleTabChange(tab.id)}
+                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm whitespace-nowrap transition-all cursor-pointer ${
+                    isActive
+                      ? 'font-bold bg-gradient-to-r from-[#5B2360] to-[#762D46] text-white shadow-sm'
+                      : 'font-semibold text-[#68555E] hover:text-[#5B2360] hover:bg-[#FAF0F9]'
+                  }`}
+                >
+                  <Icon className="w-4 h-4" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {activeTab === 'surveys' && <SurveysListTab />}
+        {activeTab === 'analytics' && <SurveysAnalyticsTab />}
+        {activeTab === 'reports' && <SurveysReportsTab />}
+      </div>
     </div>
   );
 }

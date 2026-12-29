@@ -108,7 +108,11 @@ DATABASES = {
         'PASSWORD': os.environ.get('POSTGRES_PASSWORD', 'postgres'),
         'HOST': os.environ.get('POSTGRES_HOST', 'localhost'),
         'PORT': os.environ.get('POSTGRES_PORT', '5432'),
-        'CONN_MAX_AGE': 60,
+        # Under ASGI/Daphne, persistent connections across thread-pool workers quickly
+        # exhaust PostgreSQL max_connections. Default to 0 (close after each request)
+        # while allowing explicit override via POSTGRES_CONN_MAX_AGE.
+        'CONN_MAX_AGE': int(os.environ.get('POSTGRES_CONN_MAX_AGE', 0)),
+        'CONN_HEALTH_CHECKS': True,
     }
 }
 

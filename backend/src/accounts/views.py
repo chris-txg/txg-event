@@ -952,6 +952,7 @@ class VendorInquiryReplyView(APIView):
         serializer.is_valid(raise_exception=True)
         body = serializer.validated_data["body"]
         quotation_amount = serializer.validated_data.get("quotation_amount")
+        quotation_details = serializer.validated_data.get("quotation_details")
         increase_budget = serializer.validated_data.get("increase_budget", False)
         new_budget = serializer.validated_data.get("new_budget")
 
@@ -1015,6 +1016,7 @@ class VendorInquiryReplyView(APIView):
                 is_vendor_reply=is_vendor,
                 body=body,
                 quotation_amount=quotation_amount,
+                quotation_details=quotation_details,
                 quotation_status=QuotationStatus.PENDING if quotation_amount is not None else "",
             )
             if is_vendor:

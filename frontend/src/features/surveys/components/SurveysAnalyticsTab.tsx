@@ -76,26 +76,36 @@ function AnalyticsDashboardContent() {
     error: surveyDetailError,
   } = useSurvey(selectedSurveyId || '');
 
+  const hasActiveFilters = Boolean(searchTerm || statusFilter !== 'all' || fromDate || toDate);
+
+  const resetFilters = () => {
+    setSearchTerm('');
+    setStatusFilter('all');
+    setFromDate('');
+    setToDate('');
+    setCurrentPage(1);
+  };
+
   const renderStatusBadge = (status: SurveyStatus) => {
     switch (status) {
       case 'published':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#E9F7F3] text-[#17725C] border border-[#BFE6DC]">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#1E8E73] animate-pulse" />
             Published
           </span>
         );
       case 'closed':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-stone-100 text-stone-700 border border-stone-200">
-            <span className="w-1.5 h-1.5 rounded-full bg-stone-400" />
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#F5F0F2] text-[#75656D] border border-[#E5DBE0]">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#9D8B94]" />
             Closed
           </span>
         );
       default:
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">
-            <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#FEF5E7] text-[#9E6520] border border-[#F1D5AA]">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#E5A93C]" />
             {status}
           </span>
         );
@@ -105,15 +115,15 @@ function AnalyticsDashboardContent() {
   const renderVisibilityBadge = (visibility: SurveyVisibility) => {
     if (visibility === 'public') {
       return (
-        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-800 bg-sky-50 px-2 py-0.5 rounded-md border border-sky-200">
-          <Globe className="w-3 h-3 text-sky-600" />
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#FDF4EA] text-[#A8621E] border border-[#F1D5B2]">
+          <Globe className="w-3 h-3 text-[#C27829]" />
           Public
         </span>
       );
     }
     return (
-      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-purple-800 bg-purple-50 px-2 py-0.5 rounded-md border border-purple-200">
-        <Lock className="w-3 h-3 text-purple-600" />
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#F6ECFA] text-[#73326B] border border-[#E0C2E9]">
+        <Lock className="w-3 h-3 text-[#9C4287]" />
         Private
       </span>
     );
@@ -149,10 +159,11 @@ function AnalyticsDashboardContent() {
     return (
       <div className="space-y-6 animate-fadeIn text-left">
         {/* Top Actions Bar */}
-        <div className="flex items-center justify-start text-xs text-stone-500">
+        <div className="flex items-center justify-start text-xs text-[#68555E]">
           <button
+            type="button"
             onClick={handleBackToList}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-[#E9DDE1] text-xs font-semibold text-[#762D46] hover:bg-[#FAF5F7] transition-colors shadow-xs cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/95 border border-[#EADCE3] text-xs font-bold text-[#762D46] hover:border-[#762D46] hover:bg-[#FAF0F4] transition-colors shadow-xs cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Back to Survey List</span>
@@ -161,18 +172,25 @@ function AnalyticsDashboardContent() {
 
         {/* Survey Analytics Content */}
         {isLoadingSurveyDetail ? (
-          <div className="py-24 flex flex-col items-center justify-center space-y-3">
+          <div className="py-24 flex flex-col items-center justify-center space-y-3 bg-white/90 rounded-3xl border border-[#EADCE3]">
             <Spinner size="lg" />
-            <p className="text-xs font-medium text-stone-500">Loading live survey responses and analytics...</p>
+            <p className="text-xs font-medium text-[#68555E]">
+              Loading live survey responses and analytics...
+            </p>
           </div>
         ) : isSurveyDetailError || !selectedSurveyDetail ? (
           <div className="space-y-4 max-w-xl mx-auto py-12">
             <Alert variant="error" title="Failed to Load Survey Analytics">
-              <p>{surveyDetailError instanceof Error ? surveyDetailError.message : 'Unable to retrieve this survey.'}</p>
+              <p>
+                {surveyDetailError instanceof Error
+                  ? surveyDetailError.message
+                  : 'Unable to retrieve this survey.'}
+              </p>
             </Alert>
             <button
+              type="button"
               onClick={handleBackToList}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#762D46] text-white text-xs font-semibold hover:bg-[#5C2337] transition-colors"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#762D46] text-white text-xs font-semibold hover:bg-[#5C2337] transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>Return to Analytics List</span>
@@ -189,51 +207,99 @@ function AnalyticsDashboardContent() {
   // VIEW 2: Primary Analytics Surveys Table List
   // -----------------------------------------------------------------
   return (
-    <div className="space-y-8 animate-fadeIn text-left">
-      {/* 1. Header Banner */}
-      <div className="bg-gradient-to-r from-[#421827] via-[#5C2337] to-[#762D46] text-white rounded-2xl p-6 sm:p-8 shadow-lg relative overflow-hidden">
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
+    <div className="space-y-6 text-left">
+      {/* 1. Vibrant Analogous Analytics Hero Banner */}
+      <section className="services-reveal-1 analytics-hero-banner relative overflow-hidden rounded-3xl px-6 sm:px-8 py-6 sm:py-7 text-white shadow-xl">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-16 right-20 w-72 h-72 rounded-full bg-[#1E8E73]/30 blur-3xl"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-24 left-1/3 w-72 h-72 rounded-full bg-[#9C4287]/35 blur-3xl"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 -right-12 w-56 h-56 rounded-full bg-[#E5A93C]/22 blur-3xl"
+        />
+
+        {/* Subtle Geometric Analytics Ring Motif */}
+        <svg
+          aria-hidden="true"
+          className="pointer-events-none hidden lg:block absolute right-56 top-1/2 -translate-y-1/2 w-36 h-36"
+          viewBox="0 0 200 200"
+          fill="none"
+        >
+          <circle
+            cx="100"
+            cy="100"
+            r="82"
+            stroke="#E5A93C"
+            strokeOpacity="0.22"
+            strokeWidth="1.3"
+            strokeDasharray="5 7"
+          />
+          <circle
+            cx="100"
+            cy="100"
+            r="52"
+            stroke="#BCE8DC"
+            strokeOpacity="0.24"
+            strokeWidth="1.1"
+          />
+          <rect x="76" y="102" width="10" height="24" rx="3" fill="#BCE8DC" fillOpacity="0.32" />
+          <rect x="95" y="84" width="10" height="42" rx="3" fill="#E5A93C" fillOpacity="0.38" />
+          <rect x="114" y="92" width="10" height="34" rx="3" fill="#F8D2DB" fillOpacity="0.32" />
+        </svg>
+
+        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
           <div className="space-y-2 max-w-2xl">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-white/10 text-[#F4E5EA] border border-white/15">
-              <BarChart3 className="w-3.5 h-3.5 text-[#F4E5EA]" />
-              Audience Analytics Dashboard
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-[11px] font-bold tracking-wide bg-white/15 text-[#FFF0CE] border border-[#E5A93C]/45 backdrop-blur-sm">
+              <BarChart3 className="w-3.5 h-3.5 text-[#E5A93C]" />
+              <span>Audience Analytics Dashboard</span>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-              Research & Survey Analytics
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
+              Research &amp; Survey Analytics
             </h1>
-            <p className="text-sm text-stone-200 leading-relaxed">
-              Inspect participant feedback, analyze question response distributions, track response timelines, and export submission records across all published and closed surveys.
+            <p className="text-xs sm:text-sm text-[#FBE6EC] leading-relaxed">
+              Inspect participant feedback, analyze question response distributions, track response
+              timelines, and export submission records across all published and closed surveys.
             </p>
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
             <Link
               href={APP_ROUTES.SURVEYS}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white text-[#762D46] hover:bg-[#FBF7F8] font-semibold text-sm shadow-md transition-all cursor-pointer"
+              className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-white text-[#421827] hover:bg-[#FFF5EE] font-bold text-xs sm:text-sm shadow-lg hover:shadow-xl transition-all duration-200 hover:-translate-y-0.5 cursor-pointer border border-white/60"
             >
               <span>Manage Surveys</span>
               <ArrowRight className="w-4 h-4 text-[#762D46]" />
             </Link>
           </div>
         </div>
+      </section>
 
-        {/* Decorative corner glow */}
-        <div className="absolute -right-10 -bottom-10 w-44 h-44 bg-[#A84A63]/30 rounded-full blur-2xl pointer-events-none" />
-      </div>
+      {/* 2. Elevated Analytics Table Card */}
+      <section className="services-reveal-2 bg-white/95 backdrop-blur-sm rounded-3xl border border-[#EADCE3] shadow-md overflow-hidden">
+        <div className="h-1.5 w-full bg-gradient-to-r from-[#5B2360] via-[#9C4287] to-[#1E8E73]" />
 
-      {/* 2. Surveys Table Card */}
-      <div className="bg-white rounded-2xl border border-[#E9DDE1] shadow-xs overflow-hidden">
         {/* Table Controls Bar */}
-        <div className="p-5 border-b border-[#F8EFF2] space-y-3.5">
-          <h2 className="text-base font-bold text-[#30232A]">
-            Surveys with Active Analytics
-          </h2>
+        <div className="px-6 py-4 bg-[#FCF8FA] border-b border-[#EFE3EA] space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm sm:text-base font-extrabold text-[#24131A] tracking-tight">
+              Surveys with Active Analytics
+            </h2>
+            <span className="px-3 py-1 rounded-full text-[11px] font-semibold bg-[#F8EFF5] text-[#5B2360] border border-[#E6D1E8]">
+              Showing <strong className="font-extrabold">{surveysList.length}</strong> of{' '}
+              <strong className="font-extrabold">{totalCount}</strong>
+            </span>
+          </div>
 
           {/* Single Horizontal Filter Row */}
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             {/* Search Input */}
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <div className="relative flex-1 min-w-[200px] max-w-xs">
+              <Search className="w-3.5 h-3.5 text-[#9A7E8B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 placeholder="Search survey title or project..."
@@ -242,20 +308,20 @@ function AnalyticsDashboardContent() {
                   setSearchTerm(e.target.value);
                   setCurrentPage(1);
                 }}
-                className="pl-8 pr-3 py-1.5 text-xs rounded-xl border border-stone-200 focus:outline-none focus:ring-2 focus:ring-[#762D46]/20 focus:border-[#762D46] bg-stone-50/50 w-52 sm:w-64 transition-all"
+                className="w-full pl-9 pr-3 py-1.5 rounded-xl text-xs bg-white border border-[#E5D5DF] text-[#24131A] placeholder-[#9B8590] focus:border-[#9C4287] focus:outline-none focus:ring-2 focus:ring-[#9C4287]/20 transition-all"
               />
             </div>
 
             {/* Status Filter */}
-            <div className="flex items-center gap-1.5">
-              <Filter className="w-3.5 h-3.5 text-stone-400" />
+            <div className="inline-flex items-center gap-1.5">
+              <Filter className="w-3.5 h-3.5 text-[#9C4287]" />
               <select
                 value={statusFilter}
                 onChange={(e) => {
                   setStatusFilter(e.target.value);
                   setCurrentPage(1);
                 }}
-                className="text-xs rounded-xl border border-stone-200 py-1.5 px-2.5 bg-stone-50/50 text-stone-700 focus:outline-none focus:ring-2 focus:ring-[#762D46]/20 focus:border-[#762D46] cursor-pointer"
+                className="px-3 py-1.5 rounded-xl text-xs font-semibold text-[#30232A] bg-white border border-[#E5D5DF] hover:border-[#9C4287] focus:outline-none focus:ring-2 focus:ring-[#9C4287]/20 cursor-pointer transition-colors"
               >
                 <option value="all">All Statuses ({totalCount})</option>
                 <option value="published">Published Only</option>
@@ -264,11 +330,15 @@ function AnalyticsDashboardContent() {
             </div>
 
             {/* From Date Filter */}
-            <div className={`flex items-center gap-1.5 rounded-xl border bg-stone-50/50 px-2.5 py-1 text-xs text-[#421827] ${
-              fromDate && toDate && toDate < fromDate ? 'border-rose-400 bg-rose-50/20' : 'border-stone-200'
-            }`}>
-              <Calendar className="w-3.5 h-3.5 text-stone-400" />
-              <span className="text-[11px] text-stone-400 font-medium">From:</span>
+            <div
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs text-[#68555E] transition-colors ${
+                fromDate && toDate && toDate < fromDate
+                  ? 'border-rose-400 bg-rose-50/40'
+                  : 'border-[#E5D5DF] bg-white'
+              }`}
+            >
+              <Calendar className="w-3.5 h-3.5 text-[#9C4287]" />
+              <span className="text-[11px] font-semibold text-[#8C7582]">From:</span>
               <input
                 type="date"
                 max={toDate || undefined}
@@ -277,16 +347,20 @@ function AnalyticsDashboardContent() {
                   setFromDate(e.target.value);
                   setCurrentPage(1);
                 }}
-                className="bg-transparent text-xs text-stone-700 focus:outline-none cursor-pointer"
+                className="bg-transparent text-xs text-[#30232A] focus:outline-none cursor-pointer"
               />
             </div>
 
             {/* To Date Filter */}
-            <div className={`flex items-center gap-1.5 rounded-xl border bg-stone-50/50 px-2.5 py-1 text-xs text-[#421827] ${
-              fromDate && toDate && toDate < fromDate ? 'border-rose-400 bg-rose-50/20' : 'border-stone-200'
-            }`}>
-              <Calendar className="w-3.5 h-3.5 text-stone-400" />
-              <span className="text-[11px] text-stone-400 font-medium">To:</span>
+            <div
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs text-[#68555E] transition-colors ${
+                fromDate && toDate && toDate < fromDate
+                  ? 'border-rose-400 bg-rose-50/40'
+                  : 'border-[#E5D5DF] bg-white'
+              }`}
+            >
+              <Calendar className="w-3.5 h-3.5 text-[#9C4287]" />
+              <span className="text-[11px] font-semibold text-[#8C7582]">To:</span>
               <input
                 type="date"
                 min={fromDate || undefined}
@@ -295,21 +369,16 @@ function AnalyticsDashboardContent() {
                   setToDate(e.target.value);
                   setCurrentPage(1);
                 }}
-                className="bg-transparent text-xs text-stone-700 focus:outline-none cursor-pointer"
+                className="bg-transparent text-xs text-[#30232A] focus:outline-none cursor-pointer"
               />
             </div>
 
             {/* Reset Filters */}
-            {(searchTerm || statusFilter !== 'all' || fromDate || toDate) && (
+            {hasActiveFilters && (
               <button
-                onClick={() => {
-                  setSearchTerm('');
-                  setStatusFilter('all');
-                  setFromDate('');
-                  setToDate('');
-                  setCurrentPage(1);
-                }}
-                className="text-xs font-semibold text-[#762D46] hover:underline cursor-pointer px-1"
+                type="button"
+                onClick={resetFilters}
+                className="px-2.5 py-1.5 rounded-xl text-xs font-bold text-[#762D46] hover:bg-[#FAF0F4] transition-colors cursor-pointer"
               >
                 Reset
               </button>
@@ -321,7 +390,7 @@ function AnalyticsDashboardContent() {
         {isLoadingSurveys ? (
           <div className="py-20 flex flex-col items-center justify-center space-y-3">
             <Spinner size="lg" />
-            <p className="text-xs font-medium text-stone-500">Loading active surveys...</p>
+            <p className="text-xs font-medium text-[#68555E]">Loading active surveys...</p>
           </div>
         ) : isSurveysError ? (
           <div className="p-6">
@@ -332,22 +401,19 @@ function AnalyticsDashboardContent() {
         ) : totalCount === 0 ? (
           /* Empty Filter / Search Result */
           <div className="py-16 text-center space-y-2 p-6">
-            <p className="text-sm font-semibold text-stone-700">No published or closed surveys found.</p>
-            <p className="text-xs text-stone-400">
-              {searchTerm || fromDate || toDate || statusFilter !== 'all'
+            <p className="text-sm font-bold text-[#24131A]">
+              No published or closed surveys found.
+            </p>
+            <p className="text-xs text-[#7D6A74]">
+              {hasActiveFilters
                 ? 'Try adjusting or clearing your filters to see more results.'
                 : 'Response analytics require surveys in Published or Closed status.'}
             </p>
-            {(searchTerm || fromDate || toDate || statusFilter !== 'all') ? (
+            {hasActiveFilters ? (
               <button
-                onClick={() => {
-                  setSearchTerm('');
-                  setStatusFilter('all');
-                  setFromDate('');
-                  setToDate('');
-                  setCurrentPage(1);
-                }}
-                className="mt-2 text-xs font-semibold text-[#762D46] hover:underline cursor-pointer"
+                type="button"
+                onClick={resetFilters}
+                className="mt-2 px-4 py-2 rounded-xl text-xs font-bold bg-[#FAF0F4] text-[#762D46] border border-[#E5CCD6] hover:bg-[#F3E2EA] transition-colors cursor-pointer"
               >
                 Reset Filters
               </button>
@@ -355,7 +421,7 @@ function AnalyticsDashboardContent() {
               <div className="pt-2">
                 <Link
                   href={APP_ROUTES.SURVEYS}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#762D46] text-white text-xs font-semibold hover:bg-[#5C2337] transition-colors"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-[#5B2360] to-[#762D46] text-white text-xs font-bold hover:opacity-95 transition-all"
                 >
                   <span>Go to Surveys to Publish</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -364,123 +430,132 @@ function AnalyticsDashboardContent() {
             )}
           </div>
         ) : (
-          /* Clean Surveys Table matching /surveys styling */
           <>
             <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-[#FBF7F8] border-b border-[#F8EFF2] text-stone-600 font-semibold uppercase tracking-wider text-[10px]">
-                <tr>
-                  <th className="py-3 px-4">Survey</th>
-                  <th className="py-3 px-4">Project</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4">Visibility</th>
-                  <th className="py-3 px-4 text-center">Responses</th>
-                  <th className="py-3 px-4">Schedule</th>
-                  <th className="py-3 px-4 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#F8EFF2]">
-                {surveysList.map((survey) => (
-                  <tr
-                    key={survey.id}
-                    className="hover:bg-[#FAF5F7]/50 transition-colors group cursor-pointer"
-                    onClick={() => handleSelectSurvey(survey.id)}
-                  >
-                    {/* Survey Title & Description */}
-                    <td className="py-4 px-4 max-w-xs">
-                      <div className="space-y-0.5">
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleSelectSurvey(survey.id);
-                          }}
-                          className="font-bold text-sm text-[#30232A] group-hover:text-[#762D46] transition-colors text-left truncate max-w-xs block cursor-pointer"
-                        >
-                          {survey.title}
-                        </button>
-                        {survey.description && (
-                          <p className="text-stone-400 line-clamp-1 text-[11px]">
-                            {survey.description}
-                          </p>
-                        )}
-                      </div>
-                    </td>
-
-                    {/* Associated Project */}
-                    <td className="py-4 px-4 whitespace-nowrap">
-                      {survey.project_name ? (
-                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-[#F4E5EA] text-[#762D46]">
-                          <FolderKanban className="w-3 h-3 text-[#A84A63]" />
-                          <span className="truncate max-w-[140px]">{survey.project_name}</span>
-                        </span>
-                      ) : (
-                        <span className="text-stone-400 italic text-[11px]">Standalone</span>
-                      )}
-                    </td>
-
-                    {/* Status Badge */}
-                    <td className="py-4 px-4 whitespace-nowrap">
-                      {renderStatusBadge(survey.status)}
-                    </td>
-
-                    {/* Visibility Badge */}
-                    <td className="py-4 px-4 whitespace-nowrap">
-                      {renderVisibilityBadge(survey.visibility)}
-                    </td>
-
-                    {/* Recorded Responses Count */}
-                    <td className="py-4 px-4 text-center whitespace-nowrap">
-                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full font-bold text-xs bg-[#F4E5EA] text-[#762D46]">
-                        {survey.response_count ?? 0}
-                      </span>
-                    </td>
-
-                    {/* Schedule Dates */}
-                    <td className="py-4 px-4 whitespace-nowrap text-stone-500">
-                      <div className="flex items-center gap-1.5">
-                        <Calendar className="w-3.5 h-3.5 text-stone-400" />
-                        <span>{formatDateRange(survey.start_date, survey.end_date)}</span>
-                      </div>
-                    </td>
-
-                    {/* Action Column: ONLY View Icon */}
-                    <td className="py-4 px-4 text-right whitespace-nowrap">
-                      <div className="flex items-center justify-end">
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleSelectSurvey(survey.id);
-                          }}
-                          className="p-2 text-[#762D46] hover:bg-[#F4E5EA] rounded-xl transition-all shadow-xs border border-[#E9DDE1]/60 cursor-pointer"
-                          title="View Analytics"
-                        >
-                          <Eye className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </td>
+              <table className="w-full text-left border-collapse text-sm">
+                <thead>
+                  <tr className="bg-gradient-to-r from-[#FAF2F7] via-[#FCF6F8] to-[#F2FBF8] border-b border-[#ECE0E7] text-[10px] font-bold uppercase tracking-widest text-[#7E6575]">
+                    <th className="py-3.5 pl-6 pr-4">Survey</th>
+                    <th className="py-3.5 px-4">Project</th>
+                    <th className="py-3.5 px-4">Status</th>
+                    <th className="py-3.5 px-4">Visibility</th>
+                    <th className="py-3.5 px-4 text-center">Responses</th>
+                    <th className="py-3.5 px-4">Schedule</th>
+                    <th className="py-3.5 pl-4 pr-6 text-right">Action</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-[#F3E9EF]">
+                  {surveysList.map((survey) => (
+                    <tr
+                      key={survey.id}
+                      className="surveys-table-row surveys-analytics-row group cursor-pointer"
+                      onClick={() => handleSelectSurvey(survey.id)}
+                    >
+                      {/* Survey Title & Description */}
+                      <td className="py-4 pl-6 pr-4 max-w-xs">
+                        <div className="space-y-0.5">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleSelectSurvey(survey.id);
+                            }}
+                            className="font-bold text-sm text-[#24131A] group-hover:text-[#5B2360] transition-colors text-left truncate max-w-xs block cursor-pointer"
+                          >
+                            {survey.title}
+                          </button>
+                          {survey.description && (
+                            <p className="text-[#7D6A74] line-clamp-1 text-xs">
+                              {survey.description}
+                            </p>
+                          )}
+                        </div>
+                      </td>
+
+                      {/* Associated Project */}
+                      <td className="py-4 px-4 whitespace-nowrap">
+                        {survey.project_name ? (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#FAF0F4] text-[#762D46] border border-[#E8D2DC] text-xs font-semibold">
+                            <FolderKanban className="w-3.5 h-3.5 text-[#A84A63]" />
+                            <span className="truncate max-w-[160px]">{survey.project_name}</span>
+                          </span>
+                        ) : (
+                          <span className="text-[#9C8894] italic text-xs">Standalone</span>
+                        )}
+                      </td>
+
+                      {/* Status Badge */}
+                      <td className="py-4 px-4 whitespace-nowrap">
+                        {renderStatusBadge(survey.status)}
+                      </td>
+
+                      {/* Visibility Badge */}
+                      <td className="py-4 px-4 whitespace-nowrap">
+                        {renderVisibilityBadge(survey.visibility)}
+                      </td>
+
+                      {/* Recorded Responses Count */}
+                      <td className="py-4 px-4 text-center whitespace-nowrap">
+                        {(survey.response_count ?? 0) > 0 ? (
+                          <span className="inline-flex items-center justify-center min-w-[28px] px-2 py-0.5 rounded-full bg-[#FAF0F4] text-[#762D46] border border-[#E7CFD9] text-xs font-extrabold tabular-nums">
+                            {survey.response_count}
+                          </span>
+                        ) : (
+                          <span className="text-xs font-semibold text-[#A4939C] tabular-nums">
+                            0
+                          </span>
+                        )}
+                      </td>
+
+                      {/* Schedule Dates */}
+                      <td className="py-4 px-4 whitespace-nowrap text-xs text-[#68555E]">
+                        <div className="flex items-center gap-1.5">
+                          <Calendar className="w-3.5 h-3.5 text-[#A87594]" />
+                          <span>{formatDateRange(survey.start_date, survey.end_date)}</span>
+                        </div>
+                      </td>
+
+                      {/* Action Column: View Icon */}
+                      <td className="py-4 pl-4 pr-6 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleSelectSurvey(survey.id);
+                            }}
+                            className="w-8 h-8 rounded-xl text-[#5B2360] bg-[#F6ECFA] hover:bg-gradient-to-r hover:from-[#5B2360] hover:to-[#1E8E73] hover:text-white border border-[#E2C5EB] inline-flex items-center justify-center transition-all cursor-pointer"
+                            title="View Analytics"
+                          >
+                            <Eye className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
 
             {/* Centralized Pagination */}
-            <Pagination
-              currentPage={currentPage}
-              totalPages={totalPages}
-              totalCount={totalCount}
-              pageSize={pageSize}
-              pageSizeOptions={[5, 10, 20, 50]}
-              onPageChange={(p) => setCurrentPage(p)}
-              onPageSizeChange={(s) => {
-                setPageSize(s);
-                setCurrentPage(1);
-              }}
-              isLoading={isLoadingSurveys}
-            />
+            <div className="bg-[#FCF8FA] border-t border-[#EFE3EA]">
+              <Pagination
+                currentPage={currentPage}
+                totalPages={totalPages}
+                totalCount={totalCount}
+                pageSize={pageSize}
+                pageSizeOptions={[5, 10, 20, 50]}
+                onPageChange={(p) => setCurrentPage(p)}
+                onPageSizeChange={(s) => {
+                  setPageSize(s);
+                  setCurrentPage(1);
+                }}
+                isLoading={isLoadingSurveys}
+              />
+            </div>
           </>
         )}
-      </div>
+      </section>
     </div>
   );
 }

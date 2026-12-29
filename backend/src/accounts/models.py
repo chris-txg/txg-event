@@ -398,6 +398,11 @@ class VendorInquiryReply(models.Model):
         null=True,
         blank=True,
     )
+    quotation_details = models.JSONField(
+        null=True,
+        blank=True,
+        default=None,
+    )
     quotation_status = models.CharField(
         max_length=20,
         choices=QuotationStatus.choices,
