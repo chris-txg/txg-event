@@ -846,7 +846,6 @@ class VendorInquiryQuotationActionSerializer(serializers.Serializer):
 class VendorInquirySerializer(serializers.ModelSerializer):
     vendor_business_name = serializers.CharField(source="vendor.business_name", read_only=True)
     vendor_category = serializers.CharField(source="vendor.service_category_names", read_only=True)
-    vendor_phone = serializers.CharField(source="vendor.user.phone_number", read_only=True, default="")
     project_name = serializers.CharField(source="project.project_name", read_only=True, default=None)
     status_display = serializers.CharField(source="get_status_display", read_only=True)
     replies = VendorInquiryReplySerializer(many=True, read_only=True)
@@ -861,14 +860,12 @@ class VendorInquirySerializer(serializers.ModelSerializer):
             "vendor_id",
             "vendor_business_name",
             "vendor_category",
-            "vendor_phone",
             "project_id",
             "project_name",
             "is_read_only",
             "read_only_reason",
             "sender_name",
             "sender_email",
-            "sender_phone",
             "event_date",
             "estimated_guests",
             "estimated_budget",
@@ -890,7 +887,6 @@ class VendorInquirySerializer(serializers.ModelSerializer):
             "vendor_id",
             "vendor_business_name",
             "vendor_category",
-            "vendor_phone",
             "project_id",
             "project_name",
             "is_read_only",

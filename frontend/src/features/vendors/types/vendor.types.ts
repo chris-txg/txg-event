@@ -152,7 +152,7 @@ export interface VendorInquiry {
   read_only_reason?: string;
   sender_name: string;
   sender_email: string;
-  sender_phone: string;
+  sender_phone?: string;
   event_date?: string | null;
   estimated_guests?: number | null;
   estimated_budget?: string;
@@ -174,7 +174,7 @@ export interface CreateVendorInquiryPayload {
   project_id?: string | null;
   sender_name: string;
   sender_email: string;
-  sender_phone: string;
+  sender_phone?: string;
   event_date?: string | null;
   estimated_guests?: number | null;
   estimated_budget?: string;

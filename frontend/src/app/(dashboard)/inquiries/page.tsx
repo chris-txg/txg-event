@@ -11,8 +11,6 @@ import {
   Users,
   IndianRupee,
   FolderKanban,
-  Phone,
-  Copy,
   Check,
   X,
   ArrowLeft,
@@ -235,7 +233,6 @@ function InquiriesContent() {
   const isVendor = isPartnerAccount(user);
 
   const [selectedInquiryId, setSelectedInquiryId] = useState<string | null>(initialInquiryParam);
-  const [copiedPhone, setCopiedPhone] = useState(false);
   const [composerMode, setComposerMode] = useState<'message' | 'quotation'>('message');
   const [replyText, setReplyText] = useState('');
   const [quotationAmount, setQuotationAmount] = useState('');
@@ -569,18 +566,11 @@ function InquiriesContent() {
 
   const handleOpenInquiry = (inq: VendorInquiry) => {
     setSelectedInquiryId(inq.id);
-    setCopiedPhone(false);
     setComposerMode('message');
     if (isRowUnread(inq)) {
       markReadMutation.mutate(inq.id);
     }
   };
-
-  const contactPhone = selectedInquiry
-    ? isVendor
-      ? selectedInquiry.sender_phone
-      : selectedInquiry.vendor_phone
-    : '';
 
   const handleComposerSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -778,30 +768,6 @@ function InquiriesContent() {
                         ? selectedInquiry.sender_email
                         : selectedInquiry.vendor_category}
                     </p>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {contactPhone && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          navigator.clipboard?.writeText(contactPhone);
-                          setCopiedPhone(true);
-                          toast.success('Phone number copied.');
-                          setTimeout(() => setCopiedPhone(false), 2000);
-                        }}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 text-xs font-bold shrink-0 cursor-pointer"
-                        title="Copy phone number"
-                      >
-                        <Phone className="w-3.5 h-3.5" />
-                        <span>{contactPhone}</span>
-                        {copiedPhone ? (
-                          <Check className="w-3.5 h-3.5 text-emerald-700" />
-                        ) : (
-                          <Copy className="w-3.5 h-3.5 text-emerald-700" />
-                        )}
-                      </button>
-                    )}
                   </div>
                 </div>
 
