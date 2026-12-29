@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useState, useSyncExternalStore } 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Calendar, CalendarRange, LayoutDashboard, Users, Store, Shield, X, MessagesSquare, ClipboardList, ListChecks, Tags, CreditCard, TicketPercent, ChartNoAxesCombined, History, Settings } from 'lucide-react';
+import { Calendar, CalendarRange, ChevronDown, LayoutDashboard, Users, Store, Shield, X, MessagesSquare, ClipboardList, ListChecks, Tags, CreditCard, TicketPercent, ChartNoAxesCombined, History, Settings } from 'lucide-react';
 import { DashboardHeader } from '@/components/layout/DashboardHeader';
 import { Spinner } from '@/components/ui/Spinner';
 import { Button } from '@/components/ui/Button';
@@ -12,7 +12,7 @@ import { useAuth } from '@/features/authentication/context/AuthContext';
 import { isAdminPortalUser, postLoginDestination } from '../login-routing';
 import { resetSessionQueries } from '../session-cache';
 import { APP_ROUTES } from '@/config/endpoints';
-import { modules, portalAlternateLogin, portalLogin, portalRoot, resourceUrl } from '../config';
+import { modules, portalAlternateLogin, portalLogin, portalRoot, portalSections, resourceUrl, type PortalSectionKey } from '../config';
 import { PortalError, portalFetch, portalKeys } from '../client';
 import type { PortalUser } from '../types';
 import s from '../styles/portal.module.css';
@@ -24,24 +24,60 @@ const marketplaceNavigation = [
   { title: 'Partner Plans', href: APP_ROUTES.ADMIN_PORTAL_PARTNER_PLANS, Icon: CreditCard },
   { title: 'Services & Specialties', href: APP_ROUTES.ADMIN_PORTAL_SERVICES_AND_SPECIALTIES, Icon: Tags },
 ];
-const plannedNavigation = [
-  { title: 'Event management', items: [
-    { title: 'Event Projects', Icon: CalendarRange },
-    { title: 'Vendor Inquiries', Icon: MessagesSquare },
-  ] },
-  { title: 'Surveys and billing', items: [
-    { title: 'Surveys', Icon: ClipboardList },
-    { title: 'Survey Responses', Icon: ListChecks },
-    { title: 'Survey Pricing', Icon: Tags },
-    { title: 'Payments', Icon: CreditCard },
-    { title: 'Coupons', Icon: TicketPercent },
-  ] },
-  { title: 'Administration', items: [
-    { title: 'Reports', Icon: ChartNoAxesCombined },
-    { title: 'Activity Logs', Icon: History },
-    { title: 'Settings', Icon: Settings },
-  ] },
+const sectionIcons = {
+  'event-projects': CalendarRange, 'vendor-inquiries': MessagesSquare, surveys: ClipboardList,
+  'survey-responses': ListChecks, 'survey-pricing': Tags, payments: CreditCard, coupons: TicketPercent,
+  reports: ChartNoAxesCombined, 'activity-logs': History, settings: Settings,
+};
+const sectionNavigation = [
+  { title: 'Event Management', Icon: CalendarRange, items: [
+    'event-projects', 'vendor-inquiries',
+  ] as PortalSectionKey[] },
+  { title: 'Surveys & Billing', Icon: ClipboardList, items: [
+    'surveys', 'survey-responses', 'survey-pricing', 'payments', 'coupons',
+  ] as PortalSectionKey[] },
+  { title: 'Administration', Icon: Settings, items: [
+    'reports', 'activity-logs', 'settings',
+  ] as PortalSectionKey[] },
 ];
+const navigationGroups = [
+  { title: 'Accounts', Icon: Users, items: modules.map(module => ({
+    title: module.title, href: resourceUrl(module.key), Icon: accountIcons[module.key], superuser: module.key === 'users',
+  })) },
+  { title: 'Marketplace Setup', Icon: Store, items: marketplaceNavigation.map(item => ({ ...item, superuser: true })) },
+  ...sectionNavigation.map(group => ({ ...group, items: group.items.map(key => {
+    const section = portalSections.find(item => item.key === key)!;
+    return { title: section.title, href: resourceUrl(key), Icon: sectionIcons[key], superuser: section.superuser };
+  }) })),
+];
+
+function PortalNavigation({ path, user, onNavigate }: { path: string; user: PortalUser; onNavigate: () => void }) {
+  const [selection, setSelection] = useState<{ path: string; group: string | null } | null>(null);
+  const groups = navigationGroups.map(group => ({ ...group, items: group.items.filter(item => user.is_superuser || !item.superuser) })).filter(group => group.items.length > 0);
+  const isActive = (href: string) => path === href || path.startsWith(`${href}/`);
+  const activeGroup = groups.find(group => group.items.some(item => isActive(item.href)))?.title;
+  const expandedGroup = selection?.path === path ? selection.group : activeGroup;
+
+  return <nav aria-label="Admin portal">
+    <Link className={`${s.navLink} ${path === portalRoot ? s.active : ''}`} aria-current={path === portalRoot ? 'page' : undefined} href={portalRoot} onClick={onNavigate}><LayoutDashboard size={18} aria-hidden="true" />Dashboard</Link>
+    {groups.map(({ title, Icon, items }) => {
+      const expanded = expandedGroup === title;
+      const active = activeGroup === title;
+      const groupId = `portal-group-${title.toLowerCase().replace(/\W+/g, '-')}`;
+      return <div className={s.navGroup} key={title}>
+        <button type="button" className={`${s.navLink} ${s.navGroupButton} ${active ? s.activeGroup : ''}`} aria-expanded={expanded} aria-controls={groupId} onClick={() => setSelection({ path, group: expanded ? null : title })}>
+          <Icon size={18} aria-hidden="true" /><span>{title}</span><ChevronDown size={16} aria-hidden="true" className={`${s.navChevron} ${expanded ? s.navChevronOpen : ''}`} />
+        </button>
+        <div id={groupId} className={s.navChildren} hidden={!expanded}>
+          {items.map(({ title: itemTitle, href, Icon: ItemIcon }) => {
+            const itemActive = isActive(href);
+            return <Link key={href} href={href} className={`${s.navLink} ${s.navChild} ${itemActive ? s.active : ''}`} aria-current={itemActive ? 'page' : undefined} onClick={onNavigate}><ItemIcon size={16} aria-hidden="true" />{itemTitle}</Link>;
+          })}
+        </div>
+      </div>;
+    })}
+  </nav>;
+}
 export const usePortalIdentity = () => useContext(PortalIdentity);
 const mobileSnapshot = () => window.matchMedia('(max-width:1023px)').matches;
 const subscribeMobile = (notify: () => void) => { const query = window.matchMedia('(max-width:1023px)'); query.addEventListener('change', notify); return () => query.removeEventListener('change', notify); };
@@ -102,25 +138,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
     {menuOpen && <button className={s.backdrop} type="button" onClick={() => setMenuOpen(false)} aria-label="Close navigation" />}
     <aside id="portal-navigation" inert={mobile && !menuOpen} className={`${s.sidebar} ${menuOpen ? s.sidebarOpen : ''}`}>
       <div className={s.sidebarHeading}><p className={s.navHeading}>Admin workspace</p><button type="button" className={s.closeNavigation} onClick={() => setMenuOpen(false)} aria-label="Close navigation"><X size={18} /></button></div>
-      <nav aria-label="Admin portal">
-        <Link className={`${s.navLink} ${path === portalRoot ? s.active : ''}`} aria-current={path === portalRoot ? 'page' : undefined} href={portalRoot} onClick={() => setMenuOpen(false)}><LayoutDashboard size={18} />Dashboard</Link>
-        <p className={`${s.navHeading} ${s.navGroupHeading}`}>Accounts</p>
-        {modules.filter(module => user.is_superuser || module.key !== 'users').map(module => {
-          const Icon = accountIcons[module.key];
-          const active = path === resourceUrl(module.key) || path.startsWith(`${resourceUrl(module.key)}/`);
-          return <Link key={module.key} className={`${s.navLink} ${active ? s.active : ''}`} aria-current={active ? 'page' : undefined} href={resourceUrl(module.key)} onClick={() => setMenuOpen(false)}><Icon size={18} />{module.title}</Link>;
-        })}
-        {user.is_superuser && <><p className={`${s.navHeading} ${s.navGroupHeading}`}>Marketplace Setup</p>
-        {marketplaceNavigation.map(({ title, href, Icon }) => {
-          const active = path === href;
-          return <Link key={href} className={`${s.navLink} ${active ? s.active : ''}`} aria-current={active ? 'page' : undefined} href={href} onClick={() => setMenuOpen(false)}><Icon size={18} />{title}</Link>;
-        })}</>}
-        {plannedNavigation.map(group => <div key={group.title}>
-          <p className={`${s.navHeading} ${s.navGroupHeading}`}>{group.title}</p>
-          {group.items.map(({ title, Icon }) => <span key={title} role="link" aria-disabled="true" className={`${s.navLink} ${s.navPlanned}`} title={`${title} — coming soon`}><Icon size={18} aria-hidden="true" /><span>{title}</span><span className={s.navSoon}>Soon</span></span>)}
-        </div>)}
-      </nav>
-      <p className={s.sidebarNote}>Items marked Soon will be available in a later update.</p>
+      <PortalNavigation key={user.id} path={path} user={user} onNavigate={() => setMenuOpen(false)} />
     </aside>
     <main id="portal-content" className={s.main}>{signOutError && <PortalErrorMessage error={signOutError} />}<PortalIdentity.Provider value={user.id}><div key={`${user.id}:${path}`}>{children}</div></PortalIdentity.Provider><footer className={s.footer}><span>Event Manager</span><span>Administration workspace</span></footer></main></div>
   </div>;

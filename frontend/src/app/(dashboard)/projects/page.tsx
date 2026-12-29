@@ -18,6 +18,9 @@ import {
   FileText,
   Filter,
   ArrowRight,
+  CheckCircle2,
+  XCircle,
+  Lock,
 } from 'lucide-react';
 import { Spinner } from '@/components/ui/Spinner';
 import { useAuth } from '@/features/authentication/context/AuthContext';
@@ -61,6 +64,8 @@ function ProjectList({ canCreateEvent }: { canCreateEvent: boolean }) {
       }
       return res.data;
     },
+    staleTime: 0,
+    refetchOnMount: 'always',
   });
 
   const projects = response?.results || [];
@@ -79,6 +84,30 @@ function ProjectList({ canCreateEvent }: { canCreateEvent: boolean }) {
         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
           <Clock className="w-3 h-3 text-amber-600" />
           Draft
+        </span>
+      );
+    }
+    if (status === 'completed') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-900 border border-emerald-300">
+          <CheckCircle2 className="w-3 h-3 text-emerald-700" />
+          Completed
+        </span>
+      );
+    }
+    if (status === 'closed') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-sky-50 text-sky-800 border border-sky-200">
+          <Lock className="w-3 h-3 text-sky-600" />
+          Closed
+        </span>
+      );
+    }
+    if (status === 'cancelled') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
+          <XCircle className="w-3 h-3 text-rose-600" />
+          Cancelled
         </span>
       );
     }
@@ -150,8 +179,11 @@ function ProjectList({ canCreateEvent }: { canCreateEvent: boolean }) {
             className="text-xs font-medium bg-[#FBF7F8] border border-[#E9DDE1] text-[#30232A] rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-[#762D46] cursor-pointer"
           >
             <option value="all">All Projects</option>
-            <option value="created">Created</option>
+            <option value="created">Created (Open)</option>
             <option value="draft">Draft</option>
+            <option value="closed">Closed</option>
+            <option value="completed">Completed</option>
+            <option value="cancelled">Cancelled</option>
           </select>
         </div>
       </div>

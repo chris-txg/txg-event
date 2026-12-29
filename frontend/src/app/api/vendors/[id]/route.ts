@@ -10,11 +10,15 @@ export async function GET(
     const { id } = await params;
     const res = await djangoFetch(DJANGO_ENDPOINTS.VENDORS.DETAIL(id), {
       method: 'GET',
-      requiresAuth: false,
+      requiresAuth: true,
+      cache: 'no-store',
     });
 
     const payload = res.ok ? res.data : (res.error ?? { detail: 'Vendor not found' });
-    return NextResponse.json(payload, { status: res.status });
+    return NextResponse.json(payload, {
+      status: res.status,
+      headers: { 'Cache-Control': 'private, no-store' },
+    });
   } catch (error) {
     return NextResponse.json(
       { detail: error instanceof Error ? error.message : 'Internal Server Error' },

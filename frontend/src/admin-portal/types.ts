@@ -31,9 +31,25 @@ export interface ResourceRow {
   id: string; name: string; values: string[]; editable: boolean;
   can_change_status: boolean; is_active: boolean;
 }
+export type RevenueMode = 'live' | 'test' | 'mock' | 'unknown';
+export interface RevenueSource {
+  kind: 'partner-subscriptions' | 'host-credit-orders' | 'survey-payments';
+  label: string;
+  amounts: { currency: string; mode: RevenueMode; amount: string }[];
+  paid: number;
+  pending: number;
+  failed: number;
+}
+export interface DashboardRevenue {
+  sources: RevenueSource[];
+  partner_refund_references: number;
+  date_from?: string | null;
+  date_to?: string | null;
+}
 export interface DashboardData {
   counts: { resource: ResourceKey; title: string; count: number }[];
   recent: Record<Exclude<ResourceKey, 'users'>, { id: string; name: string; email: string; is_active: boolean }[]>;
+  revenue?: DashboardRevenue;
 }
 
 

@@ -3,6 +3,7 @@
 import { useId, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
+import { CheckCircle } from 'lucide-react';
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
@@ -11,6 +12,8 @@ import { APP_ROUTES, BFF_ENDPOINTS } from '@/config/endpoints';
 import { PartnerCategoryDropdown } from '@/features/authentication/components/PartnerCategoryDropdown';
 import { useAuth } from '@/features/authentication/context/AuthContext';
 import { isPartnerAccount } from '@/features/pricing/plan-routing';
+import { EventCreatedDate } from '@/features/projects/components/EventCreatedDate';
+import { BudgetTierBadge } from '@/features/projects/components/BudgetTierBadge';
 import type { MarketplaceEvent } from '@/features/projects/types/marketplace.types';
 import { bffFetch } from '@/lib/api/bff-client';
 import { EVENT_CATEGORIES } from '@/lib/data/locations';
@@ -93,14 +96,21 @@ function EventFilters({ onApply }: { onApply: (filters: string) => void }) {
 
 function EventCard({ event }: { event: MarketplaceEvent }) {
   const location = [event.event_city, event.event_state, event.event_country].filter(Boolean).join(', ');
-  const budget = [event.currency, event.estimated_budget_range].filter(Boolean).join(' ');
 
   return (
     <li className="min-w-0 rounded-2xl border border-border-subtle bg-white p-5 shadow-sm sm:p-6">
-      <h2 className="break-words text-lg font-bold text-burgundy-deep">{event.project_name}</h2>
-      {event.event_category && <p className="mt-1 text-sm text-muted">{event.event_category}</p>}
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0 flex-1 basis-40">
+          <h2 className="break-words text-lg font-bold text-burgundy-deep">{event.project_name}</h2>
+          {event.event_category && <p className="mt-1 text-sm text-muted">{event.event_category}</p>}
+        </div>
+        <EventCreatedDate createdAt={event.created_at} />
+      </div>
       {event.already_assigned && (
-        <p className="mt-2 text-xs font-semibold text-burgundy">Already in My Events</p>
+        <span className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-100 px-2.5 py-1.5 text-xs font-semibold text-emerald-900">
+          <CheckCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+          Already in My Events
+        </span>
       )}
       <dl className="mt-5 grid grid-cols-1 gap-x-5 gap-y-4 text-sm sm:grid-cols-2">
         <div className="min-w-0">
@@ -117,7 +127,9 @@ function EventCard({ event }: { event: MarketplaceEvent }) {
         </div>
         <div className="min-w-0">
           <dt className="font-medium text-muted">Estimated budget</dt>
-          <dd className="mt-0.5 break-words">{event.estimated_budget_range ? budget : 'To be confirmed'}</dd>
+          <dd className="mt-0.5 break-words">
+            <BudgetTierBadge budgetRange={event.estimated_budget_range} />
+          </dd>
         </div>
         <div className="min-w-0">
           <dt className="font-medium text-muted">Expected attendance</dt>

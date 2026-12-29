@@ -24,10 +24,13 @@ export const DJANGO_ENDPOINTS = {
   EVENT_MARKETPLACE_QUOTA: '/api/event-marketplace/quota/',
   EVENT_MARKETPLACE_ENQUIRIES: (id: string) => `/api/event-marketplace/${encodeURIComponent(id)}/enquiries/`,
   PRICING: '/api/pricing/',
+  HOST_EVENT_CREDIT_ORDERS: '/api/host-event-credits/orders/',
+  HOST_EVENT_CREDIT_ORDER_VERIFY: (id: string) =>
+    `/api/host-event-credits/orders/${encodeURIComponent(id)}/verify/`,
   SIGNUP_OPTIONS: '/api/signup-options/',
   PARTNER_SUBSCRIPTIONS: {
     SELECT: '/api/partner-subscriptions/',
-    ACTION: (id: string, action: 'sync' | 'cancel' | 'verify') => `/api/partner-subscriptions/${id}/${action}/`,
+    ACTION: (id: string, action: 'sync' | 'cancel' | 'verify' | 'activate') => `/api/partner-subscriptions/${id}/${action}/`,
   },
   ADMIN_PORTAL: {
     ROOT: '/api/admin-portal/',
@@ -69,6 +72,7 @@ export const DJANGO_ENDPOINTS = {
   PUBLIC_SURVEYS: {
     DETAIL: (surveyId: string) => `/api/public/surveys/${encodeURIComponent(surveyId.trim())}/`,
     SUBMIT: (surveyId: string) => `/api/public/surveys/${encodeURIComponent(surveyId.trim())}/submit/`,
+    UNLOCK: (surveyId: string) => `/api/public/surveys/${encodeURIComponent(surveyId.trim())}/unlock/`,
   },
   QUESTIONS: {
     DETAIL: (questionId: string) => `/api/questions/${encodeURIComponent(questionId.trim())}/`,
@@ -79,7 +83,9 @@ export const DJANGO_ENDPOINTS = {
   },
   PROJECTS: {
     LIST_CREATE: '/api/projects/',
+    PENDING_REVIEWS: '/api/projects/pending-reviews/',
     DETAIL: (projectId: string) => `/api/projects/${encodeURIComponent(projectId.trim())}/`,
+    LIFECYCLE: (projectId: string) => `/api/projects/${encodeURIComponent(projectId.trim())}/lifecycle/`,
     SURVEYS: (projectId: string, queryString?: string) =>
       `/api/projects/${encodeURIComponent(projectId.trim())}/surveys/${queryString ? `?${queryString}` : ''}`,
     DOCUMENT: (projectId: string, documentId: string) =>
@@ -90,6 +96,10 @@ export const DJANGO_ENDPOINTS = {
       `/api/projects/${encodeURIComponent(projectId.trim())}/vendors/${encodeURIComponent(assignmentId.trim())}/`,
     VENDOR_BUDGET_SUMMARY: (projectId: string) =>
       `/api/projects/${encodeURIComponent(projectId.trim())}/vendors/budget-summary/`,
+    REVIEWS: (projectId: string) =>
+      `/api/projects/${encodeURIComponent(projectId.trim())}/reviews/`,
+    REVIEW_DETAIL: (projectId: string, reviewId: string) =>
+      `/api/projects/${encodeURIComponent(projectId.trim())}/reviews/${encodeURIComponent(reviewId.trim())}/`,
   },
   CHATBOT: {
     CHAT: (surveyId: string) =>
@@ -108,18 +118,30 @@ export const DJANGO_ENDPOINTS = {
       `/api/vendors/event-managers/${queryString ? `?${queryString}` : ''}`,
     DETAIL: (vendorId: string) =>
       `/api/vendors/${encodeURIComponent(vendorId.trim())}/`,
+    REVIEWS: (vendorId: string, queryString?: string) =>
+      `/api/vendors/${encodeURIComponent(vendorId.trim())}/reviews/${queryString ? `?${queryString}` : ''}`,
     INQUIRE: (vendorId: string) =>
       `/api/vendors/${encodeURIComponent(vendorId.trim())}/inquire/`,
     INQUIRIES: (queryString?: string) =>
       `/api/vendors/inquiries/${queryString ? `?${queryString}` : ''}`,
+    INQUIRY_SOCKET_TICKET: '/api/vendors/inquiries/socket-ticket/',
     INQUIRY_DETAIL: (inquiryId: string) =>
       `/api/vendors/inquiries/${encodeURIComponent(inquiryId.trim())}/`,
     INQUIRY_REPLY: (inquiryId: string) =>
       `/api/vendors/inquiries/${encodeURIComponent(inquiryId.trim())}/reply/`,
+    INQUIRY_QUOTATION_ACTION: (inquiryId: string, replyId: string) =>
+      `/api/vendors/inquiries/${encodeURIComponent(inquiryId.trim())}/quotations/${encodeURIComponent(replyId.trim())}/`,
     ASSIGNMENTS: (queryString?: string) =>
       `/api/vendors/assignments/${queryString ? `?${queryString}` : ''}`,
     ASSIGNMENT_DETAIL: (assignmentId: string) =>
       `/api/vendors/assignments/${encodeURIComponent(assignmentId.trim())}/`,
+  },
+  NOTIFICATIONS: {
+    LIST: (queryString?: string) =>
+      `/api/notifications/${queryString ? `?${queryString}` : ''}`,
+    UNREAD_COUNT: '/api/notifications/unread-count/',
+    MARK_READ: (id: string) => `/api/notifications/${encodeURIComponent(id.trim())}/read/`,
+    MARK_ALL_READ: '/api/notifications/mark-all-read/',
   },
 } as const;
 
@@ -146,10 +168,13 @@ export const BFF_ENDPOINTS = {
   EVENT_MARKETPLACE_QUOTA: '/api/event-marketplace/quota',
   EVENT_MARKETPLACE_ENQUIRIES: (id: string) => `/api/event-marketplace/${encodeURIComponent(id)}/enquiries`,
   PRICING: '/api/pricing',
+  HOST_EVENT_CREDIT_ORDERS: '/api/host-event-credits/orders',
+  HOST_EVENT_CREDIT_ORDER_VERIFY: (id: string) =>
+    `/api/host-event-credits/orders/${encodeURIComponent(id)}/verify`,
   SIGNUP_OPTIONS: '/api/signup-options',
   PARTNER_SUBSCRIPTIONS: {
     SELECT: '/api/partner-subscriptions',
-    ACTION: (id: string, action: 'sync' | 'cancel' | 'verify') => `/api/partner-subscriptions/${id}/${action}`,
+    ACTION: (id: string, action: 'sync' | 'cancel' | 'verify' | 'activate') => `/api/partner-subscriptions/${id}/${action}`,
   },
   ADMIN_PORTAL: {
     ROOT: '/api/admin-portal',
@@ -190,6 +215,7 @@ export const BFF_ENDPOINTS = {
   PUBLIC_SURVEYS: {
     DETAIL: (surveyId: string) => `/api/public/surveys/${encodeURIComponent(surveyId.trim())}`,
     SUBMIT: (surveyId: string) => `/api/public/surveys/${encodeURIComponent(surveyId.trim())}/submit`,
+    UNLOCK: (surveyId: string) => `/api/public/surveys/${encodeURIComponent(surveyId.trim())}/unlock`,
   },
   QUESTIONS: {
     DETAIL: (questionId: string) => `/api/questions/${encodeURIComponent(questionId.trim())}`,
@@ -200,6 +226,7 @@ export const BFF_ENDPOINTS = {
   },
   PROJECTS: {
     LIST: '/api/projects',
+    PENDING_REVIEWS: '/api/projects/pending-reviews',
     DETAIL: (projectId: string) => `/api/projects/${encodeURIComponent(projectId.trim())}`,
     SURVEYS: (projectId: string, queryString?: string) =>
       `/api/projects/${encodeURIComponent(projectId.trim())}/surveys${queryString ? `?${queryString}` : ''}`,
@@ -211,6 +238,12 @@ export const BFF_ENDPOINTS = {
       `/api/projects/${encodeURIComponent(projectId.trim())}/vendors/${encodeURIComponent(assignmentId.trim())}`,
     VENDOR_BUDGET_SUMMARY: (projectId: string) =>
       `/api/projects/${encodeURIComponent(projectId.trim())}/vendors/budget-summary`,
+    REVIEWS: (projectId: string) =>
+      `/api/projects/${encodeURIComponent(projectId.trim())}/reviews`,
+    REVIEW_DETAIL: (projectId: string, reviewId: string) =>
+      `/api/projects/${encodeURIComponent(projectId.trim())}/reviews/${encodeURIComponent(reviewId.trim())}`,
+    LIFECYCLE: (projectId: string) =>
+      `/api/projects/${encodeURIComponent(projectId.trim())}/lifecycle`,
   },
   CHATBOT: {
     CHAT: (surveyId: string) =>
@@ -229,18 +262,31 @@ export const BFF_ENDPOINTS = {
       `/api/vendors/event-managers${queryString ? `?${queryString}` : ''}`,
     DETAIL: (vendorId: string) =>
       `/api/vendors/${encodeURIComponent(vendorId.trim())}`,
+    REVIEWS: (vendorId: string, queryString?: string) =>
+      `/api/vendors/${encodeURIComponent(vendorId.trim())}/reviews${queryString ? `?${queryString}` : ''}`,
     INQUIRE: (vendorId: string) =>
       `/api/vendors/${encodeURIComponent(vendorId.trim())}/inquire`,
     INQUIRIES: (queryString?: string) =>
       `/api/vendors/inquiries${queryString ? `?${queryString}` : ''}`,
+    INQUIRY_SOCKET_TICKET: '/api/vendors/inquiries/socket-ticket',
+    INQUIRY_SOCKET: '/ws/inquiries/',
     INQUIRY_DETAIL: (inquiryId: string) =>
       `/api/vendors/inquiries/${encodeURIComponent(inquiryId.trim())}`,
     INQUIRY_REPLY: (inquiryId: string) =>
       `/api/vendors/inquiries/${encodeURIComponent(inquiryId.trim())}/reply`,
+    INQUIRY_QUOTATION_ACTION: (inquiryId: string, replyId: string) =>
+      `/api/vendors/inquiries/${encodeURIComponent(inquiryId.trim())}/quotations/${encodeURIComponent(replyId.trim())}`,
     ASSIGNMENTS: (queryString?: string) =>
       `/api/vendors/assignments${queryString ? `?${queryString}` : ''}`,
     ASSIGNMENT_DETAIL: (assignmentId: string) =>
       `/api/vendors/assignments/${encodeURIComponent(assignmentId.trim())}`,
+  },
+  NOTIFICATIONS: {
+    LIST: (queryString?: string) =>
+      `/api/notifications${queryString ? `?${queryString}` : ''}`,
+    UNREAD_COUNT: '/api/notifications/unread-count',
+    MARK_READ: (id: string) => `/api/notifications/${encodeURIComponent(id.trim())}/read`,
+    MARK_ALL_READ: '/api/notifications/mark-all-read',
   },
 } as const;
 
@@ -285,6 +331,7 @@ export const APP_ROUTES = {
   VENDORS: '/vendors',
   VENDOR_DETAIL: (id: string) => `/vendors/${encodeURIComponent(id.trim())}`,
   INQUIRIES: '/inquiries',
+  NOTIFICATIONS: '/notifications',
   VENDOR_PROJECTS: '/vendor-projects',
   EVENT_MARKETPLACE: '/event-marketplace',
   EVENT_MARKETPLACE_DETAIL: (id: string) => `/event-marketplace/${encodeURIComponent(id)}`,

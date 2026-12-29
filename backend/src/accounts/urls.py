@@ -1,6 +1,7 @@
 from django.urls import path
 from rest_framework_simplejwt.views import TokenRefreshView
 
+from accounts.inquiry_realtime import InquirySocketTicketView
 from accounts.views import (
     AuditLogListView,
     ChangePasswordView,
@@ -10,6 +11,10 @@ from accounts.views import (
     EventManagerProfileDetailView,
     LoginView,
     LogoutView,
+    NotificationListView,
+    NotificationMarkAllReadView,
+    NotificationMarkReadView,
+    NotificationUnreadCountView,
     ParticipantRegisterView,
     PasswordResetConfirmView,
     PasswordResetRequestView,
@@ -19,6 +24,7 @@ from accounts.views import (
     VendorDirectoryListView,
     VendorInquiryDetailView,
     VendorInquiryListView,
+    VendorInquiryQuotationActionView,
     VendorInquiryReplyView,
     VendorInquiryCreateView,
     VendorProfileDetailView,
@@ -50,8 +56,20 @@ urlpatterns = [
     path("api/vendors/<uuid:id>/", VendorPublicDetailView.as_view(), name="vendor_public_detail"),
     path("api/vendors/<uuid:id>/inquire/", VendorInquiryCreateView.as_view(), name="vendor_inquire"),
     path("api/vendors/inquiries/", VendorInquiryListView.as_view(), name="vendor_inquiries_list"),
+    path("api/vendors/inquiries/socket-ticket/", InquirySocketTicketView.as_view(), name="vendor_inquiry_socket_ticket"),
     path("api/vendors/inquiries/<uuid:id>/", VendorInquiryDetailView.as_view(), name="vendor_inquiry_detail"),
     path("api/vendors/inquiries/<uuid:id>/reply/", VendorInquiryReplyView.as_view(), name="vendor_inquiry_reply"),
+    path(
+        "api/vendors/inquiries/<uuid:id>/quotations/<uuid:reply_id>/",
+        VendorInquiryQuotationActionView.as_view(),
+        name="vendor_inquiry_quotation_action",
+    ),
+
+    # Notifications
+    path("api/notifications/", NotificationListView.as_view(), name="notifications_list"),
+    path("api/notifications/unread-count/", NotificationUnreadCountView.as_view(), name="notifications_unread_count"),
+    path("api/notifications/<uuid:id>/read/", NotificationMarkReadView.as_view(), name="notifications_mark_read"),
+    path("api/notifications/mark-all-read/", NotificationMarkAllReadView.as_view(), name="notifications_mark_all_read"),
 
     # Audit & Compliance
     path("api/auth/audit-logs/", AuditLogListView.as_view(), name="auth_audit_logs"),

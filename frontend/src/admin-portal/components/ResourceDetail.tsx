@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, KeyRound, Mail, MapPin, Pencil, ShieldCheck, Store, UserRound } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { BackButton } from '@/components/ui/BackButton';
 import { portalFetch, portalKeys, updateAccountStatus } from '../client';
 import { portalRoot, resourceApi, resourceEditUrl, resourceUrl } from '../config';
 import type { DetailField, EditorData, ResourceKey } from '../types';
@@ -57,7 +58,7 @@ export function ResourceDetail({ resource, id }: { resource: ResourceKey; id: st
   const location = record.sections.flatMap(section => section.fields).filter(field => ['City', 'State', 'Country'].includes(field.label) && field.value !== 'Not provided').map(field => field.value).join(', ');
   return <>
     <div className={s.pageHeading}><h1>{title} details</h1></div>
-    <p className={s.backLink}><Link href={backToDashboard ? portalRoot : resourceUrl(resource)}><ArrowLeft size={15} />Back to {backToDashboard ? 'dashboard' : data.title.toLowerCase()}</Link></p>
+    <p className={s.backLink}><BackButton fallbackHref={backToDashboard ? portalRoot : resourceUrl(resource)} className="inline-flex items-center gap-1.5 text-inherit hover:underline"><ArrowLeft size={15} />Back</BackButton></p>
     {notice && <div className={s.success} role="status">{notice}</div>}
     <Card className={s.card}>
     <div className={s.recordHero}>

@@ -19,9 +19,6 @@ CLIENT DETAILS:
 - Event Project: {{ project_name }}
 {% endif %}
 
-CLIENT MESSAGE:
-{{ message }}
-
 View and manage your inquiries in your dashboard:
 {{ dashboard_link }}
 

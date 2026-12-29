@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, Suspense } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { projectClientService } from '@/features/projects/services/projectClientService';
@@ -24,25 +24,38 @@ import {
   Search,
   Trash2,
   X,
+  Globe,
+  Lock,
 } from 'lucide-react';
 import { Spinner } from '@/components/ui/Spinner';
 import { Button } from '@/components/ui/Button';
+import { BackButton } from '@/components/ui/BackButton';
+import { ConfirmActionModal } from '@/components/ui/ConfirmActionModal';
 import { useToast } from '@/components/ui/Toast';
 import { ProjectSurveysTab } from '@/features/surveys/components/ProjectSurveysTab';
 import { ProjectVendorsTab } from '@/features/vendors/components/ProjectVendorsTab';
 import { EventJourneyWorkspace } from '@/features/projects/components/EventJourneyWorkspace';
-import { APP_ROUTES } from '@/config/endpoints';
+import { APP_ROUTES, BFF_ENDPOINTS } from '@/config/endpoints';
+import { bffFetch } from '@/lib/api/bff-client';
 
 function ProjectWorkspaceContent() {
   const params = useParams();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const queryClient = useQueryClient();
   const toast = useToast();
   const id = params?.id as string;
 
-  const [activeTab, setActiveTab] = useState<string>('journey');
+  const initialTab = searchParams.get('tab');
+  const validTabs = ['journey', 'details', 'surveys', 'vendors'];
+  const [activeTab, setActiveTab] = useState<string>(
+    initialTab && validTabs.includes(initialTab) ? initialTab : 'journey'
+  );
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [pendingLifecycle, setPendingLifecycle] = useState<
+    'close_enquiries' | 'reopen_enquiries' | 'complete' | 'cancel' | null
+  >(null);
 
   const {
     data: project,
@@ -72,6 +85,45 @@ function ProjectWorkspaceContent() {
     { id: 'surveys', label: 'Surveys' },
     { id: 'vendors', label: 'Vendors & Budget' },
   ];
+
+  const lifecycleMutation = useMutation({
+    mutationFn: async (action: 'close_enquiries' | 'reopen_enquiries' | 'complete' | 'cancel') => {
+      const res = await bffFetch<{ status: string; status_display: string }>(
+        BFF_ENDPOINTS.PROJECTS.LIFECYCLE(id),
+        {
+          method: 'POST',
+          body: JSON.stringify({ action }),
+        }
+      );
+      if (!res.ok || !res.data) {
+        const msg =
+          typeof res.error === 'object' && res.error && 'detail' in res.error
+            ? String((res.error as { detail: unknown }).detail)
+            : 'Could not update event status.';
+        throw new Error(msg);
+      }
+      return res.data;
+    },
+    onSuccess: (_data, action) => {
+      setPendingLifecycle(null);
+      queryClient.invalidateQueries({ queryKey: ['project', id] });
+      queryClient.invalidateQueries({ queryKey: ['projects'] });
+      queryClient.invalidateQueries({ queryKey: ['project-vendors', id] });
+      queryClient.invalidateQueries({ queryKey: ['vendor-inquiries'] });
+      queryClient.invalidateQueries({ queryKey: ['host-pending-reviews'] });
+      const messages: Record<typeof action, string> = {
+        close_enquiries: 'Marketplace enquiries closed. Confirmed bookings & chats remain active.',
+        reopen_enquiries: 'Marketplace enquiries reopened.',
+        complete: 'Event marked as completed. Chats are now read-only and preserved.',
+        cancel: 'Event cancelled. Associated partners have been notified.',
+      };
+      toast.success(messages[action]);
+    },
+    onError: (err: Error) => {
+      setPendingLifecycle(null);
+      toast.error(err.message || 'Could not update event status.');
+    },
+  });
 
   const deleteMutation = useMutation({
     mutationFn: async () => {
@@ -120,12 +172,12 @@ function ProjectWorkspaceContent() {
           >
             Retry
           </button>
-          <Link
-            href="/projects"
+          <BackButton
+            fallbackHref="/projects"
             className="px-4 py-2 bg-white border border-stone-200 hover:bg-stone-50 text-stone-700 rounded-lg text-xs font-semibold"
           >
             Back to Projects
-          </Link>
+          </BackButton>
         </div>
       </div>
     );
@@ -136,26 +188,54 @@ function ProjectWorkspaceContent() {
       {/* Top Banner Navigation & Summary */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#E9DDE1]">
         <div className="flex items-center gap-3">
-          <Link
-            href="/projects"
+          <BackButton
+            fallbackHref="/projects"
+            aria-label="Go back"
             className="w-9 h-9 rounded-xl bg-white border border-[#E9DDE1] text-stone-600 hover:text-[#762D46] hover:border-[#762D46] flex items-center justify-center transition-colors shadow-xs"
           >
             <ArrowLeft className="w-4 h-4" />
-          </Link>
+          </BackButton>
           <div>
             <div className="flex items-center gap-2 mb-1">
               <span className="text-xs font-medium text-[#75666D]">
                 {project.event_segment || 'General'} &bull; {project.event_category || 'Event'}
               </span>
-              {project.status === 'draft' ? (
+              {project.status === 'draft' && (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
                   <Clock className="w-3 h-3 text-amber-600" />
                   Draft
                 </span>
-              ) : (
+              )}
+              {project.status === 'created' && (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
-                  Created
+                  Open
+                </span>
+              )}
+              {project.status === 'closed' && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-900 border border-amber-200">
+                  Enquiries Closed
+                </span>
+              )}
+              {project.status === 'completed' && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-stone-100 text-stone-800 border border-stone-300">
+                  Completed
+                </span>
+              )}
+              {project.status === 'cancelled' && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
+                  Cancelled
+                </span>
+              )}
+              {project.visibility === 'private' ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-900 border border-amber-200">
+                  <Lock className="w-2.5 h-2.5" />
+                  Private
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sky-50 text-sky-800 border border-sky-200">
+                  <Globe className="w-2.5 h-2.5" />
+                  Public
                 </span>
               )}
             </div>
@@ -165,10 +245,47 @@ function ProjectWorkspaceContent() {
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs text-[#75666D] hidden md:inline">
             Created on {new Date(project.created_at).toLocaleDateString()}
           </span>
+          {project.status === 'created' && (
+            <button
+              type="button"
+              onClick={() => setPendingLifecycle('close_enquiries')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 hover:bg-amber-100 text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+            >
+              <span>Close Enquiries</span>
+            </button>
+          )}
+          {project.status === 'closed' && (
+            <button
+              type="button"
+              onClick={() => setPendingLifecycle('reopen_enquiries')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-50 border border-sky-200 text-sky-900 hover:bg-sky-100 text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+            >
+              <span>Reopen Enquiries</span>
+            </button>
+          )}
+          {(project.status === 'created' || project.status === 'closed') && (
+            <>
+              <button
+                type="button"
+                onClick={() => setPendingLifecycle('complete')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 hover:bg-emerald-100 text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>Mark Completed</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingLifecycle('cancel')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+              >
+                <span>Cancel Event</span>
+              </button>
+            </>
+          )}
           <Link
             href={`/projects/${project.id}/edit`}
             className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-white border border-[#E9DDE1] text-stone-700 hover:bg-[#F8EFF2] hover:text-[#762D46] text-xs font-semibold shadow-xs transition-colors"
@@ -254,17 +371,19 @@ function ProjectWorkspaceContent() {
                   Track your progress from project setup through audience research and vendor hiring.
                 </p>
               </div>
-              <Link
-                href={
-                  project.event_city
-                    ? `${APP_ROUTES.VENDORS}?city=${encodeURIComponent(project.event_city)}`
-                    : APP_ROUTES.VENDORS
-                }
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#762D46] hover:bg-[#542037] text-white text-xs font-semibold shadow-xs transition-colors"
-              >
-                <Search className="w-3.5 h-3.5" />
-                <span>Find Matching Vendors</span>
-              </Link>
+              {project.status === 'created' && (
+                <Link
+                  href={
+                    project.event_city
+                      ? `${APP_ROUTES.VENDORS}?projectId=${encodeURIComponent(project.id)}&city=${encodeURIComponent(project.event_city)}`
+                      : `${APP_ROUTES.VENDORS}?projectId=${encodeURIComponent(project.id)}`
+                  }
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#762D46] hover:bg-[#542037] text-white text-xs font-semibold shadow-xs transition-colors"
+                >
+                  <Search className="w-3.5 h-3.5" />
+                  <span>Find Matching Vendors</span>
+                </Link>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
@@ -329,22 +448,14 @@ function ProjectWorkspaceContent() {
               <h3 className="text-sm font-bold text-[#30232A]">Event Scope & Narrative</h3>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
               <div>
-                <p className="text-[#75666D] font-medium">Project Name</p>
+                <p className="text-[#75666D] font-medium">Event Name</p>
                 <p className="font-semibold text-[#30232A] mt-0.5">{project.project_name}</p>
-              </div>
-              <div>
-                <p className="text-[#75666D] font-medium">Event Segment</p>
-                <p className="font-semibold text-[#30232A] mt-0.5">{project.event_segment || '—'}</p>
               </div>
               <div>
                 <p className="text-[#75666D] font-medium">Event Category</p>
                 <p className="font-semibold text-[#30232A] mt-0.5">{project.event_category || '—'}</p>
-              </div>
-              <div>
-                <p className="text-[#75666D] font-medium">Event Subcategory</p>
-                <p className="font-semibold text-[#30232A] mt-0.5">{project.event_subcategory || '—'}</p>
               </div>
               <div>
                 <p className="text-[#75666D] font-medium">Format</p>
@@ -382,14 +493,10 @@ function ProjectWorkspaceContent() {
               <h3 className="text-sm font-bold text-[#30232A]">Organiser & Representation</h3>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
               <div>
                 <p className="text-[#75666D] font-medium">Organiser Name</p>
                 <p className="font-semibold text-[#30232A] mt-0.5">{project.organiser_name || '—'}</p>
-              </div>
-              <div>
-                <p className="text-[#75666D] font-medium">Designation</p>
-                <p className="font-semibold text-[#30232A] mt-0.5">{project.designation || '—'}</p>
               </div>
               <div>
                 <p className="text-[#75666D] font-medium">Official Email</p>
@@ -398,14 +505,6 @@ function ProjectWorkspaceContent() {
               <div>
                 <p className="text-[#75666D] font-medium">Contact Number</p>
                 <p className="font-semibold text-[#30232A] mt-0.5">{project.contact_number || '—'}</p>
-              </div>
-              <div>
-                <p className="text-[#75666D] font-medium">Organiser Country</p>
-                <p className="font-semibold text-[#30232A] mt-0.5">{project.organiser_country || '—'}</p>
-              </div>
-              <div>
-                <p className="text-[#75666D] font-medium">Organiser Region</p>
-                <p className="font-semibold text-[#30232A] mt-0.5">{project.organiser_region || '—'}</p>
               </div>
             </div>
           </div>
@@ -439,6 +538,10 @@ function ProjectWorkspaceContent() {
                 <p className="font-semibold text-[#30232A] mt-0.5">{project.proposed_date || '—'}</p>
               </div>
               <div>
+                <p className="text-[#75666D] font-medium">Event End Date</p>
+                <p className="font-semibold text-[#30232A] mt-0.5">{project.event_end_date || '—'}</p>
+              </div>
+              <div>
                 <p className="text-[#75666D] font-medium">Duration</p>
                 <p className="font-semibold text-[#30232A] mt-0.5">{project.duration || '—'}</p>
               </div>
@@ -470,14 +573,6 @@ function ProjectWorkspaceContent() {
                     ? `${project.currency || 'USD'} ${project.estimated_budget_range}`
                     : '—'}
                 </p>
-              </div>
-              <div>
-                <p className="text-[#75666D] font-medium">Research Start Date</p>
-                <p className="font-semibold text-[#30232A] mt-0.5">{project.research_start_date || '—'}</p>
-              </div>
-              <div>
-                <p className="text-[#75666D] font-medium">Research End Date</p>
-                <p className="font-semibold text-[#30232A] mt-0.5">{project.research_end_date || '—'}</p>
               </div>
               <div>
                 <p className="text-[#75666D] font-medium">Associated Surveys</p>
@@ -568,7 +663,12 @@ function ProjectWorkspaceContent() {
 
       {/* Dedicated Vendors & Budget Tab */}
       {activeTab === 'vendors' && (
-        <ProjectVendorsTab projectId={id} eventCity={project?.event_city} />
+        <ProjectVendorsTab
+          projectId={id}
+          eventCity={project?.event_city}
+          eventCurrency={project?.currency ?? undefined}
+          projectStatus={project?.status}
+        />
       )}
 
       {/* Delete Project Confirmation Modal */}
@@ -639,6 +739,43 @@ function ProjectWorkspaceContent() {
           </div>
         </div>
       )}
+
+      <ConfirmActionModal
+        open={Boolean(pendingLifecycle)}
+        variant={pendingLifecycle === 'cancel' ? 'danger' : 'primary'}
+        title={
+          pendingLifecycle === 'close_enquiries'
+            ? 'Close marketplace enquiries?'
+            : pendingLifecycle === 'reopen_enquiries'
+              ? 'Reopen marketplace enquiries?'
+              : pendingLifecycle === 'complete'
+                ? 'Mark this event as completed?'
+                : 'Cancel this event?'
+        }
+        description={
+          pendingLifecycle === 'close_enquiries'
+            ? 'New marketplace enquiries and quotations will be blocked, while existing bookings and chats stay active.'
+            : pendingLifecycle === 'reopen_enquiries'
+              ? 'This event will accept new marketplace enquiries and quotations again.'
+              : pendingLifecycle === 'complete'
+                ? 'All confirmed vendor assignments will be marked completed, chats will become read-only, history will be preserved, and partner ratings will unlock.'
+                : 'Associated partners will be notified and all history, quotations, and messages will remain preserved in read-only mode.'
+        }
+        confirmLabel={
+          pendingLifecycle === 'close_enquiries'
+            ? 'Yes, Close Enquiries'
+            : pendingLifecycle === 'reopen_enquiries'
+              ? 'Yes, Reopen'
+              : pendingLifecycle === 'complete'
+                ? 'Yes, Mark Completed'
+                : 'Yes, Cancel Event'
+        }
+        isLoading={lifecycleMutation.isPending}
+        onCancel={() => setPendingLifecycle(null)}
+        onConfirm={() => {
+          if (pendingLifecycle) lifecycleMutation.mutate(pendingLifecycle);
+        }}
+      />
     </div>
   );
 }

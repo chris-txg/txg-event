@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useAuth } from '@/features/authentication/context/AuthContext';
 import { LogOut, Calendar, Menu } from 'lucide-react';
 import type { User } from '@/features/authentication/types/auth.types';
+import { NotificationBell } from '@/features/notifications/components/NotificationBell';
 
 export interface DashboardHeaderProps {
   onToggleMobileMenu?: () => void;
@@ -62,7 +63,9 @@ export function DashboardHeader({ onToggleMobileMenu, menuExpanded, menuControls
         </Link>
       </div>
 
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-3 sm:gap-4">
+        {!account && <NotificationBell />}
+
         <Link
           href={accountHref}
           title={accountLabel}

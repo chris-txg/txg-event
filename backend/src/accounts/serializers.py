@@ -11,12 +11,15 @@ from accounts.models import (
     AuditLog,
     CustomerProfile,
     InquiryStatus,
+    Notification,
+    NotificationCategory,
     RoleChoices,
     UserType,
     VendorInquiry,
     VendorInquiryReply,
     VendorProfile,
 )
+from accounts.notifications import INQUIRY_NOTIFICATION_MESSAGE
 from accounts.partner_categories import resolve_partner_categories
 from accounts.services import AuthService
 from accounts.validators import validate_gst_number, validate_pan_number
@@ -552,10 +555,136 @@ class VendorDirectorySerializer(serializers.ModelSerializer):
             "is_verified_vendor",
             "years_in_business",
             "service_radius_km",
+            "average_rating",
+            "rating_count",
             "avatar",
             "created_at",
         ]
         read_only_fields = fields
+
+
+class VendorPublicDetailSerializer(VendorDirectorySerializer):
+    """
+    Public detail serializer for a single vendor profile.
+    Includes per-caller, per-project request acceptance state so hosts can
+    re-request a vendor for a new event while keeping inquiry buttons scoped
+    to each event's acceptance status.
+    """
+    can_send_inquiry = serializers.SerializerMethodField()
+    has_pending_project_request = serializers.SerializerMethodField()
+    accepted_project_ids = serializers.SerializerMethodField()
+    pending_project_ids = serializers.SerializerMethodField()
+    declined_project_ids = serializers.SerializerMethodField()
+    assigned_project_ids = serializers.SerializerMethodField()
+    project_inquiry_map = serializers.SerializerMethodField()
+    latest_inquiry_id = serializers.SerializerMethodField()
+
+    class Meta(VendorDirectorySerializer.Meta):
+        fields = [
+            *VendorDirectorySerializer.Meta.fields,
+            "can_send_inquiry",
+            "has_pending_project_request",
+            "accepted_project_ids",
+            "pending_project_ids",
+            "declined_project_ids",
+            "assigned_project_ids",
+            "project_inquiry_map",
+            "latest_inquiry_id",
+        ]
+        read_only_fields = fields
+
+    def _get_caller_assignment_rows(self, obj: VendorProfile) -> list[tuple[Any, str]]:
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        if not (user and user.is_authenticated):
+            return []
+        cache_key = (obj.pk, user.pk)
+        cache = getattr(self, "_assignment_rows_cache", None)
+        if cache is None:
+            cache = {}
+            self._assignment_rows_cache = cache
+        if cache_key not in cache:
+            from projects.models import EventProject, EventVendor
+
+            cache[cache_key] = list(
+                EventVendor.objects.filter(
+                    project__owner=user,
+                    partner_id=obj.user_id,
+                )
+                .exclude(project__status=EventProject.Status.DRAFT)
+                .values_list("project_id", "status")
+            )
+        return cache[cache_key]
+
+    def get_accepted_project_ids(self, obj: VendorProfile) -> list[str]:
+        from projects.models import EventVendor
+
+        accepted_statuses = (
+            EventVendor.BookingStatus.CONFIRMED,
+            EventVendor.BookingStatus.COMPLETED,
+        )
+        return [
+            str(project_id)
+            for project_id, booking_status in self._get_caller_assignment_rows(obj)
+            if booking_status in accepted_statuses
+        ]
+
+    def get_pending_project_ids(self, obj: VendorProfile) -> list[str]:
+        from projects.assignment_workflow import PENDING_ASSIGNMENT_STATUSES
+
+        return [
+            str(project_id)
+            for project_id, booking_status in self._get_caller_assignment_rows(obj)
+            if booking_status in PENDING_ASSIGNMENT_STATUSES
+        ]
+
+    def get_declined_project_ids(self, obj: VendorProfile) -> list[str]:
+        from projects.models import EventVendor
+
+        return [
+            str(project_id)
+            for project_id, booking_status in self._get_caller_assignment_rows(obj)
+            if booking_status == EventVendor.BookingStatus.DECLINED
+        ]
+
+    def get_assigned_project_ids(self, obj: VendorProfile) -> list[str]:
+        return [str(project_id) for project_id, _ in self._get_caller_assignment_rows(obj)]
+
+    def get_can_send_inquiry(self, obj: VendorProfile) -> bool:
+        return len(self.get_accepted_project_ids(obj)) > 0
+
+    def get_has_pending_project_request(self, obj: VendorProfile) -> bool:
+        return len(self.get_pending_project_ids(obj)) > 0
+
+    def get_project_inquiry_map(self, obj: VendorProfile) -> dict[str, str]:
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        if not (user and user.is_authenticated):
+            return {}
+        rows = (
+            VendorInquiry.objects.filter(vendor=obj, sender=user, project_id__isnull=False)
+            .order_by("-updated_at")
+            .values_list("project_id", "id")
+        )
+        mapping: dict[str, str] = {}
+        for project_id, inquiry_id in rows:
+            pid = str(project_id)
+            if pid not in mapping:
+                mapping[pid] = str(inquiry_id)
+        return mapping
+
+    def get_latest_inquiry_id(self, obj: VendorProfile) -> str | None:
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        if not (user and user.is_authenticated):
+            return None
+        inquiry_id = (
+            VendorInquiry.objects.filter(vendor=obj, sender=user)
+            .order_by("-updated_at")
+            .values_list("id", flat=True)
+            .first()
+        )
+        return str(inquiry_id) if inquiry_id else None
 
 
 class EventManagerDirectorySerializer(serializers.ModelSerializer):
@@ -563,7 +692,7 @@ class EventManagerDirectorySerializer(serializers.ModelSerializer):
 
     class Meta:
         model = VendorProfile
-        fields = ("id", "business_name", "city", "categories", "description")
+        fields = ("id", "business_name", "city", "categories", "description", "average_rating", "rating_count")
         read_only_fields = fields
 
 
@@ -642,27 +771,89 @@ class VendorInquiryCreateSerializer(serializers.ModelSerializer):
 class VendorInquiryReplySerializer(serializers.ModelSerializer):
     class Meta:
         model = VendorInquiryReply
-        fields = ["id", "sender_name", "is_vendor_reply", "body", "created_at"]
+        fields = [
+            "id",
+            "sender_name",
+            "is_vendor_reply",
+            "body",
+            "quotation_amount",
+            "quotation_status",
+            "quotation_responded_at",
+            "created_at",
+        ]
         read_only_fields = fields
 
 
 class VendorInquiryReplyCreateSerializer(serializers.Serializer):
-    body = serializers.CharField(required=True, max_length=3000)
+    body = serializers.CharField(required=False, allow_blank=True, default="", max_length=3000)
+    quotation_amount = serializers.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        required=False,
+        allow_null=True,
+    )
+    increase_budget = serializers.BooleanField(required=False, default=False)
+    new_budget = serializers.DecimalField(
+        max_digits=14,
+        decimal_places=2,
+        required=False,
+        allow_null=True,
+    )
 
-    def validate_body(self, value: str) -> str:
-        cleaned = (value or "").strip()
-        if not cleaned:
-            raise serializers.ValidationError("Reply message cannot be empty.")
-        return cleaned
+    def validate_quotation_amount(self, value: Any) -> Any:
+        if value is not None and value <= 0:
+            raise serializers.ValidationError("Quotation amount must be greater than 0.")
+        return value
+
+    def validate_new_budget(self, value: Any) -> Any:
+        if value is not None and value <= 0:
+            raise serializers.ValidationError("New event budget must be greater than 0.")
+        return value
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        cleaned_body = (attrs.get("body") or "").strip()
+        quotation_amount = attrs.get("quotation_amount")
+        if quotation_amount is None and not cleaned_body:
+            raise serializers.ValidationError({"body": "Reply message cannot be empty."})
+        attrs["body"] = cleaned_body or f"Proposed quotation: INR {quotation_amount}"
+        return attrs
+
+
+class VendorInquiryQuotationActionSerializer(serializers.Serializer):
+    action = serializers.ChoiceField(choices=["ACCEPT", "DECLINE", "CANCEL"])
+    increase_budget = serializers.BooleanField(required=False, default=False)
+    new_budget = serializers.DecimalField(
+        max_digits=14,
+        decimal_places=2,
+        required=False,
+        allow_null=True,
+    )
+    reason = serializers.CharField(required=False, allow_blank=True, default="", max_length=500)
+
+    def validate_new_budget(self, value: Any) -> Any:
+        if value is not None and value <= 0:
+            raise serializers.ValidationError("New event budget must be greater than 0.")
+        return value
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        cleaned_reason = (attrs.get("reason") or "").strip()
+        attrs["reason"] = cleaned_reason
+        if attrs.get("action") == "CANCEL" and not cleaned_reason:
+            raise serializers.ValidationError(
+                {"reason": "Please provide a short reason for cancelling this accepted quotation."}
+            )
+        return attrs
 
 
 class VendorInquirySerializer(serializers.ModelSerializer):
     vendor_business_name = serializers.CharField(source="vendor.business_name", read_only=True)
     vendor_category = serializers.CharField(source="vendor.service_category_names", read_only=True)
-    vendor_phone = serializers.CharField(source="vendor.user.phone_number", read_only=True, default="")
     project_name = serializers.CharField(source="project.project_name", read_only=True, default=None)
     status_display = serializers.CharField(source="get_status_display", read_only=True)
     replies = VendorInquiryReplySerializer(many=True, read_only=True)
+    budget_fit_context = serializers.SerializerMethodField()
+    is_read_only = serializers.SerializerMethodField()
+    read_only_reason = serializers.SerializerMethodField()
 
     class Meta:
         model = VendorInquiry
@@ -671,15 +862,16 @@ class VendorInquirySerializer(serializers.ModelSerializer):
             "vendor_id",
             "vendor_business_name",
             "vendor_category",
-            "vendor_phone",
             "project_id",
             "project_name",
+            "is_read_only",
+            "read_only_reason",
             "sender_name",
             "sender_email",
-            "sender_phone",
             "event_date",
             "estimated_guests",
             "estimated_budget",
+            "budget_fit_context",
             "message",
             "status",
             "status_display",
@@ -697,9 +889,11 @@ class VendorInquirySerializer(serializers.ModelSerializer):
             "vendor_id",
             "vendor_business_name",
             "vendor_category",
-            "vendor_phone",
             "project_id",
             "project_name",
+            "is_read_only",
+            "read_only_reason",
+            "budget_fit_context",
             "unread_for_vendor",
             "unread_for_sender",
             "vendor_last_read_at",
@@ -709,9 +903,111 @@ class VendorInquirySerializer(serializers.ModelSerializer):
             "updated_at",
         ]
 
+    def _get_read_only_info(self, obj: VendorInquiry) -> tuple[bool, str]:
+        if not obj.project_id or obj.project is None:
+            return False, ""
+        from projects.models import EventProject, EventVendor
+
+        if obj.project.status == EventProject.Status.COMPLETED:
+            return True, "This event is completed. Conversation history is preserved in read-only mode."
+        if obj.project.status == EventProject.Status.CANCELLED:
+            return True, "This event was cancelled. Conversation history is preserved in read-only mode."
+        assignment_status = (
+            EventVendor.objects.filter(
+                project_id=obj.project_id,
+                partner_id=obj.vendor.user_id,
+            )
+            .values_list("status", flat=True)
+            .first()
+        )
+        if assignment_status == EventVendor.BookingStatus.COMPLETED:
+            return True, "This assignment is completed. Conversation history is preserved in read-only mode."
+        return False, ""
+
+    def get_is_read_only(self, obj: VendorInquiry) -> bool:
+        return self._get_read_only_info(obj)[0]
+
+    def get_read_only_reason(self, obj: VendorInquiry) -> str:
+        return self._get_read_only_info(obj)[1]
+
+    def get_budget_fit_context(self, obj: VendorInquiry) -> dict[str, Any] | None:
+        """
+        Host-only event budget snapshot used to render Budget Fit ratings
+        (Fits Budget Well / Tight Fit / Over Budget) on quotations without
+        ever leaking raw host budget figures to Vendors or Event Managers.
+        """
+        from decimal import Decimal
+        from projects.budget_checks import parse_target_budget_decimal
+        from projects.models import EventVendor
+
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        if not (user and user.is_authenticated):
+            return None
+        if user.user_type in (UserType.VENDOR, UserType.EVENT_MANAGER):
+            return None
+        if not obj.project_id or obj.project is None or obj.project.owner_id != user.pk:
+            return None
+
+        target_budget = parse_target_budget_decimal(obj.project.estimated_budget_range)
+        if target_budget <= 0:
+            return None
+
+        preloaded = self.context.get("project_allocations")
+        if preloaded is not None:
+            rows = preloaded.get(obj.project_id, [])
+        else:
+            rows = list(
+                EventVendor.objects.filter(
+                    project_id=obj.project_id,
+                    agreed_budget__isnull=False,
+                ).values_list("partner_id", "agreed_budget")
+            )
+
+        other_allocated = sum(
+            (amt for partner_id, amt in rows if partner_id != obj.vendor.user_id and amt is not None),
+            Decimal("0"),
+        )
+        remaining_budget = max(Decimal("0"), target_budget - other_allocated)
+        return {
+            "target_budget": float(target_budget),
+            "other_allocated_budget": float(other_allocated),
+            "remaining_budget": float(remaining_budget),
+            "currency": obj.project.currency or "INR",
+        }
+
 
 class VendorInquiryUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = VendorInquiry
         fields = ["status", "vendor_notes", "unread_for_vendor", "unread_for_sender"]
+
+
+class NotificationSerializer(serializers.ModelSerializer):
+    category_display = serializers.CharField(source="get_category_display", read_only=True)
+    message = serializers.SerializerMethodField()
+
+    def get_message(self, notification: Notification) -> str:
+        if notification.category == NotificationCategory.CHAT or (
+            notification.category == NotificationCategory.QUOTATION
+            and notification.link.startswith("/inquiries?inquiry=")
+        ):
+            return INQUIRY_NOTIFICATION_MESSAGE
+        return notification.message
+
+    class Meta:
+        model = Notification
+        fields = [
+            "id",
+            "category",
+            "category_display",
+            "title",
+            "message",
+            "link",
+            "is_read",
+            "read_at",
+            "metadata",
+            "created_at",
+        ]
+        read_only_fields = fields
 

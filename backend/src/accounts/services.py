@@ -354,6 +354,16 @@ class AuthService:
                 request=request,
                 details={"status": "success"},
             )
+            from accounts.models import NotificationCategory
+            from accounts.notifications import create_notification
+
+            create_notification(
+                recipient=user,
+                category=NotificationCategory.ACCOUNT,
+                title="Password changed",
+                message="Your account password was updated successfully.",
+                link="/profile",
+            )
 
     @staticmethod
     def request_password_reset(
@@ -413,6 +423,16 @@ class AuthService:
                 actor=user,
                 request=request,
                 details={"status": "success"},
+            )
+            from accounts.models import NotificationCategory
+            from accounts.notifications import create_notification
+
+            create_notification(
+                recipient=user,
+                category=NotificationCategory.ACCOUNT,
+                title="Password reset completed",
+                message="Your account password was reset successfully.",
+                link="/profile",
             )
 
         return user

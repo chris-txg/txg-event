@@ -6,16 +6,23 @@ import { Button } from '@/components/ui/Button';
 import { formatPricingAmount, type PartnerSubscription } from './useDashboardPricing';
 
 const date = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeZone: 'Asia/Kolkata' });
-const status = { pending: 'Awaiting payment', active: 'Active', past_due: 'Payment issue', ended: 'Ended' };
+const status = { pending: 'Awaiting payment', scheduled: 'Renewal scheduled', active: 'Active', past_due: 'Payment issue', ended: 'Ended' };
 const pageSize = 10;
 
 function subscriptionStatus(subscription: PartnerSubscription) {
   if (subscription.refund_requested) return 'Refund requested';
   if (subscription.checkout_cancelled_at) return 'Checkout cancelled';
+  if (subscription.replacement) {
+    if (subscription.replacement.kind === 'renewed') return 'Renewed';
+    const action = subscription.replacement.kind === 'upgraded' ? 'Upgraded' : 'Switched';
+    return `${action} to ${subscription.replacement.plan_name}`;
+  }
+  if (subscription.expired) return 'Expired';
+  if (subscription.status === 'scheduled' && subscription.is_plan_switch) return 'Switch scheduled';
   return status[subscription.status];
 }
 
-type SortColumn = 'plan' | 'price' | 'selected' | 'periodEnd' | 'paidCycles' | 'status';
+type SortColumn = 'plan' | 'price' | 'selected' | 'periodEnd' | 'status';
 
 export function SubscriptionHistory({ subscriptions }: { subscriptions: PartnerSubscription[] }) {
   const [search, setSearch] = useState('');
@@ -35,8 +42,8 @@ export function SubscriptionHistory({ subscriptions }: { subscriptions: PartnerS
         formatPricingAmount(subscription.price),
         date.format(new Date(subscription.created_at)),
         periodEnd,
-        subscription.is_recurring ? String(subscription.paid_cycles) : '',
         subscriptionStatus(subscription),
+        subscription.replacement ? date.format(new Date(subscription.replacement.replaced_at)) : '',
         subscription.is_test ? 'test' : '',
       ].join(' ').toLocaleLowerCase();
       return searchable.includes(term);
@@ -56,9 +63,6 @@ export function SubscriptionHistory({ subscriptions }: { subscriptions: PartnerS
           break;
         case 'periodEnd':
           comparison = (a.current_period_end ?? '').localeCompare(b.current_period_end ?? '');
-          break;
-        case 'paidCycles':
-          comparison = (a.is_recurring ? a.paid_cycles : -1) - (b.is_recurring ? b.paid_cycles : -1);
           break;
         case 'status':
           comparison = subscriptionStatus(a).localeCompare(subscriptionStatus(b));
@@ -112,7 +116,6 @@ export function SubscriptionHistory({ subscriptions }: { subscriptions: PartnerS
             {columnHeader('price', 'Plan price')}
             {columnHeader('selected', 'Selected')}
             {columnHeader('periodEnd', 'Period end')}
-            {columnHeader('paidCycles', 'Paid cycles')}
             {columnHeader('status', 'Status')}
           </tr>
         </thead>
@@ -126,11 +129,17 @@ export function SubscriptionHistory({ subscriptions }: { subscriptions: PartnerS
             <td className="whitespace-nowrap py-3 pr-4">{subscription.current_period_end
               ? <time dateTime={subscription.current_period_end}>{date.format(new Date(subscription.current_period_end))}</time>
               : '—'}</td>
-            <td className="py-3 pr-4">{subscription.is_recurring ? subscription.paid_cycles : '—'}</td>
-            <td className="py-3">{subscriptionStatus(subscription)}{subscription.is_test && ' (test)'}</td>
+            <td className="py-3">
+              <span className={subscription.replacement ? 'font-semibold text-[#762D46]' : undefined}>
+                {subscriptionStatus(subscription)}{subscription.is_test && ' (test)'}
+              </span>
+              {subscription.replacement && <time dateTime={subscription.replacement.replaced_at} className="mt-0.5 block text-xs text-[#75666D]">
+                {date.format(new Date(subscription.replacement.replaced_at))}
+              </time>}
+            </td>
           </tr>)}
           {!pageSubscriptions.length && <tr>
-            <td colSpan={6} className="py-6 text-center text-[#75666D]">No subscriptions match your search.</td>
+            <td colSpan={5} className="py-6 text-center text-[#75666D]">No subscriptions match your search.</td>
           </tr>}
         </tbody>
       </table>

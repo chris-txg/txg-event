@@ -17,3 +17,20 @@ export const resourceApi = (key: string, id?: string) => `${encodeURIComponent(k
 export function isResourceKey(value: string): value is ResourceKey {
   return modules.some(module => module.key === value);
 }
+
+export const portalSections = [
+  { key: 'event-projects', title: 'Event Projects', superuser: false },
+  { key: 'vendor-inquiries', title: 'Vendor Inquiries', superuser: false },
+  { key: 'surveys', title: 'Surveys', superuser: false },
+  { key: 'survey-responses', title: 'Survey Responses', superuser: false },
+  { key: 'survey-pricing', title: 'Survey Pricing', superuser: true },
+  { key: 'payments', title: 'Payments', superuser: true },
+  { key: 'coupons', title: 'Coupons', superuser: true },
+  { key: 'reports', title: 'Reports', superuser: false },
+  { key: 'activity-logs', title: 'Activity Logs', superuser: true },
+  { key: 'settings', title: 'Settings', superuser: false },
+] as const;
+
+export type PortalSectionKey = (typeof portalSections)[number]['key'];
+export const isPortalSection = (value: string): value is PortalSectionKey => portalSections.some(section => section.key === value);
+export const isSurveySetting = (value: string) => value === 'survey-pricing' || value === 'coupons';

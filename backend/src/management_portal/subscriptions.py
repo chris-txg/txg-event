@@ -6,7 +6,7 @@ from uuid import uuid4
 import requests
 from dateutil.relativedelta import relativedelta
 from django.conf import settings
-from django.db import transaction
+from django.db import OperationalError, connection, transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -17,7 +17,7 @@ from .api.identifiers import portal_id_lookup
 from .models import PartnerPlan, PartnerSubscription
 
 
-OPEN_STATUSES = (PartnerSubscription.Status.PENDING, PartnerSubscription.Status.ACTIVE, PartnerSubscription.Status.PAST_DUE)
+OPEN_STATUSES = (PartnerSubscription.Status.PENDING, PartnerSubscription.Status.ACTIVE, PartnerSubscription.Status.PAST_DUE, PartnerSubscription.Status.SCHEDULED)
 AUDIENCES = {UserType.VENDOR: PartnerPlan.Audience.SERVICE_PROVIDERS, UserType.EVENT_MANAGER: PartnerPlan.Audience.EVENT_MANAGERS}
 GATEWAY_CHECKOUT = (
     Q(razorpay_subscription_id__isnull=False) | Q(razorpay_payment_link_id__isnull=False)
@@ -99,18 +99,82 @@ def expired_subscriptions():
     )
 
 
+def promote_scheduled_renewal(renewal, now):
+    previous = PartnerSubscription.objects.filter(
+        user=renewal.user, pk=renewal.replaces_subscription_id, status=PartnerSubscription.Status.ACTIVE,
+    )
+    previous.filter(current_period_end__gt=now).update(status=PartnerSubscription.Status.ENDED, current_period_end=now)
+    previous.update(status=PartnerSubscription.Status.ENDED)
+    renewal.current_period_start = min(renewal.current_period_start, now)
+    renewal.status = (
+        PartnerSubscription.Status.ACTIVE if renewal.current_period_end > now else PartnerSubscription.Status.ENDED
+    )
+    renewal.save(update_fields=["status", "current_period_start"])
+
+
+@transaction.atomic
+def activate_due_renewal(user):
+    User.objects.select_for_update().get(pk=user.pk)
+    now = timezone.now()
+    renewal = PartnerSubscription.objects.filter(
+        user=user, status=PartnerSubscription.Status.SCHEDULED, current_period_start__lte=now,
+    ).first()
+    if renewal:
+        promote_scheduled_renewal(renewal, now)
+
+
+@transaction.atomic
+def activate_scheduled_renewal(user, subscription_id):
+    if user.user_type not in AUDIENCES:
+        raise PermissionDenied()
+    User.objects.select_for_update().get(pk=user.pk)
+    renewal = get_object_or_404(PartnerSubscription.objects.select_for_update(), user=user, pk=subscription_id)
+    if (
+        renewal.is_test or renewal.renewal_mode != PartnerSubscription.RenewalMode.AT_EXPIRY
+        or not renewal.price or renewal.plan.audience != AUDIENCES[user.user_type]
+        or not (renewal.razorpay_order_id or renewal.razorpay_payment_link_id) or renewal.razorpay_subscription_id
+        or not renewal.paid_cycles or renewal.checkout_cancelled_at or renewal.razorpay_refund_id
+    ):
+        raise SubscriptionConflict("Only a paid queued plan can be activated.")
+    if renewal.status == PartnerSubscription.Status.ACTIVE and is_valid_subscription(renewal):
+        return renewal
+    now = timezone.now()
+    if (
+        renewal.status != PartnerSubscription.Status.SCHEDULED or not renewal.current_period_start
+        or not renewal.current_period_end or renewal.current_period_end <= now
+    ):
+        raise SubscriptionConflict("This queued plan is no longer available for activation. Refresh your plans.")
+    promote_scheduled_renewal(renewal, now)
+    return renewal
+
+
 def open_subscriptions(user):
+    if PartnerSubscription.objects.filter(
+        user=user, status=PartnerSubscription.Status.SCHEDULED, current_period_start__lte=timezone.now(),
+    ).exists():
+        try:
+            activate_due_renewal(user)
+        except OperationalError as exc:
+            # On SQLite, concurrent expiry checks can contend for the write lock.
+            # The paid scheduled period is valid from its start even before promotion.
+            if connection.vendor != "sqlite" or "locked" not in str(exc).lower():
+                raise
     return PartnerSubscription.objects.filter(user=user, is_test=False, status__in=OPEN_STATUSES).exclude(
         expired_subscriptions(),
     ).order_by("-created_at", "-pk")
 
 
 def is_valid_subscription(subscription):
-    if subscription.is_test or subscription.status != PartnerSubscription.Status.ACTIVE:
+    now = timezone.now()
+    if subscription.is_test or subscription.status not in (PartnerSubscription.Status.ACTIVE, PartnerSubscription.Status.SCHEDULED):
+        return False
+    if subscription.status == PartnerSubscription.Status.SCHEDULED and (
+        not subscription.current_period_start or subscription.current_period_start > now
+    ):
         return False
     if not (subscription.razorpay_subscription_id or subscription.razorpay_payment_link_id or subscription.razorpay_order_id):
-        return subscription.current_period_end is None or subscription.current_period_end > timezone.now()
-    return bool(subscription.paid_cycles > 0 and subscription.current_period_end and subscription.current_period_end > timezone.now())
+        return subscription.current_period_end is None or subscription.current_period_end > now
+    return bool(subscription.paid_cycles > 0 and subscription.current_period_end and subscription.current_period_end > now)
 
 
 def has_used_free_plan(user):
@@ -121,7 +185,7 @@ def has_used_free_plan(user):
 
 
 @transaction.atomic
-def choose_plan(user, plan_id, *, test_activation=False, replaces_subscription_id=None):
+def choose_plan(user, plan_id, *, test_activation=False, replaces_subscription_id=None, renewal_mode=""):
     audience = AUDIENCES.get(user.user_type)
     if audience is None:
         raise PermissionDenied("Partner plans are available to Event Managers and Service Providers.")
@@ -132,6 +196,8 @@ def choose_plan(user, plan_id, *, test_activation=False, replaces_subscription_i
     plan = get_object_or_404(
         PartnerPlan.objects.select_for_update(), audience=audience, is_published=True, **portal_id_lookup(plan_id),
     )
+    if renewal_mode and not plan.price:
+        raise SubscriptionConflict("Only paid plans can be renewed.")
     PartnerSubscription.objects.filter(
         expired_subscriptions(), user=user, status__in=OPEN_STATUSES,
     ).update(status=PartnerSubscription.Status.ENDED, cancel_at_period_end=False)
@@ -139,6 +205,8 @@ def choose_plan(user, plan_id, *, test_activation=False, replaces_subscription_i
         status=PartnerSubscription.Status.ENDED,
     )
     subscriptions = open_subscriptions(user)
+    if subscriptions.filter(status=PartnerSubscription.Status.SCHEDULED).exists():
+        raise SubscriptionConflict("You already have a paid plan queued for your next period.")
     direct = subscriptions.exclude(GATEWAY_CHECKOUT)
     if not plan.price:
         current_free = direct.filter(plan=plan, price=0, status=PartnerSubscription.Status.ACTIVE).first()
@@ -150,18 +218,42 @@ def choose_plan(user, plan_id, *, test_activation=False, replaces_subscription_i
     paid_subscriptions = subscriptions.filter(GATEWAY_CHECKOUT)
     pending = paid_subscriptions.filter(status=PartnerSubscription.Status.PENDING).first()
     if pending:
-        if pending.plan_id != plan.pk:
+        pending_mode = pending.renewal_mode or ""
+        same_replacement = (
+            pending.replaces_subscription_id is not None and pending.replaces_subscription_id == replaces_subscription_id
+            and pending_mode in ("", PartnerSubscription.RenewalMode.AT_EXPIRY)
+            and renewal_mode in ("", PartnerSubscription.RenewalMode.AT_EXPIRY)
+        )
+        if pending.plan_id != plan.pk or (pending_mode != renewal_mode and not same_replacement):
             raise SubscriptionConflict("Finish or cancel your pending checkout before choosing another plan.")
         return pending
 
     existing = paid_subscriptions.first()
-    if existing:
+    if existing is None and replaces_subscription_id and not direct.filter(status=PartnerSubscription.Status.ACTIVE).exists():
+        existing = PartnerSubscription.objects.filter(
+            GATEWAY_CHECKOUT, user=user, pk=replaces_subscription_id,
+            status=PartnerSubscription.Status.ENDED, is_test=False, paid_cycles__gt=0,
+            current_period_end__lte=timezone.now(), checkout_cancelled_at__isnull=True, razorpay_refund_id__isnull=True,
+        ).first()
+        if existing and not renewal_mode:
+            renewal_mode = PartnerSubscription.RenewalMode.AT_EXPIRY
+    if renewal_mode:
+        if (
+            renewal_mode not in PartnerSubscription.RenewalMode.values or not plan.price or not existing
+            or existing.pk != replaces_subscription_id
+            or (existing.plan_id != plan.pk and renewal_mode != PartnerSubscription.RenewalMode.AT_EXPIRY)
+            or existing.razorpay_subscription_id or not existing.current_period_end
+            or not (is_valid_subscription(existing) or existing.status == PartnerSubscription.Status.ENDED)
+        ):
+            raise SubscriptionConflict("Renewing or switching requires a current or expired one-time paid plan. Refresh pricing and try again.")
+    elif existing:
         if existing.plan_id == plan.pk:
             return existing
         if not plan.price or existing.razorpay_subscription_id or not is_valid_subscription(existing):
             raise SubscriptionConflict()
         if replaces_subscription_id != existing.pk:
-            raise SubscriptionConflict("Confirm that the current plan will end when your new payment is confirmed.")
+            raise SubscriptionConflict("Confirm that the new plan will be queued after payment.")
+        renewal_mode = PartnerSubscription.RenewalMode.AT_EXPIRY
     elif replaces_subscription_id:
         raise SubscriptionConflict("Your current plan has changed. Refresh pricing and try again.")
 
@@ -172,12 +264,24 @@ def choose_plan(user, plan_id, *, test_activation=False, replaces_subscription_i
     if not plan.price:
         direct.update(status=PartnerSubscription.Status.ENDED)
         period_start = timezone.localtime(timezone.now(), timezone.get_default_timezone())
-        return PartnerSubscription.objects.create(
+        sub = PartnerSubscription.objects.create(
             **snapshot,
             status=PartnerSubscription.Status.ACTIVE,
             billing_cycles=1,
+            current_period_start=period_start,
             current_period_end=period_start + relativedelta(months=plan.billing_period_months),
         )
+        from accounts.models import NotificationCategory
+        from accounts.notifications import create_notification
+
+        create_notification(
+            recipient=user,
+            category=NotificationCategory.BILLING,
+            title=f"Partner plan activated: {plan.name}",
+            message=f"Your {plan.name} plan is now active. You can now send enquiries in the Event Marketplace.",
+            link="/pricing",
+        )
+        return sub
 
     if not checkout_available():
         raise BillingUnavailable()
@@ -196,7 +300,7 @@ def choose_plan(user, plan_id, *, test_activation=False, replaces_subscription_i
     validate_order(remote, order_id=order_id, receipt=str(checkout_id), amount=amount)
     return PartnerSubscription.objects.create(
         **snapshot, id=checkout_id, status=PartnerSubscription.Status.PENDING, billing_cycles=1,
-        replaces_subscription=existing,
+        replaces_subscription=existing, renewal_mode=renewal_mode,
         razorpay_order_id=order_id, razorpay_key_id=settings.RAZORPAY_KEY_ID,
     )
 
@@ -209,8 +313,14 @@ def reconcile(subscription, remote):
     if not isinstance(count, int) or count < 0:
         raise GatewayError()
     subscription.paid_cycles = count
+    period_start = remote.get("current_start")
     period_end = remote.get("current_end")
+    previous_period_end = subscription.current_period_end
     subscription.current_period_end = datetime.fromtimestamp(period_end, tz=datetime_timezone.utc) if period_end else None
+    if period_start:
+        subscription.current_period_start = datetime.fromtimestamp(period_start, tz=datetime_timezone.utc)
+    elif subscription.current_period_end != previous_period_end:
+        subscription.current_period_start = None
     final_period = (
         remote_status == "completed" and subscription.current_period_end is not None
         and subscription.current_period_end > timezone.now()
@@ -218,6 +328,7 @@ def reconcile(subscription, remote):
     paid = (remote_status == "active" and count > 0) or (final_period and count >= subscription.billing_cycles)
     if final_period:
         subscription.cancel_at_period_end = True
+    previous_status = subscription.status
     if remote_status in ("cancelled", "completed", "expired") and not final_period:
         subscription.status = PartnerSubscription.Status.ENDED
     elif paid:
@@ -229,7 +340,35 @@ def reconcile(subscription, remote):
         subscription.status = PartnerSubscription.Status.PENDING
     if subscription.status == PartnerSubscription.Status.ENDED:
         subscription.cancel_at_period_end = False
-    subscription.save(update_fields=["status", "paid_cycles", "current_period_end", "cancel_at_period_end"])
+    subscription.save(update_fields=["status", "paid_cycles", "current_period_start", "current_period_end", "cancel_at_period_end"])
+    if subscription.status != previous_status:
+        from accounts.models import NotificationCategory
+        from accounts.notifications import create_notification
+
+        if subscription.status == PartnerSubscription.Status.ACTIVE:
+            create_notification(
+                recipient=subscription.user,
+                category=NotificationCategory.BILLING,
+                title=f"Partner plan activated: {subscription.plan_name}",
+                message=f"Your {subscription.plan_name} subscription is now active.",
+                link="/pricing",
+            )
+        elif subscription.status == PartnerSubscription.Status.PAST_DUE:
+            create_notification(
+                recipient=subscription.user,
+                category=NotificationCategory.BILLING,
+                title=f"Subscription payment issue: {subscription.plan_name}",
+                message="Your partner subscription is past due. Please review your plan to avoid interruption.",
+                link="/pricing",
+            )
+        elif subscription.status == PartnerSubscription.Status.ENDED:
+            create_notification(
+                recipient=subscription.user,
+                category=NotificationCategory.BILLING,
+                title=f"Subscription ended: {subscription.plan_name}",
+                message="Your partner subscription has ended. Choose a plan to keep sending enquiries.",
+                link="/pricing",
+            )
     return subscription
 
 
@@ -275,18 +414,47 @@ def refresh_payment_link(subscription, *, cancel):
 
 
 def activate_one_time_subscription(subscription):
-    open_subscriptions(subscription.user).exclude(GATEWAY_CHECKOUT).update(status=PartnerSubscription.Status.ENDED)
     period_start = timezone.localtime(timezone.now(), timezone.get_default_timezone())
-    replaced = subscription.replaces_subscription
+    direct = PartnerSubscription.objects.filter(
+        user=subscription.user, is_test=False, status__in=OPEN_STATUSES,
+    ).exclude(GATEWAY_CHECKOUT)
+    replaced = subscription.replaces_subscription or direct.filter(status=PartnerSubscription.Status.ACTIVE).first()
+    period_end_base = period_start
+    if subscription.renewal_mode and replaced and replaced.current_period_end:
+        period_end_base = max(period_start, timezone.localtime(replaced.current_period_end, timezone.get_default_timezone()))
+        if subscription.renewal_mode == PartnerSubscription.RenewalMode.AT_EXPIRY and period_end_base > period_start:
+            subscription.status = PartnerSubscription.Status.SCHEDULED
+            subscription.paid_cycles = 1
+            subscription.current_period_start = period_end_base
+            subscription.current_period_end = period_end_base + relativedelta(months=subscription.billing_period_months)
+            subscription.save(update_fields=["status", "paid_cycles", "current_period_start", "current_period_end"])
+            return
+    subscription.replaces_subscription = None
     if replaced and replaced.status == PartnerSubscription.Status.ACTIVE:
         replaced.status = PartnerSubscription.Status.ENDED
         if replaced.current_period_end is None or replaced.current_period_end > period_start:
             replaced.current_period_end = period_start
+            subscription.replaces_subscription = replaced
         replaced.save(update_fields=["status", "current_period_end"])
+    if subscription.renewal_mode:
+        subscription.replaces_subscription = replaced
+    # End direct plans that expired during checkout as well as any remaining open direct plans.
+    direct.update(status=PartnerSubscription.Status.ENDED)
     subscription.status = PartnerSubscription.Status.ACTIVE
     subscription.paid_cycles = 1
-    subscription.current_period_end = period_start + relativedelta(months=subscription.billing_period_months)
-    subscription.save(update_fields=["status", "paid_cycles", "current_period_end"])
+    subscription.current_period_start = period_start
+    subscription.current_period_end = period_end_base + relativedelta(months=subscription.billing_period_months)
+    subscription.save(update_fields=["status", "paid_cycles", "current_period_start", "current_period_end", "replaces_subscription"])
+    from accounts.models import NotificationCategory
+    from accounts.notifications import create_notification
+
+    create_notification(
+        recipient=subscription.user,
+        category=NotificationCategory.BILLING,
+        title=f"Partner plan activated: {subscription.plan_name}",
+        message=f"Payment confirmed! Your {subscription.plan_name} plan is active.",
+        link="/pricing",
+    )
 
 
 def request_order_refund(order_id, amount, checkout_id):

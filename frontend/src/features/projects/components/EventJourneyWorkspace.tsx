@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -16,10 +16,11 @@ import {
   Plus,
   Eye,
   MessageSquare,
-  Clock,
   FileText,
+  RefreshCw,
 } from 'lucide-react';
 import { EventProjectDetail } from '@/features/projects/types/project.types';
+import { useAuth } from '@/features/authentication/context/AuthContext';
 import { useProjectSurveys } from '@/features/surveys/hooks/useSurveys';
 import { vendorClientService } from '@/features/vendors/services/vendorClientService';
 import {
@@ -60,12 +61,24 @@ export function EventJourneyWorkspace({
   onOpenSurveysTab,
   onOpenVendorsTab,
 }: EventJourneyWorkspaceProps) {
-  const { data: surveyData } = useProjectSurveys(project.id, 1, 50, {
-    staleTime: 30 * 1000,
+  const { user } = useAuth();
+
+  const {
+    data: surveyData,
+    refetch: refetchSurveys,
+    isFetching: isFetchingSurveys,
+  } = useProjectSurveys(project.id, 1, 50, {
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
   });
   const surveys = surveyData?.results ?? [];
 
-  const { data: assignments = [] } = useQuery<EventVendorAssignment[]>({
+  const {
+    data: assignments = [],
+    refetch: refetchAssignments,
+    isFetching: isFetchingAssignments,
+  } = useQuery<EventVendorAssignment[]>({
     queryKey: ['project-vendors', project.id],
     queryFn: async () => {
       const res = await vendorClientService.getProjectVendors(project.id);
@@ -73,25 +86,53 @@ export function EventJourneyWorkspace({
       return Array.isArray(res.data) ? res.data : res.data.results ?? [];
     },
     enabled: Boolean(project.id),
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
+    refetchInterval: 20_000,
   });
 
-  const { data: budgetSummary } = useQuery<EventVendorBudgetSummary | null>({
+  const { data: budgetSummary, refetch: refetchBudget } = useQuery<EventVendorBudgetSummary | null>({
     queryKey: ['project-vendor-budget', project.id],
     queryFn: async () => {
       const res = await vendorClientService.getProjectVendorBudgetSummary(project.id);
       return res.ok && res.data ? res.data : null;
     },
     enabled: Boolean(project.id),
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
+    refetchInterval: 20_000,
   });
 
-  const { data: allInquiries = [] } = useQuery<VendorInquiry[]>({
-    queryKey: ['vendor-inquiries'],
-    queryFn: async () => {
-      const res = await vendorClientService.getInquiries();
+  const {
+    data: allInquiries = [],
+    refetch: refetchInquiries,
+    isFetching: isFetchingInquiries,
+  } = useQuery<VendorInquiry[]>({
+    queryKey: ['vendor-inquiries', user?.id],
+    queryFn: async ({ signal }) => {
+      const res = await vendorClientService.getInquiries({ signal });
       if (!res.ok || !res.data) return [];
       return Array.isArray(res.data) ? res.data : res.data.results ?? [];
     },
+    enabled: Boolean(user?.id),
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
   });
+
+  const isRefreshingUpdates =
+    isFetchingSurveys || isFetchingAssignments || isFetchingInquiries;
+
+  const handleRefreshUpdates = () => {
+    void Promise.all([
+      refetchSurveys(),
+      refetchAssignments(),
+      refetchBudget(),
+      refetchInquiries(),
+    ]);
+  };
 
   const projectInquiries = useMemo(
     () => allInquiries.filter((inq) => inq.project_id === project.id),
@@ -99,16 +140,21 @@ export function EventJourneyWorkspace({
   );
 
   const steps: JourneyStep[] = useMemo(() => {
-    const hasSurvey = surveys.length > 0;
+    const isEventActivated = project.status === 'created';
+    const hasPublishedSurvey = surveys.some(
+      (s) => s.status === 'published' || s.status === 'closed'
+    );
     const hasSurveyResponses = surveys.some((s) => s.response_count > 0);
+    const isVirtual = project.event_format === 'Virtual / Online';
     const hasLocationDateGuests = Boolean(
-      project.event_city && project.proposed_date && project.expected_attendance
+      (isVirtual || project.event_city) && project.proposed_date && project.expected_attendance
     );
     const hasBudget = Boolean(project.estimated_budget_range);
     const hasRequirementsOrDocs = Boolean(
       (project.required_services && project.required_services.length > 0) ||
         (project.documents && project.documents.length > 0) ||
-        project.event_objective
+        project.research_objective ||
+        project.project_description
     );
     const hasVendors = assignments.length > 0;
     const hasChat = projectInquiries.length > 0;
@@ -128,9 +174,13 @@ export function EventJourneyWorkspace({
         items: [
           {
             id: 'event-created',
-            title: 'Create event and set the event type',
-            description: 'Add the occasion, date, venue city, and expected guest count.',
-            done: true,
+            title: isEventActivated
+              ? 'Create event and set the event type'
+              : 'Finalize draft and activate your event',
+            description: isEventActivated
+              ? 'Core event brief, category, and organiser contact are set.'
+              : 'This event is still a Draft — complete required fields to activate it.',
+            done: isEventActivated,
             ownerLabel: 'Your step',
           },
         ],
@@ -145,9 +195,9 @@ export function EventJourneyWorkspace({
         items: [
           {
             id: 'create-survey',
-            title: 'Create and share a guest survey',
-            description: 'Collect preferences, feedback, and audience requirements.',
-            done: hasSurvey,
+            title: 'Create and publish a guest survey',
+            description: 'Publish and share a survey to collect audience preferences.',
+            done: hasPublishedSurvey,
             ownerLabel: 'Your step',
           },
           {
@@ -169,7 +219,10 @@ export function EventJourneyWorkspace({
         items: [
           {
             id: 'confirm-basics',
-            title: 'Confirm location, date and guest count',
+            title:
+              project.event_format === 'Virtual / Online'
+                ? 'Confirm date and guest count'
+                : 'Confirm location, date and guest count',
             description: 'Keep practical event details accurate for every vendor.',
             done: hasLocationDateGuests,
             ownerLabel: 'Your step',
@@ -244,7 +297,6 @@ export function EventJourneyWorkspace({
   }, [steps]);
 
   const [selectedStepIndex, setSelectedStepIndex] = useState<number | null>(null);
-  const [sidebarTab, setSidebarTab] = useState<'role' | 'updates'>('role');
   const currentStepIndex = selectedStepIndex ?? activeStepIndex;
   const currentStep = steps[currentStepIndex];
   const currentDoneCount = currentStep.items.filter((i) => i.done).length;
@@ -252,40 +304,151 @@ export function EventJourneyWorkspace({
   const isCurrentActive = currentStepIndex === activeStepIndex && !isCurrentCompleted;
 
   const recentUpdates = useMemo(() => {
-    const updates: { id: string; text: string; timestamp: string }[] = [];
+    const updates: {
+      id: string;
+      text: string;
+      timestamp: string;
+      href?: string;
+      onClick?: () => void;
+    }[] = [];
 
-    for (const a of assignments.slice(0, 3)) {
+    for (const a of assignments) {
+      const statusLabel =
+        a.status === 'CONFIRMED'
+          ? 'accepted'
+          : a.status === 'COMPLETED'
+            ? 'completed'
+            : a.status === 'DECLINED'
+              ? 'declined'
+              : 'request sent';
+      const budgetSuffix =
+        a.agreed_budget !== null && a.agreed_budget !== undefined
+          ? ` • Agreed ₹${Number(a.agreed_budget).toLocaleString('en-IN')}`
+          : '';
       updates.push({
         id: `vendor-${a.id}`,
-        text: `${a.vendor_name} (${a.status.replace('_', ' ').toLowerCase()})`,
+        text: `${a.vendor_name} (${statusLabel})${budgetSuffix}`,
         timestamp: a.updated_at || a.created_at,
+        onClick: onOpenVendorsTab,
       });
+
+      if (a.review) {
+        updates.push({
+          id: `review-${a.review.id}`,
+          text: `Rated ${a.vendor_name} ${a.review.rating}★`,
+          timestamp: a.review.updated_at || a.review.created_at,
+          onClick: onOpenVendorsTab,
+        });
+      }
     }
-    for (const inq of projectInquiries.slice(0, 3)) {
-      updates.push({
-        id: `inq-${inq.id}`,
-        text: `Chat with ${inq.vendor_business_name}: "${inq.message.slice(0, 50)}${
-          inq.message.length > 50 ? '...' : ''
-        }"`,
-        timestamp: inq.updated_at || inq.created_at,
-      });
+
+    for (const inq of projectInquiries) {
+      const chatHref = `${APP_ROUTES.INQUIRIES}?inquiry=${encodeURIComponent(inq.id)}`;
+      const replies = inq.replies ?? [];
+      if (replies.length > 0) {
+        for (const rep of replies.slice(-3)) {
+          if (rep.quotation_amount !== null && rep.quotation_amount !== undefined) {
+            const amountStr = `₹${Number(rep.quotation_amount).toLocaleString('en-IN')}`;
+            const qStatus =
+              rep.quotation_status === 'ACCEPTED'
+                ? 'Accepted'
+                : rep.quotation_status === 'DECLINED'
+                  ? 'Declined'
+                  : 'Pending';
+            updates.push({
+              id: `quote-${rep.id}`,
+              text: `Quotation (${qStatus}): ${rep.sender_name} offered ${amountStr}`,
+              timestamp: rep.quotation_responded_at || rep.created_at,
+              href: chatHref,
+            });
+          } else {
+            const snippet = rep.body.trim();
+            updates.push({
+              id: `reply-${rep.id}`,
+              text: `${rep.sender_name}: "${snippet.slice(0, 60)}${snippet.length > 60 ? '...' : ''}"`,
+              timestamp: rep.created_at,
+              href: chatHref,
+            });
+          }
+        }
+      } else {
+        updates.push({
+          id: `inq-${inq.id}`,
+          text: `Chat started with ${inq.vendor_business_name}`,
+          timestamp: inq.updated_at || inq.created_at,
+          href: chatHref,
+        });
+      }
     }
-    for (const s of surveys.slice(0, 2)) {
+
+    for (const s of surveys) {
+      const respLabel = s.response_count === 1 ? '1 response' : `${s.response_count} responses`;
       updates.push({
         id: `survey-${s.id}`,
-        text: `Survey "${s.title}" (${s.response_count} responses)`,
+        text: `Survey "${s.title}" — ${s.status} (${respLabel})`,
         timestamp: s.updated_at || s.created_at,
+        href: APP_ROUTES.SURVEY_DETAIL(s.id),
       });
     }
 
     return updates
       .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
-      .slice(0, 4);
-  }, [assignments, projectInquiries, surveys]);
+      .slice(0, 12);
+  }, [assignments, projectInquiries, surveys, onOpenVendorsTab]);
 
-  const findVendorsHref = project.event_city
-    ? `${APP_ROUTES.VENDORS}?city=${encodeURIComponent(project.event_city)}`
-    : APP_ROUTES.VENDORS;
+  const seenStorageKey = `txgevent:seen-updates:${user?.id || 'anon'}:${project.id}`;
+  const [seenKeys, setSeenKeys] = useState<string[]>([]);
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(seenStorageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          setSeenKeys(parsed.filter((k): k is string => typeof k === 'string'));
+          return;
+        }
+      }
+      setSeenKeys([]);
+    } catch {
+      setSeenKeys([]);
+    }
+  }, [seenStorageKey]);
+
+  const persistSeenKeys = (next: string[]) => {
+    const trimmed = next.slice(-100);
+    setSeenKeys(trimmed);
+    try {
+      window.localStorage.setItem(seenStorageKey, JSON.stringify(trimmed));
+    } catch {
+      // Ignore storage quota errors
+    }
+  };
+
+  const getUpdateKey = (u: { id: string; timestamp: string }) => `${u.id}:${u.timestamp}`;
+  const seenKeySet = useMemo(() => new Set(seenKeys), [seenKeys]);
+  const unreadUpdatesCount = useMemo(
+    () => recentUpdates.filter((u) => !seenKeySet.has(getUpdateKey(u))).length,
+    [recentUpdates, seenKeySet]
+  );
+
+  const markUpdateSeen = (u: { id: string; timestamp: string }) => {
+    const key = getUpdateKey(u);
+    if (seenKeySet.has(key)) return;
+    persistSeenKeys([...seenKeys, key]);
+  };
+
+  const markAllUpdatesSeen = () => {
+    const allKeys = recentUpdates.map(getUpdateKey);
+    const merged = Array.from(new Set([...seenKeys, ...allKeys]));
+    persistSeenKeys(merged);
+  };
+
+  const findVendorsParams = new URLSearchParams({ projectId: project.id });
+  if (project.event_city) {
+    findVendorsParams.set('city', project.event_city);
+  }
+  const findVendorsHref = `${APP_ROUTES.VENDORS}?${findVendorsParams.toString()}`;
 
   const stepIcon = (num: number) => {
     switch (num) {
@@ -466,11 +629,11 @@ export function EventJourneyWorkspace({
             <div className="flex flex-wrap items-center gap-2 pt-1">
               {currentStep.number === 1 && (
                 <Link
-                  href={`/projects/${project.id}/edit`}
+                  href={`/projects/${project.id}/edit?tab=basics`}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#762D46] hover:bg-[#542037] text-white text-xs font-semibold shadow-xs transition-colors"
                 >
                   <FileText className="w-3.5 h-3.5" />
-                  <span>Edit Event Brief</span>
+                  <span>{project.status === 'draft' ? 'Continue Draft' : 'Edit Event Brief'}</span>
                 </Link>
               )}
 
@@ -503,11 +666,17 @@ export function EventJourneyWorkspace({
               {currentStep.number === 3 && (
                 <>
                   <Link
-                    href={`/projects/${project.id}/edit`}
+                    href={`/projects/${project.id}/edit?tab=budget`}
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#762D46] hover:bg-[#542037] text-white text-xs font-semibold shadow-xs transition-colors"
                   >
                     <Wallet className="w-3.5 h-3.5" />
-                    <span>Add Budget, Location &amp; Requirements</span>
+                    <span>Add Budget &amp; Services</span>
+                  </Link>
+                  <Link
+                    href={`/projects/${project.id}/edit?tab=location`}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-[#E9DDE1] hover:bg-[#F8EFF2] text-[#30232A] text-xs font-semibold transition-colors"
+                  >
+                    <span>Edit Location &amp; Timeline</span>
                   </Link>
                   <button
                     type="button"
@@ -521,13 +690,15 @@ export function EventJourneyWorkspace({
 
               {currentStep.number === 4 && (
                 <>
-                  <Link
-                    href={findVendorsHref}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#762D46] hover:bg-[#542037] text-white text-xs font-semibold shadow-xs transition-colors"
-                  >
-                    <Store className="w-3.5 h-3.5" />
-                    <span>Find Vendors</span>
-                  </Link>
+                  {project.status === 'created' && (
+                    <Link
+                      href={findVendorsHref}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#762D46] hover:bg-[#542037] text-white text-xs font-semibold shadow-xs transition-colors"
+                    >
+                      <Store className="w-3.5 h-3.5" />
+                      <span>Find Vendors</span>
+                    </Link>
+                  )}
                   <Link
                     href={APP_ROUTES.INQUIRIES}
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-[#E9DDE1] hover:bg-[#F8EFF2] text-[#30232A] text-xs font-semibold transition-colors"
@@ -584,74 +755,42 @@ export function EventJourneyWorkspace({
           </div>
         </div>
 
-        {/* Right: Tabbed Role & Updates Card */}
+        {/* Right: Recent Event Updates Card */}
         <div className="lg:col-span-4 bg-white rounded-2xl border border-[#E9DDE1] p-4 shadow-xs flex flex-col justify-between space-y-4">
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#FBF7F8] border border-[#E9DDE1]">
-              <button
-                type="button"
-                onClick={() => setSidebarTab('role')}
-                className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                  sidebarTab === 'role'
-                    ? 'bg-[#762D46] text-white shadow-xs'
-                    : 'text-[#75666D] hover:text-[#30232A]'
-                }`}
-              >
-                Role &amp; Hand-off
-              </button>
-              <button
-                type="button"
-                onClick={() => setSidebarTab('updates')}
-                className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 ${
-                  sidebarTab === 'updates'
-                    ? 'bg-[#762D46] text-white shadow-xs'
-                    : 'text-[#75666D] hover:text-[#30232A]'
-                }`}
-              >
-                <span>Updates</span>
-                {recentUpdates.length > 0 && (
-                  <span
-                    className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                      sidebarTab === 'updates'
-                        ? 'bg-white/20 text-white'
-                        : 'bg-[#F4E5EA] text-[#762D46]'
-                    }`}
-                  >
-                    {recentUpdates.length}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#F8EFF2]">
+              <h4 className="text-sm font-bold text-[#30232A] inline-flex items-center gap-1.5">
+                <span>Recent event updates</span>
+                {unreadUpdatesCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-[#F4E5EA] text-[#762D46]">
+                    {unreadUpdatesCount}
                   </span>
                 )}
-              </button>
-            </div>
-
-            {sidebarTab === 'role' ? (
-              <div className="space-y-4">
-                <div>
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#75666D]">
-                    YOUR ROLE &bull; EVENT HOST
-                  </p>
-                  <h4 className="text-sm font-bold text-[#30232A] mt-1">
-                    Your lane &bull; Event host
-                  </h4>
-                  <p className="text-xs text-[#75666D] mt-1 leading-relaxed">
-                    Set the event up, listen to guests via surveys, confirm details and budget,
-                    then chat with and book your vendors.
-                  </p>
-                </div>
-
-                <div className="pt-3 border-t border-[#F8EFF2] space-y-1">
-                  <p className="text-xs font-bold text-[#30232A] flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-[#762D46]" />
-                    Next hand-off
-                  </p>
-                  <p className="text-xs text-[#75666D] leading-relaxed">{currentStep.handoff}</p>
-                </div>
+              </h4>
+              <div className="flex items-center gap-1.5">
+                {unreadUpdatesCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={markAllUpdatesSeen}
+                    className="text-[11px] font-semibold text-[#762D46] hover:underline cursor-pointer px-1.5 py-0.5"
+                  >
+                    Mark all read
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleRefreshUpdates}
+                  disabled={isRefreshingUpdates}
+                  title="Refresh updates"
+                  aria-label="Refresh updates"
+                  className="p-1.5 rounded-lg text-[#762D46] hover:bg-[#FAF0F4] transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${isRefreshingUpdates ? 'animate-spin' : ''}`}
+                  />
+                </button>
               </div>
-            ) : (
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-sm font-bold text-[#30232A]">Recent event updates</h4>
-                  <Clock className="w-4 h-4 text-[#762D46]" />
-                </div>
+            </div>
 
                 {recentUpdates.length === 0 ? (
                   <p className="text-xs text-[#75666D] leading-relaxed">
@@ -659,22 +798,78 @@ export function EventJourneyWorkspace({
                     progress.
                   </p>
                 ) : (
-                  <ul className="space-y-2 text-xs max-h-52 overflow-y-auto pr-1">
-                    {recentUpdates.map((u) => (
-                      <li
-                        key={u.id}
-                        className="p-2.5 rounded-xl bg-[#FBF7F8] border border-[#F0E6EA] space-y-0.5"
-                      >
-                        <p className="text-[#30232A] font-medium leading-snug">{u.text}</p>
-                        <p className="text-[10px] text-[#75666D]">
-                          {new Date(u.timestamp).toLocaleString()}
-                        </p>
-                      </li>
-                    ))}
+                  <ul className="space-y-2 text-xs max-h-60 overflow-y-auto pr-1">
+                    {recentUpdates.map((u) => {
+                      const isUnread = !seenKeySet.has(getUpdateKey(u));
+                      const itemClass = isUnread
+                        ? 'bg-[#FAF0F4]/60 hover:bg-[#F4E5EA]/70 border-[#DFC0CB]'
+                        : 'bg-[#FBF7F8] hover:bg-[#FAF0F4] border-[#F0E6EA]';
+
+                      return (
+                        <li key={u.id}>
+                          {u.href ? (
+                            <Link
+                              href={u.href}
+                              onClick={() => markUpdateSeen(u)}
+                              className={`block p-2.5 rounded-xl border transition-colors space-y-0.5 ${itemClass}`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <p
+                                  className={`leading-snug ${
+                                    isUnread
+                                      ? 'text-[#30232A] font-semibold'
+                                      : 'text-[#30232A] font-medium'
+                                  }`}
+                                >
+                                  {u.text}
+                                </p>
+                                {isUnread && (
+                                  <span
+                                    className="w-2 h-2 rounded-full bg-[#762D46] shrink-0 mt-1"
+                                    title="Unread update"
+                                  />
+                                )}
+                              </div>
+                              <p className="text-[10px] text-[#75666D]">
+                                {new Date(u.timestamp).toLocaleString()}
+                              </p>
+                            </Link>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                markUpdateSeen(u);
+                                u.onClick?.();
+                              }}
+                              className={`w-full text-left p-2.5 rounded-xl border transition-colors space-y-0.5 cursor-pointer ${itemClass}`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <p
+                                  className={`leading-snug ${
+                                    isUnread
+                                      ? 'text-[#30232A] font-semibold'
+                                      : 'text-[#30232A] font-medium'
+                                  }`}
+                                >
+                                  {u.text}
+                                </p>
+                                {isUnread && (
+                                  <span
+                                    className="w-2 h-2 rounded-full bg-[#762D46] shrink-0 mt-1"
+                                    title="Unread update"
+                                  />
+                                )}
+                              </div>
+                              <p className="text-[10px] text-[#75666D]">
+                                {new Date(u.timestamp).toLocaleString()}
+                              </p>
+                            </button>
+                          )}
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
-              </div>
-            )}
           </div>
 
           <Link

@@ -16,7 +16,10 @@ from accounts.models import AuditLog
 from accounts.services import AccountSignInError
 
 from .api.identifiers import portal_id_lookup
+from .api.billing import billing_detail, billing_list, reports
+from .api.operations import operations_detail, operations_list
 from .api.permissions import IsPortalAdministrator, IsPortalSuperuser
+from .api.survey_settings import settings_detail, settings_form, settings_list, settings_save
 from .api.serializers import (
     HostPricingSerializer,
     PartnerCategorySerializer,
@@ -103,7 +106,56 @@ class LogoutView(PortalAPIView):
 
 class DashboardView(PortalAPIView):
     def get(self, request):
-        return Response(dashboard_summary(request.user))
+        return Response(dashboard_summary(request.user, request.query_params))
+
+
+class OperationsView(PortalAPIView):
+    def get(self, request, key, pk=None):
+        if key == "activity-logs" and not request.user.is_superuser:
+            raise PermissionDenied("This action requires superadmin access.")
+        if pk is not None:
+            return Response(operations_detail(request, key, pk))
+        return Response(operations_list(request, key))
+
+
+class BillingView(PortalAPIView):
+    def get(self, request, pk=None):
+        if not request.user.is_superuser:
+            raise PermissionDenied("This action requires superadmin access.")
+        if pk is not None:
+            kind = request.query_params.get("kind", "survey-payments")
+            return Response(billing_detail(request, kind, pk))
+        return Response(billing_list(request))
+
+
+class ReportsView(PortalAPIView):
+    def get(self, request):
+        return Response(reports(request))
+
+
+class SurveySettingsView(PortalAPIView):
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)
+        if not request.user.is_superuser:
+            raise PermissionDenied("This action requires superadmin access.")
+
+    def get(self, request, key, pk=None):
+        if pk is not None:
+            return Response(settings_detail(request, key, pk))
+        return Response(settings_list(request, key))
+
+    def post(self, request, key):
+        return Response(settings_save(request, key), status=201)
+
+    def patch(self, request, key, pk):
+        return Response(settings_save(request, key, pk))
+
+
+class SurveySettingsSchemaView(SurveySettingsView):
+    http_method_names = ["get", "head", "options"]
+
+    def get(self, request, key, pk=None):
+        return Response(settings_form(request, key, pk))
 
 
 class ResourceListView(PortalAPIView):

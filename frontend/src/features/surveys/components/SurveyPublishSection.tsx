@@ -16,6 +16,7 @@ import {
   Ticket,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { ConfirmActionModal } from '@/components/ui/ConfirmActionModal';
 import { Alert } from '@/components/ui/Alert';
 import { Spinner } from '@/components/ui/Spinner';
 import {
@@ -53,6 +54,11 @@ export function SurveyPublishSection({
   const [activePaymentOrder, setActivePaymentOrder] = useState<SurveyPaymentOrderResponse | null>(null);
   const [isCloseModalOpen, setIsCloseModalOpen] = useState(false);
   const [processingPlanCode, setProcessingPlanCode] = useState<string | null>(null);
+  const [pendingPublish, setPendingPublish] = useState<{
+    pricingCode?: string;
+    couponCode?: string;
+    label: string;
+  } | null>(null);
 
   // Coupon state
   const [couponInput, setCouponInput] = useState('');
@@ -313,7 +319,11 @@ export function SurveyPublishSection({
                 </p>
               </div>
               <Button
-                onClick={() => handlePublishFreeOrPaid()}
+                onClick={() =>
+                  setPendingPublish({
+                    label: 'Publish this survey now? Once live, respondents with the share link can submit responses.',
+                  })
+                }
                 disabled={!hasQuestions || publishMutation.isPending}
                 isLoading={publishMutation.isPending}
                 className="px-5 shrink-0"
@@ -495,7 +505,12 @@ export function SurveyPublishSection({
                           <div>
                             {isFreePlan ? (
                               <Button
-                                onClick={() => handlePublishFreeOrPaid(plan.code)}
+                                onClick={() =>
+                                  setPendingPublish({
+                                    pricingCode: plan.code,
+                                    label: `Publish "${survey.title}" using your free publishing credit? Once live, the survey link becomes active immediately.`,
+                                  })
+                                }
                                 disabled={
                                   !hasQuestions ||
                                   !hasFreeCredit ||
@@ -510,7 +525,13 @@ export function SurveyPublishSection({
                               </Button>
                             ) : Number(validatedCoupon?.final_price) === 0 ? (
                               <Button
-                                onClick={() => handlePublishFreeOrPaid(plan.code, validatedCoupon?.coupon_code)}
+                                onClick={() =>
+                                  setPendingPublish({
+                                    pricingCode: plan.code,
+                                    couponCode: validatedCoupon?.coupon_code,
+                                    label: `Publish "${survey.title}" for free using coupon "${validatedCoupon?.coupon_code}"?`,
+                                  })
+                                }
                                 disabled={!hasQuestions || publishMutation.isPending}
                                 isLoading={isProcessingThis && publishMutation.isPending}
                                 className="w-full text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white"
@@ -563,7 +584,11 @@ export function SurveyPublishSection({
                           </ul>
                         </div>
                         <Button
-                          onClick={() => handlePublishFreeOrPaid(undefined)}
+                          onClick={() =>
+                            setPendingPublish({
+                              label: `Publish "${survey.title}" for free? Once published, respondents can access and submit answers immediately.`,
+                            })
+                          }
                           disabled={!hasQuestions || publishMutation.isPending}
                           isLoading={publishMutation.isPending && processingPlanCode === 'free'}
                           className="w-full text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white"
@@ -719,6 +744,23 @@ export function SurveyPublishSection({
         survey={survey}
         onSuccess={() => {
           if (onSurveyUpdated) onSurveyUpdated();
+        }}
+      />
+
+      {/* Publish Survey Confirmation Modal */}
+      <ConfirmActionModal
+        open={Boolean(pendingPublish)}
+        variant="primary"
+        title="Publish this survey?"
+        description={pendingPublish?.label ?? ''}
+        confirmLabel="Yes, Publish Survey"
+        isLoading={publishMutation.isPending}
+        onCancel={() => setPendingPublish(null)}
+        onConfirm={async () => {
+          if (!pendingPublish) return;
+          const { pricingCode, couponCode } = pendingPublish;
+          setPendingPublish(null);
+          await handlePublishFreeOrPaid(pricingCode, couponCode);
         }}
       />
     </div>

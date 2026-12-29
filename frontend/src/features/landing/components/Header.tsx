@@ -4,27 +4,40 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@/features/authentication/context/AuthContext";
 
+const NAV_LINKS = [
+  { label: "Home", href: "/#top", spy: "top" },
+  { label: "Services", href: "/#services", spy: "services" },
+  { label: "Venues & Providers", href: "/#services", spy: "venues" },
+  { label: "How It Works", href: "/#how-it-works", spy: "how-it-works" },
+  { label: "Why Us", href: "/#why-us", spy: "why-us" },
+] as const;
+
 export default function Header() {
   const [isScrolled, setIsScrolled] = useState(false);
+  const [activeSection, setActiveSection] = useState<string>("top");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { isAuthenticated, user } = useAuth();
 
   useEffect(() => {
     const handleScroll = () => {
-      setIsScrolled(window.scrollY > 15);
+      const y = window.scrollY;
+      setIsScrolled(y > 24);
+
+      const triggerY = y + 180;
+      const sections = document.querySelectorAll<HTMLElement>("[data-landing-section]");
+      let current = "top";
+      sections.forEach((sec) => {
+        if (sec.offsetTop <= triggerY && sec.dataset.landingSection) {
+          current = sec.dataset.landingSection;
+        }
+      });
+      setActiveSection(current);
     };
+
     window.addEventListener("scroll", handleScroll, { passive: true });
     handleScroll();
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
-
-  const navLinks = [
-    { label: "Home", href: "/#top" },
-    { label: "Services", href: "/#services" },
-    { label: "Venues & Providers", href: "/#services" },
-    { label: "Research & Surveys", href: "/#services" },
-    { label: "Workshops", href: "/#services" },
-  ];
 
   const handleLinkClick = (e: React.MouseEvent<HTMLAnchorElement>, href: string) => {
     setMobileMenuOpen(false);
@@ -43,60 +56,76 @@ export default function Header() {
 
   return (
     <header
-      className={`sticky top-0 z-40 w-full transition-all duration-300 ${
+      className={`sticky top-0 z-40 w-full backdrop-blur-md transition-all duration-300 ${
         isScrolled
-          ? "bg-[linear-gradient(108deg,#381421_0%,#572037_55%,#702C46_100%)] shadow-[0_10px_28px_rgba(66,24,39,0.22)] border-b border-[rgba(255,235,241,0.22)]"
-          : "bg-[linear-gradient(108deg,#421827_0%,#64263D_55%,#7B354F_100%)] shadow-[0_7px_22px_rgba(66,24,39,0.16)] border-b border-[rgba(255,235,241,0.18)]"
+          ? "bg-white/92 border-b border-[#E2C6D0] shadow-[0_10px_30px_rgba(66,24,39,0.09)]"
+          : "bg-white/95 border-b border-[#E9DDE1] shadow-[0_4px_18px_rgba(66,24,39,0.04)]"
       }`}
     >
-      <div className="max-w-[1280px] mx-auto px-4 sm:px-8 h-[72px] flex items-center justify-between">
+      <div
+        className={`w-full px-5 sm:px-10 lg:px-14 xl:px-20 flex items-center justify-between gap-4 transition-[height] duration-300 ${
+          isScrolled ? "h-[64px]" : "h-[76px]"
+        }`}
+      >
         {/* Brand */}
         <Link
           href="/"
-          className="flex items-center gap-3 text-white font-extrabold text-[18px] tracking-tight group"
+          className="flex items-center gap-3 font-extrabold text-[19px] tracking-tight text-[#30232A] group shrink-0"
         >
-          <div className="w-[34px] h-[34px] rounded-xl bg-gradient-to-br from-[#F0D9E1] to-[#D9AEBE] text-[#542037] grid place-items-center font-black text-base shadow-[0_4px_12px_rgba(25,8,15,0.18)] transition-transform duration-200 group-hover:scale-105 group-hover:rotate-[-4deg]">
+          <div
+            className="w-10 h-10 rounded-full grid place-items-center text-white font-black text-lg shadow-[0_6px_16px_rgba(118,45,70,0.3)] transition-transform duration-300 group-hover:scale-110 group-hover:rotate-[-6deg]"
+            style={{
+              background: "linear-gradient(135deg, #421827 0%, #762D46 52%, #B5546F 100%)",
+            }}
+          >
             E
           </div>
-          <span className="text-[#FFF8FA] transition-colors group-hover:text-white">
+          <span className="transition-colors group-hover:text-[#762D46]">
             Event Manager
           </span>
         </Link>
 
         {/* Desktop Navigation Links */}
-        <nav className="hidden md:flex items-center gap-7">
-          {navLinks.map((item) => (
-            <a
-              key={item.label}
-              href={item.href}
-              onClick={(e) => handleLinkClick(e, item.href)}
-              className="relative text-[13px] font-semibold text-[#F8E9EE] hover:text-white transition-colors duration-200 py-1 after:content-[''] after:absolute after:bottom-0 after:left-0 after:w-0 after:h-[2px] after:bg-[#F0C7D4] after:transition-all after:duration-200 hover:after:w-full"
-            >
-              {item.label}
-            </a>
-          ))}
+        <nav className="hidden lg:flex items-center gap-8 text-[14px] font-semibold">
+          {NAV_LINKS.map((item) => {
+            const isActive = activeSection === item.spy;
+            return (
+              <a
+                key={item.label}
+                href={item.href}
+                onClick={(e) => handleLinkClick(e, item.href)}
+                className={`relative py-1 transition-colors duration-200 after:content-[''] after:absolute after:left-0 after:right-0 after:bottom-[-2px] after:h-[2.5px] after:rounded-full after:bg-[#762D46] after:transition-transform after:duration-200 ${
+                  isActive
+                    ? "text-[#421827] after:scale-x-100"
+                    : "text-[#6E5C65] hover:text-[#421827] after:scale-x-0 hover:after:scale-x-100"
+                }`}
+              >
+                {item.label}
+              </a>
+            );
+          })}
         </nav>
 
-        {/* CTA Buttons */}
-        <div className="hidden sm:flex items-center gap-3">
+        {/* Desktop CTA Buttons */}
+        <div className="hidden sm:flex items-center gap-2.5 sm:gap-3 shrink-0">
           {isAuthenticated ? (
             <Link
               href="/profile"
-              className="px-4 py-2 text-[13px] font-bold text-[#542037] bg-[#F4E5EA] border border-[#F4E5EA] rounded-xl hover:bg-white hover:border-white shadow-[0_4px_14px_rgba(25,8,15,0.18)] hover:shadow-[0_6px_20px_rgba(25,8,15,0.25)] hover:-translate-y-0.5 transition-all duration-200"
+              className="landing-btn-gradient px-5 py-2.5 rounded-full text-[13px] font-bold text-white transition-all hover:-translate-y-0.5"
             >
-              My Profile ({user?.first_name || 'Account'})
+              My Profile ({user?.first_name || "Account"})
             </Link>
           ) : (
             <>
               <Link
                 href="/login"
-                className="px-4 py-2 text-[13px] font-semibold text-[#FFF7F9] bg-[rgba(255,255,255,0.09)] border border-[rgba(255,238,244,0.34)] rounded-xl hover:bg-[#F7E8ED] hover:text-[#542037] hover:border-[#F7E8ED] transition-all duration-200"
+                className="px-5 py-2 rounded-full text-[13px] font-bold text-[#421827] bg-white border border-[#D8B9C5] hover:bg-[#F8EFF2] hover:border-[#762D46] transition-all"
               >
                 Login
               </Link>
               <Link
                 href="/register"
-                className="px-4 py-2 text-[13px] font-bold text-[#542037] bg-[#F4E5EA] border border-[#F4E5EA] rounded-xl hover:bg-white hover:border-white shadow-[0_4px_14px_rgba(25,8,15,0.18)] hover:shadow-[0_6px_20px_rgba(25,8,15,0.25)] hover:-translate-y-0.5 transition-all duration-200"
+                className="landing-btn-gradient px-5 py-2.5 rounded-full text-[13px] font-bold text-white transition-all hover:-translate-y-0.5"
               >
                 Get Started
               </Link>
@@ -104,35 +133,30 @@ export default function Header() {
           )}
         </div>
 
-        {/* Mobile menu hamburger */}
+        {/* Mobile Controls */}
         <div className="flex sm:hidden items-center gap-2">
           {isAuthenticated ? (
             <Link
               href="/profile"
-              className="px-3 py-1.5 text-xs font-semibold text-[#FFF7F9] bg-[rgba(255,255,255,0.09)] border border-[rgba(255,238,244,0.34)] rounded-lg"
+              className="landing-btn-gradient px-3.5 py-1.5 text-xs font-bold text-white rounded-full"
             >
               Profile
             </Link>
           ) : (
             <Link
               href="/login"
-              className="px-3 py-1.5 text-xs font-semibold text-[#FFF7F9] bg-[rgba(255,255,255,0.09)] border border-[rgba(255,238,244,0.34)] rounded-lg"
+              className="px-3.5 py-1.5 text-xs font-bold text-[#421827] bg-white border border-[#D8B9C5] rounded-full"
             >
               Login
             </Link>
           )}
           <button
             type="button"
-            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="p-2 text-[#F8E9EE] rounded-lg hover:bg-white/10"
+            onClick={() => setMobileMenuOpen((prev) => !prev)}
+            className="p-2 text-[#421827] rounded-xl hover:bg-[#F8EFF2]"
             aria-label="Toggle navigation"
           >
-            <svg
-              className="w-6 h-6"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
+            <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               {mobileMenuOpen ? (
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
               ) : (
@@ -143,45 +167,45 @@ export default function Header() {
         </div>
       </div>
 
-      {/* Mobile Menu Dropdown */}
+      {/* Mobile Dropdown */}
       {mobileMenuOpen && (
-        <div className="sm:hidden px-5 py-4 bg-[#421827] border-t border-[rgba(255,235,241,0.15)] flex flex-col gap-3">
-          {navLinks.map((item) => (
+        <div className="sm:hidden px-5 py-4 bg-white border-t border-[#E9DDE1] shadow-lg flex flex-col gap-2.5">
+          {NAV_LINKS.map((item) => (
             <a
               key={item.label}
               href={item.href}
               onClick={(e) => handleLinkClick(e, item.href)}
-              className="text-sm font-medium text-[#F8E9EE] hover:text-white py-1.5"
+              className="text-sm font-semibold text-[#421827] hover:text-[#762D46] py-1.5"
             >
               {item.label}
             </a>
           ))}
-          <div className="pt-2 border-t border-[rgba(255,235,241,0.15)] flex flex-col gap-2">
+          <div className="pt-3 border-t border-[#F4E5EA] flex gap-2">
             {isAuthenticated ? (
               <Link
                 href="/profile"
                 onClick={() => setMobileMenuOpen(false)}
-                className="w-full py-2 text-center text-xs font-bold text-[#542037] bg-[#F4E5EA] rounded-lg"
+                className="landing-btn-gradient w-full py-2.5 text-center text-xs font-bold text-white rounded-full"
               >
-                My Profile ({user?.first_name || 'Account'})
+                My Profile ({user?.first_name || "Account"})
               </Link>
             ) : (
-              <div className="flex gap-2">
+              <>
                 <Link
                   href="/login"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="w-1/2 py-2 text-center text-xs font-semibold text-white bg-white/10 rounded-lg"
+                  className="w-1/2 py-2.5 text-center text-xs font-bold text-[#421827] border border-[#D8B9C5] rounded-full"
                 >
                   Login
                 </Link>
                 <Link
                   href="/register"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="w-1/2 py-2 text-center text-xs font-bold text-[#542037] bg-[#F4E5EA] rounded-lg"
+                  className="landing-btn-gradient w-1/2 py-2.5 text-center text-xs font-bold text-white rounded-full"
                 >
                   Get Started
                 </Link>
-              </div>
+              </>
             )}
           </div>
         </div>

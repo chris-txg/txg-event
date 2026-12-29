@@ -6,11 +6,13 @@ import { Clock } from 'lucide-react';
 export interface RespondentClosedCardProps {
   title?: string;
   message?: string;
+  bannerNote?: string;
 }
 
 export function RespondentClosedCard({
   title = 'Survey Currently Inactive',
   message = 'This survey is not currently accepting responses. Please check back later or contact the event organiser.',
+  bannerNote = 'Submissions for this questionnaire are temporarily suspended or concluded. No answers can be submitted at this time.',
 }: RespondentClosedCardProps) {
   return (
     <Card className="max-w-lg mx-auto text-center border-[#E9DDE1] shadow-xs">
@@ -28,7 +30,7 @@ export function RespondentClosedCard({
       </CardHeader>
 
       <Alert variant="warning" className="text-left text-xs">
-        Submissions for this questionnaire are temporarily suspended or concluded. No answers can be submitted at this time.
+        {bannerNote}
       </Alert>
     </Card>
   );

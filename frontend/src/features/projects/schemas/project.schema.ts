@@ -15,24 +15,19 @@ function optionalPattern(regex: RegExp, message: string) {
 export const projectFormSchema = z
   .object({
     status: z.enum(['draft', 'created']),
+    visibility: z.enum(['public', 'private']).default('public'),
     project_name: z
       .string()
       .trim()
-      .min(1, 'Project name is required')
+      .min(1, 'Event name is required')
       .max(255),
-    event_segment: z.string().trim().max(100).optional(),
     event_category: z.string().trim().max(100).optional(),
-    event_subcategory: z.string().trim().max(100).optional(),
     project_description: z.string().trim().optional(),
     event_objective: z.string().trim().optional(),
     organiser_name: optionalPattern(
       PERSON_NAME_REGEX,
       'Organiser name must contain only letters and valid name punctuation'
     ).pipe(z.string().max(255)).optional(),
-    designation: optionalPattern(
-      PERSON_NAME_REGEX,
-      'Designation must contain only letters and valid punctuation'
-    ).pipe(z.string().max(100)).optional(),
     official_email: z.string().trim().max(254).optional(),
     contact_number: z
       .string()
@@ -49,14 +44,6 @@ export const projectFormSchema = z
           });
         }
       }),
-    organiser_country: optionalPattern(
-      PLACE_NAME_REGEX,
-      'Organiser country must contain only letters'
-    ).pipe(z.string().max(100)).optional(),
-    organiser_region: optionalPattern(
-      PLACE_NAME_REGEX,
-      'Organiser region must contain only letters'
-    ).pipe(z.string().max(100)).optional(),
     event_country: optionalPattern(
       PLACE_NAME_REGEX,
       'Event country must contain only letters'
@@ -72,6 +59,7 @@ export const projectFormSchema = z
     event_locality: z.string().trim().max(255).optional(),
     event_format: z.string().trim().max(50).optional(),
     proposed_date: z.string().trim().optional(),
+    event_end_date: z.string().trim().optional(),
     duration: z
       .string()
       .trim()
@@ -95,22 +83,14 @@ export const projectFormSchema = z
     currency: z.string().trim().max(10).optional(),
     required_services: z.array(z.string()).optional(),
     research_objective: z.string().trim().optional(),
-    research_start_date: z.string().trim().optional(),
-    research_end_date: z.string().trim().optional(),
   })
   .superRefine((data, ctx) => {
     if (data.status === 'created') {
-      if (!data.event_segment || data.event_segment.trim() === '') {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Event segment is required', path: ['event_segment'] });
+      if (!data.event_format || data.event_format.trim() === '') {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Event format is required', path: ['event_format'] });
       }
       if (!data.event_category || data.event_category.trim() === '') {
         ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Event category is required', path: ['event_category'] });
-      }
-      if (!data.project_description || data.project_description.trim() === '') {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Project description is required', path: ['project_description'] });
-      }
-      if (!data.event_objective || data.event_objective.trim() === '') {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Event objective is required', path: ['event_objective'] });
       }
       if (!data.organiser_name || data.organiser_name.trim() === '') {
         ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Organiser name is required', path: ['organiser_name'] });
@@ -123,17 +103,21 @@ export const projectFormSchema = z
           ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Please enter a valid email address', path: ['official_email'] });
         }
       }
-      if (!data.event_country || data.event_country.trim() === '') {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Event country is required', path: ['event_country'] });
-      }
-      if (!data.event_city || data.event_city.trim() === '') {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Event city is required', path: ['event_city'] });
-      }
-      if (!data.event_format || data.event_format.trim() === '') {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Event format is required', path: ['event_format'] });
-      }
-      if (!data.research_objective || data.research_objective.trim() === '') {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Research objective is required', path: ['research_objective'] });
+
+      if (data.event_format !== 'Virtual / Online') {
+        const hasAnyLocationDetail = Boolean(
+          (data.event_state && data.event_state.trim() !== '') ||
+            (data.event_locality && data.event_locality.trim() !== '') ||
+            (data.event_city && data.event_city.trim() !== '')
+        );
+        if (hasAnyLocationDetail) {
+          if (!data.event_country || data.event_country.trim() === '') {
+            ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Event country is required', path: ['event_country'] });
+          }
+          if (!data.event_city || data.event_city.trim() === '') {
+            ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Event city is required', path: ['event_city'] });
+          }
+        }
       }
     }
 
@@ -224,22 +208,12 @@ export const projectFormSchema = z
       }
     }
 
-    if (data.status === 'created' && data.research_start_date) {
-      if (data.research_start_date < todayStr) {
+    if (data.proposed_date && data.event_end_date) {
+      if (data.event_end_date < data.proposed_date) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
-          message: 'Research window start date cannot be in the past',
-          path: ['research_start_date'],
-        });
-      }
-    }
-
-    if (data.research_start_date && data.research_end_date) {
-      if (new Date(data.research_end_date) < new Date(data.research_start_date)) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: 'Research end date must be on or after start date',
-          path: ['research_end_date'],
+          message: 'Event end date must be on or after the event start date',
+          path: ['event_end_date'],
         });
       }
     }

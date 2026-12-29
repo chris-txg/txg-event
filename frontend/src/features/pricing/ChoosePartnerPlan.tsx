@@ -22,7 +22,7 @@ export function ChoosePartnerPlan() {
   const isAdmin = isAdminPortalUser(user);
   const isPartner = !isAdmin && isPartnerAccount(user);
   const pricing = useDashboardPricing(isPartner);
-  const hasPlan = pricing.isSuccess && hasValidPartnerPlan(pricing.data);
+  const hasPlan = hasValidPartnerPlan(pricing.data);
   const partnerPricing = pricing.data?.kind !== 'host' ? pricing.data : undefined;
 
   useEffect(() => {
@@ -85,7 +85,7 @@ export function ChoosePartnerPlan() {
       {(pricing.isError || (pricing.isSuccess && !partnerPricing)) && <Alert title="Unable to load plans">
         <Button type="button" variant="outline" size="sm" onClick={() => { void pricing.refetch(); }}>Try again</Button>
       </Alert>}
-      {!signingOut && pricing.isSuccess && partnerPricing && <PartnerPlanPicker pricing={partnerPricing} />}
+      {!signingOut && partnerPricing && <PartnerPlanPicker pricing={partnerPricing} />}
     </main>
   </div>;
 }

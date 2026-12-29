@@ -2,6 +2,7 @@
 
 import React, { useId, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -30,16 +31,22 @@ import {
   Clock,
   Trash2,
   Download,
+  Globe,
+  Lock,
 } from 'lucide-react';
 import { Spinner } from '@/components/ui/Spinner';
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
+import { ConfirmActionModal } from '@/components/ui/ConfirmActionModal';
+import { BackButton } from '@/components/ui/BackButton';
 import { PhoneInput } from '@/components/ui/PhoneInput';
 import { useAuth } from '@/features/authentication/context/AuthContext';
-import { dashboardPricingKey, formatPricingAmount, useDashboardPricing } from '@/features/pricing/useDashboardPricing';
+import { useSignupOptions } from '@/features/authentication/services/useSignupOptions';
+import { dashboardPricingKey, useDashboardPricing } from '@/features/pricing/useDashboardPricing';
+import { HostEventCreditsModal } from '@/features/pricing/HostEventCreditsModal';
 import { scrollToFirstFormError, preventNonNumericInput, getTodayDateString } from '@/lib/utils/formValidation';
 import { getFieldClass } from '@/lib/utils/formStyles';
-import { EVENT_CATEGORIES, GLOBAL_COUNTRIES, getStatesForCountry } from '@/lib/data/locations';
+import { EVENT_CATEGORIES, GLOBAL_COUNTRIES, getStatesForCountry, getCategoriesForFormat } from '@/lib/data/locations';
 
 export interface ProjectFormProps {
   mode: 'create' | 'edit';
@@ -63,16 +70,13 @@ export function ProjectForm({
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const submissionInProgress = useRef(false);
-  const checkoutDialog = useRef<HTMLDialogElement>(null);
-  const checkoutTitleId = useId();
-  const checkoutDescriptionId = useId();
   const [checkout, setCheckout] = useState<{ formData: FormData; price: string } | null>(null);
   const isDraftMode = mode === 'edit' && initialData?.status === 'draft';
   const isCreatedMode = mode === 'edit' && initialData?.status === 'created';
   const showHostPricing = !isCreatedMode && user?.user_type === 'CUSTOMER';
   const pricingQuery = useDashboardPricing(showHostPricing);
   const pricing = pricingQuery.data?.kind === 'host' ? pricingQuery.data : undefined;
-  const testPrice = pricing?.remaining_credits === 0 && Number(pricing.pricing.event_price) > 0
+  const requiredEventPrice = pricing?.remaining_credits === 0 && Number(pricing.pricing.event_price) > 0
     ? pricing.pricing.event_price
     : null;
   const canSubmitCreated = isCreatedMode || (user?.user_type !== 'VENDOR' && (!showHostPricing || Boolean(pricing)));
@@ -88,25 +92,36 @@ export function ProjectForm({
   const [fileError, setFileError] = useState<string | null>(null);
   const [localSubmitError, setLocalSubmitError] = useState<string | null>(null);
   const [deletingDocId, setDeletingDocId] = useState<string | null>(null);
+  const [pendingDocDelete, setPendingDocDelete] = useState<{ id: string; filename: string } | null>(null);
+  const [pendingSubmitAction, setPendingSubmitAction] = useState<{
+    status: 'draft' | 'created';
+    formData: FormData;
+    projectName: string;
+  } | null>(null);
 
   type FormTabId = 'basics' | 'location' | 'budget' | 'research';
-  const [activeFormTab, setActiveFormTab] = useState<FormTabId>('basics');
+  const searchParams = useSearchParams();
+  const initialTabParam = searchParams.get('tab');
+  const resolveTab = (param: string | null): FormTabId =>
+    param === 'location' || param === 'budget' || param === 'research' ? param : 'basics';
+  const [activeFormTab, setActiveFormTab] = useState<FormTabId>(() => resolveTab(initialTabParam));
+
+  React.useEffect(() => {
+    setActiveFormTab(resolveTab(initialTabParam));
+  }, [initialTabParam]);
   const formTabs: { id: FormTabId; label: string; fields: (keyof ProjectFormData)[] }[] = [
     {
       id: 'basics',
       label: '1. Event & Contact',
       fields: [
         'project_name',
-        'event_segment',
+        'event_format',
         'event_category',
-        'event_subcategory',
         'project_description',
+        'event_objective',
         'organiser_name',
-        'designation',
         'official_email',
         'contact_number',
-        'organiser_country',
-        'organiser_region',
       ],
     },
     {
@@ -118,10 +133,9 @@ export function ProjectForm({
         'event_city',
         'event_locality',
         'proposed_date',
+        'event_end_date',
         'duration',
         'expected_attendance',
-        'event_format',
-        'event_objective',
         'target_audience',
       ],
     },
@@ -133,16 +147,17 @@ export function ProjectForm({
     {
       id: 'research',
       label: '4. Research & Docs',
-      fields: ['research_objective', 'research_start_date', 'research_end_date'],
+      fields: ['research_objective'],
     },
   ];
 
   const initialServices =
     initialData?.required_services && initialData.required_services.length > 0
       ? initialData.required_services
-      : ['Research', 'Audience Surveys'];
+      : [];
 
   const [selectedServices, setSelectedServices] = useState<string[]>(initialServices);
+  const [pendingVisibility, setPendingVisibility] = useState<'public' | 'private' | null>(null);
 
   // Parse initial budget range if present (e.g. "50000 - 100000" or single exact "75000")
   const initialBudgetRaw = (initialData?.estimated_budget_range || '').trim();
@@ -174,25 +189,22 @@ export function ProjectForm({
   } = useForm<ProjectFormData>({
     resolver: zodResolver(projectFormSchema),
     defaultValues: {
-      status: initialData?.status ?? 'created',
+      status: initialData?.status === 'draft' ? 'draft' : 'created',
+      visibility: initialData?.visibility ?? 'public',
       project_name: initialData?.project_name ?? '',
-      event_segment: initialData?.event_segment ?? '',
       event_category: initialData?.event_category ?? '',
-      event_subcategory: initialData?.event_subcategory ?? '',
       project_description: initialData?.project_description ?? '',
       event_objective: initialData?.event_objective ?? '',
       organiser_name: initialData?.organiser_name ?? '',
-      designation: initialData?.designation ?? '',
       official_email: initialData?.official_email ?? '',
       contact_number: initialData?.contact_number ?? '',
-      organiser_country: initialData?.organiser_country || 'India',
-      organiser_region: initialData?.organiser_region ?? '',
       event_country: initialData?.event_country || 'India',
       event_state: initialData?.event_state ?? '',
       event_city: initialData?.event_city ?? '',
       event_locality: initialData?.event_locality ?? '',
       event_format: initialData?.event_format ?? '',
       proposed_date: initialData?.proposed_date ?? '',
+      event_end_date: initialData?.event_end_date ?? '',
       duration: initialData?.duration ?? '',
       expected_attendance:
         initialData?.expected_attendance !== undefined && initialData?.expected_attendance !== null
@@ -206,20 +218,21 @@ export function ProjectForm({
       currency: initialData?.currency ?? 'INR',
       required_services: initialServices,
       research_objective: initialData?.research_objective ?? '',
-      research_start_date: initialData?.research_start_date ?? '',
-      research_end_date: initialData?.research_end_date ?? '',
     },
   });
 
   const isExactBudget = watch('is_exact_budget');
-  const watchedOrganiserCountry = watch('organiser_country');
+  const watchedVisibility = watch('visibility') ?? 'public';
   const watchedEventCountry = watch('event_country');
-  const organiserStates = getStatesForCountry(watchedOrganiserCountry);
+  const watchedEventFormat = watch('event_format');
   const eventStates = getStatesForCountry(watchedEventCountry);
+  const formatCategories = getCategoriesForFormat(watchedEventFormat);
   const categoryOptions =
-    initialData?.event_category && !EVENT_CATEGORIES.includes(initialData.event_category)
-      ? [initialData.event_category, ...EVENT_CATEGORIES]
-      : EVENT_CATEGORIES;
+    initialData?.event_category &&
+    !formatCategories.includes(initialData.event_category) &&
+    !watchedEventFormat
+      ? [initialData.event_category, ...formatCategories]
+      : formatCategories;
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setFileError(null);
@@ -243,6 +256,23 @@ export function ProjectForm({
     setFiles((prev) => prev.filter((_, i) => i !== index));
   };
 
+  const signupOptionsQuery = useSignupOptions();
+  const masterServiceNames = React.useMemo(() => {
+    const names = new Set<string>();
+    const spCats = signupOptionsQuery.data?.partners?.service_providers?.categories ?? [];
+    const emCats = signupOptionsQuery.data?.partners?.event_managers?.categories ?? [];
+    for (const cat of [...spCats, ...emCats]) {
+      const trimmed = cat.name?.trim();
+      if (trimmed) names.add(trimmed);
+    }
+    // Preserve any previously saved selections even if removed/deactivated in Admin Portal.
+    for (const saved of selectedServices) {
+      const trimmed = saved?.trim();
+      if (trimmed) names.add(trimmed);
+    }
+    return Array.from(names).sort((a, b) => a.localeCompare(b));
+  }, [signupOptionsQuery.data, selectedServices]);
+
   const handleServiceToggle = (service: string) => {
     const updated = selectedServices.includes(service)
       ? selectedServices.filter((s) => s !== service)
@@ -254,25 +284,22 @@ export function ProjectForm({
   const buildFormData = (data: ProjectFormData, status: 'draft' | 'created'): FormData => {
     const fd = new FormData();
     fd.append('status', status);
+    fd.append('visibility', data.visibility || 'public');
     fd.append('project_name', data.project_name.trim());
 
-    if (data.event_segment) fd.append('event_segment', data.event_segment.trim());
     if (data.event_category) fd.append('event_category', data.event_category.trim());
-    if (data.event_subcategory) fd.append('event_subcategory', data.event_subcategory.trim());
     if (data.project_description) fd.append('project_description', data.project_description.trim());
     if (data.event_objective) fd.append('event_objective', data.event_objective.trim());
     if (data.organiser_name) fd.append('organiser_name', data.organiser_name.trim());
-    if (data.designation) fd.append('designation', data.designation.trim());
     if (data.official_email) fd.append('official_email', data.official_email.trim());
     if (data.contact_number) fd.append('contact_number', data.contact_number.trim());
-    if (data.organiser_country) fd.append('organiser_country', data.organiser_country.trim());
-    if (data.organiser_region) fd.append('organiser_region', data.organiser_region.trim());
     if (data.event_country) fd.append('event_country', data.event_country.trim());
     if (data.event_state) fd.append('event_state', data.event_state.trim());
     if (data.event_city) fd.append('event_city', data.event_city.trim());
     if (data.event_locality) fd.append('event_locality', data.event_locality.trim());
     if (data.event_format) fd.append('event_format', data.event_format.trim());
     if (data.proposed_date) fd.append('proposed_date', data.proposed_date);
+    if (data.event_end_date) fd.append('event_end_date', data.event_end_date);
     if (data.duration) fd.append('duration', data.duration.trim());
     if (data.expected_attendance !== undefined && data.expected_attendance !== null && data.expected_attendance !== '') {
       fd.append('expected_attendance', String(data.expected_attendance));
@@ -300,8 +327,6 @@ export function ProjectForm({
     fd.append('required_services', JSON.stringify(services));
 
     if (data.research_objective) fd.append('research_objective', data.research_objective.trim());
-    if (data.research_start_date) fd.append('research_start_date', data.research_start_date);
-    if (data.research_end_date) fd.append('research_end_date', data.research_end_date);
 
     files.forEach((f) => fd.append('supporting_documents', f));
 
@@ -313,12 +338,21 @@ export function ProjectForm({
     setLocalSubmitError(null);
     const data = getValues();
     if (!data.project_name || data.project_name.trim() === '') {
-      setLocalSubmitError('Project Name is required to save a draft.');
+      setLocalSubmitError('Event Name is required to save a draft.');
       const nameInput = document.querySelector<HTMLElement>('input[name="project_name"]');
       nameInput?.focus();
       return;
     }
     const formData = buildFormData(data, 'draft');
+    setPendingSubmitAction({
+      status: 'draft',
+      formData,
+      projectName: data.project_name.trim(),
+    });
+  };
+
+  const executeSaveDraft = async (formData: FormData) => {
+    if (submissionInProgress.current) return;
     submissionInProgress.current = true;
     try {
       await onSubmit(formData, 'draft');
@@ -339,22 +373,28 @@ export function ProjectForm({
   };
 
   const onSubmitCreated = async (data: ProjectFormData) => {
-    if (!canSubmitCreated || submissionInProgress.current || checkoutDialog.current?.open) return;
+    if (!canSubmitCreated || submissionInProgress.current || Boolean(checkout)) return;
     setLocalSubmitError(null);
     const formData = buildFormData(data, 'created');
-    if (testPrice) {
-      setCheckout({ formData, price: testPrice });
-      checkoutDialog.current?.showModal();
+    if (requiredEventPrice) {
+      setCheckout({ formData, price: requiredEventPrice });
       return;
     }
-    await submitCreated(formData);
+    setPendingSubmitAction({
+      status: 'created',
+      formData,
+      projectName: data.project_name.trim(),
+    });
   };
 
-  const continueWithoutPayment = () => {
-    if (!checkout || !checkoutDialog.current?.open) return;
-    checkout.formData.set('test_event_price', checkout.price);
-    checkoutDialog.current.close();
-    void submitCreated(checkout.formData);
+  const handleCreditsPurchased = async () => {
+    if (!checkout) return;
+    const pendingFormData = checkout.formData;
+    setCheckout(null);
+    if (showHostPricing) {
+      await queryClient.invalidateQueries({ queryKey: dashboardPricingKey(user) });
+    }
+    await submitCreated(pendingFormData);
   };
 
   const handleDeleteExistingDoc = async (docId: string) => {
@@ -392,12 +432,13 @@ export function ProjectForm({
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#E9DDE1]">
         <div className="flex items-center gap-3">
-          <Link
-            href={mode === 'edit' && initialData?.id ? `/projects/${initialData.id}` : '/projects'}
+          <BackButton
+            fallbackHref={mode === 'edit' && initialData?.id ? `/projects/${initialData.id}` : '/projects'}
+            aria-label="Go back"
             className="w-9 h-9 rounded-xl bg-white border border-[#E9DDE1] text-stone-600 hover:text-[#762D46] hover:border-[#762D46] flex items-center justify-center transition-colors shadow-xs"
           >
             <ArrowLeft className="w-4 h-4" />
-          </Link>
+          </BackButton>
           <div>
             <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#F4E5EA] text-[#762D46] mb-1">
               {mode === 'create' && (
@@ -457,7 +498,7 @@ export function ProjectForm({
 
       {showHostPricing && pricing && <Alert variant="info" title="Event credits" role="note">
         {pricing.remaining_credits} free {pricing.remaining_credits === 1 ? 'credit' : 'credits'} remaining.
-        {testPrice && ' Review the event price at checkout.'}
+        {requiredEventPrice && ' Add event credits via Razorpay to create your next event.'}
       </Alert>}
       {showHostPricing && pricingQuery.isError && <Alert variant="warning" title="Unable to refresh event pricing">
         <button type="button" className="underline" onClick={() => { void pricingQuery.refetch(); }}>Try again</button>
@@ -522,7 +563,7 @@ export function ProjectForm({
             <div className="md:col-span-2 space-y-1.5">
               <label className="text-xs font-semibold text-[#30232A] flex items-center justify-between">
                 <span>
-                  Project Name <span className="text-rose-500 font-bold ml-1">*</span>
+                  Event Name <span className="text-rose-500 font-bold ml-1">*</span>
                 </span>
               </label>
               <input
@@ -539,17 +580,29 @@ export function ProjectForm({
 
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-[#30232A]">
-                Event Segment {!isDraftMode && <span className="text-rose-500 font-bold ml-1">*</span>}
+                Event Format {!isDraftMode && <span className="text-rose-500 font-bold ml-1">*</span>}
               </label>
-              <input
-                type="text"
-                placeholder="e.g. B2B Corporate / Technology"
-                aria-invalid={Boolean(errors.event_segment)}
-                {...register('event_segment')}
-                className={getFieldClass(Boolean(errors.event_segment), 'text-xs sm:text-sm')}
-              />
-              {errors.event_segment && (
-                <p className="text-xs text-rose-600 font-medium mt-1 leading-tight">{errors.event_segment.message}</p>
+              <select
+                aria-invalid={Boolean(errors.event_format)}
+                {...register('event_format', {
+                  onChange: (e) => {
+                    const nextFormat = e.target.value;
+                    const allowed = getCategoriesForFormat(nextFormat);
+                    const currentCategory = watch('event_category');
+                    if (currentCategory && !allowed.includes(currentCategory)) {
+                      setValue('event_category', '');
+                    }
+                  },
+                })}
+                className={getFieldClass(Boolean(errors.event_format), 'text-xs sm:text-sm cursor-pointer')}
+              >
+                <option value="">Select event format</option>
+                <option value="Physical / In-Person">Physical / In-Person</option>
+                <option value="Virtual / Online">Virtual / Online</option>
+                <option value="Hybrid">Hybrid</option>
+              </select>
+              {errors.event_format && (
+                <p className="text-xs text-rose-600 font-medium mt-1 leading-tight">{errors.event_format.message}</p>
               )}
             </div>
 
@@ -574,40 +627,9 @@ export function ProjectForm({
               )}
             </div>
 
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-[#30232A]">
-                Event Subcategory <span className="text-stone-400 font-normal">(Optional)</span>
-              </label>
-              <input
-                type="text"
-                placeholder="e.g. AI & Cloud Infrastructure"
-                {...register('event_subcategory')}
-                className={getFieldClass(false, 'text-xs sm:text-sm')}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-[#30232A]">
-                Event Format {!isDraftMode && <span className="text-rose-500 font-bold ml-1">*</span>}
-              </label>
-              <select
-                aria-invalid={Boolean(errors.event_format)}
-                {...register('event_format')}
-                className={getFieldClass(Boolean(errors.event_format), 'text-xs sm:text-sm')}
-              >
-                <option value="">Select event format</option>
-                <option value="Physical / In-Person">Physical / In-Person</option>
-                <option value="Virtual / Online">Virtual / Online</option>
-                <option value="Hybrid">Hybrid</option>
-              </select>
-              {errors.event_format && (
-                <p className="text-xs text-rose-600 font-medium mt-1 leading-tight">{errors.event_format.message}</p>
-              )}
-            </div>
-
             <div className="md:col-span-2 space-y-1.5">
               <label className="text-xs font-semibold text-[#30232A]">
-                Project Description {!isDraftMode && <span className="text-rose-500 font-bold ml-1">*</span>}
+                Event Description <span className="text-stone-400 font-normal">(Optional)</span>
               </label>
               <textarea
                 rows={3}
@@ -623,7 +645,7 @@ export function ProjectForm({
 
             <div className="md:col-span-2 space-y-1.5">
               <label className="text-xs font-semibold text-[#30232A]">
-                Event Objective {!isDraftMode && <span className="text-rose-500 font-bold ml-1">*</span>}
+                Event Objective <span className="text-stone-400 font-normal">(Optional)</span>
               </label>
               <textarea
                 rows={2}
@@ -635,6 +657,81 @@ export function ProjectForm({
               {errors.event_objective && (
                 <p className="text-xs text-rose-600 font-medium mt-1 leading-tight">{errors.event_objective.message}</p>
               )}
+            </div>
+
+            {/* Event Marketplace Visibility Toggle (Public / Private) */}
+            <div className="md:col-span-2 rounded-2xl border border-[#E9DDE1] bg-[#FBF7F8] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <span
+                  className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
+                    watchedVisibility === 'public'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                      : 'bg-amber-50 border-amber-200 text-amber-800'
+                  }`}
+                >
+                  {watchedVisibility === 'public' ? (
+                    <Globe className="w-4 h-4" />
+                  ) : (
+                    <Lock className="w-4 h-4" />
+                  )}
+                </span>
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <p className="text-xs sm:text-sm font-bold text-[#30232A]">
+                      Event Visibility
+                    </p>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                        watchedVisibility === 'public'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-amber-100 text-amber-900'
+                      }`}
+                    >
+                      {watchedVisibility === 'public' ? 'Public' : 'Private'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#75666D] leading-relaxed">
+                    {watchedVisibility === 'public'
+                      ? 'Visible in the Event Marketplace so Service Providers and Event Managers can discover and send enquiries.'
+                      : 'Hidden from the Event Marketplace. Only vendors and partners you directly invite can view this event.'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="inline-flex items-center rounded-xl border border-[#E9DDE1] bg-white p-1 shrink-0 self-start sm:self-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (watchedVisibility !== 'public') {
+                      setPendingVisibility('public');
+                    }
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    watchedVisibility === 'public'
+                      ? 'bg-[#762D46] text-white shadow-xs'
+                      : 'text-[#594951] hover:bg-[#FAF0F4]'
+                  }`}
+                >
+                  <Globe className="w-3.5 h-3.5" />
+                  <span>Public</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (watchedVisibility !== 'private') {
+                      setPendingVisibility('private');
+                    }
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    watchedVisibility === 'private'
+                      ? 'bg-[#762D46] text-white shadow-xs'
+                      : 'text-[#594951] hover:bg-[#FAF0F4]'
+                  }`}
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>Private</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -665,18 +762,6 @@ export function ProjectForm({
 
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-[#30232A]">
-                Designation / Role <span className="text-stone-400 font-normal">(Optional)</span>
-              </label>
-              <input
-                type="text"
-                placeholder="e.g. Head of Events, Director"
-                {...register('designation')}
-                className={getFieldClass(false, 'text-xs sm:text-sm')}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-[#30232A]">
                 Official Email {!isDraftMode && <span className="text-rose-500 font-bold ml-1">*</span>}
               </label>
               <input
@@ -691,7 +776,7 @@ export function ProjectForm({
               )}
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-1.5 md:col-span-2">
               <Controller
                 name="contact_number"
                 control={control}
@@ -705,51 +790,6 @@ export function ProjectForm({
                   />
                 )}
               />
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-[#30232A]">
-                Organiser Country <span className="text-stone-400 font-normal">(Optional)</span>
-              </label>
-              <select
-                {...register('organiser_country', {
-                  onChange: () => setValue('organiser_region', ''),
-                })}
-                className={getFieldClass(false, 'text-xs sm:text-sm cursor-pointer')}
-              >
-                <option value="">-- Select Country --</option>
-                {GLOBAL_COUNTRIES.map((country) => (
-                  <option key={country} value={country}>
-                    {country}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-[#30232A]">
-                Organiser State / Region <span className="text-stone-400 font-normal">(Optional)</span>
-              </label>
-              {organiserStates.length > 0 ? (
-                <select
-                  {...register('organiser_region')}
-                  className={getFieldClass(false, 'text-xs sm:text-sm cursor-pointer')}
-                >
-                  <option value="">-- Select State / Region --</option>
-                  {organiserStates.map((st) => (
-                    <option key={st} value={st}>
-                      {st}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <input
-                  type="text"
-                  placeholder="Enter state or region"
-                  {...register('organiser_region')}
-                  className={getFieldClass(false, 'text-xs sm:text-sm')}
-                />
-              )}
             </div>
           </div>
         </div>
@@ -766,7 +806,10 @@ export function ProjectForm({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-[#30232A]">
-                Event Country {!isDraftMode && <span className="text-rose-500 font-bold ml-1">*</span>}
+                Event Country{' '}
+                <span className="text-stone-400 font-normal">
+                  {watchedEventFormat === 'Virtual / Online' ? '(Optional)' : '(Optional at creation)'}
+                </span>
               </label>
               <select
                 aria-invalid={Boolean(errors.event_country)}
@@ -789,7 +832,10 @@ export function ProjectForm({
 
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-[#30232A]">
-                Event City {!isDraftMode && <span className="text-rose-500 font-bold ml-1">*</span>}
+                Event City{' '}
+                <span className="text-stone-400 font-normal">
+                  {watchedEventFormat === 'Virtual / Online' ? '(Optional)' : '(Optional at creation)'}
+                </span>
               </label>
               <input
                 type="text"
@@ -864,6 +910,22 @@ export function ProjectForm({
               />
               {errors.proposed_date && (
                 <p className="text-xs text-rose-600 font-medium mt-1 leading-tight">{errors.proposed_date.message}</p>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-[#30232A]">
+                Event End Date <span className="text-stone-400 font-normal">(Optional)</span>
+              </label>
+              <input
+                type="date"
+                min={watch('proposed_date') || (mode === 'create' ? minDate : undefined)}
+                aria-invalid={Boolean(errors.event_end_date)}
+                {...register('event_end_date')}
+                className={getFieldClass(Boolean(errors.event_end_date), 'text-xs sm:text-sm')}
+              />
+              {errors.event_end_date && (
+                <p className="text-xs text-rose-600 font-medium mt-1 leading-tight">{errors.event_end_date.message}</p>
               )}
             </div>
 
@@ -1014,34 +1076,49 @@ export function ProjectForm({
               <label className="text-xs font-semibold text-[#30232A]">
                 Required Services / Workstreams
               </label>
-              <div className="flex flex-wrap gap-2 pt-1">
-                {[
-                  'Research',
-                  'Audience Surveys',
-                  'Venue Sourcing',
-                  'Catering & Hospitality',
-                  'Audio Visual & Production',
-                  'Marketing & Promotion',
-                  'Security & Permitting',
-                  'Logistics & Transport',
-                ].map((svc) => {
-                  const isSelected = selectedServices.includes(svc);
-                  return (
-                    <button
-                      key={svc}
-                      type="button"
-                      onClick={() => handleServiceToggle(svc)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-all cursor-pointer ${
-                        isSelected
-                          ? 'bg-[#762D46] text-white border-[#762D46] shadow-xs'
-                          : 'bg-[#FBF7F8] text-stone-600 border-[#E9DDE1] hover:bg-[#F4E5EA]/40'
-                      }`}
-                    >
-                      {svc}
-                    </button>
-                  );
-                })}
-              </div>
+              {signupOptionsQuery.isPending && masterServiceNames.length === 0 ? (
+                <div className="flex items-center gap-2 py-2 text-xs text-[#75666D]">
+                  <Spinner size="sm" />
+                  <span>Loading services from master catalog...</span>
+                </div>
+              ) : signupOptionsQuery.isError && masterServiceNames.length === 0 ? (
+                <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                  <span>Unable to load services list.</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void signupOptionsQuery.refetch();
+                    }}
+                    className="font-semibold underline cursor-pointer"
+                  >
+                    Try again
+                  </button>
+                </div>
+              ) : masterServiceNames.length === 0 ? (
+                <p className="text-xs text-[#75666D]">
+                  No active services configured in the admin portal yet.
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {masterServiceNames.map((svc) => {
+                    const isSelected = selectedServices.includes(svc);
+                    return (
+                      <button
+                        key={svc}
+                        type="button"
+                        onClick={() => handleServiceToggle(svc)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-all cursor-pointer ${
+                          isSelected
+                            ? 'bg-[#762D46] text-white border-[#762D46] shadow-xs'
+                            : 'bg-[#FBF7F8] text-stone-600 border-[#E9DDE1] hover:bg-[#F4E5EA]/40'
+                        }`}
+                      >
+                        {svc}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -1058,7 +1135,7 @@ export function ProjectForm({
           <div className="space-y-6">
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-[#30232A]">
-                Research Objective {!isDraftMode && <span className="text-rose-500 font-bold ml-1">*</span>}
+                Research Objective <span className="text-stone-400 font-normal">(Optional)</span>
               </label>
               <textarea
                 rows={3}
@@ -1070,40 +1147,6 @@ export function ProjectForm({
               {errors.research_objective && (
                 <p className="text-xs text-rose-600 font-medium mt-1 leading-tight">{errors.research_objective.message}</p>
               )}
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-[#30232A]">
-                  Research Window Start Date <span className="text-stone-400 font-normal">(Optional)</span>
-                </label>
-                <input
-                  type="date"
-                  min={mode === 'create' ? minDate : undefined}
-                  aria-invalid={Boolean(errors.research_start_date)}
-                  {...register('research_start_date')}
-                  className={getFieldClass(Boolean(errors.research_start_date), 'text-xs sm:text-sm')}
-                />
-                {errors.research_start_date && (
-                  <p className="text-xs text-rose-600 font-medium mt-1 leading-tight">{errors.research_start_date.message}</p>
-                )}
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-[#30232A]">
-                  Research Window End Date <span className="text-stone-400 font-normal">(Optional)</span>
-                </label>
-                <input
-                  type="date"
-                  min={watch('research_start_date') || (mode === 'create' ? minDate : undefined)}
-                  aria-invalid={Boolean(errors.research_end_date)}
-                  {...register('research_end_date')}
-                  className={getFieldClass(Boolean(errors.research_end_date), 'text-xs sm:text-sm')}
-                />
-                {errors.research_end_date && (
-                  <p className="text-xs text-rose-600 font-medium mt-1 leading-tight">{errors.research_end_date.message}</p>
-                )}
-              </div>
             </div>
           </div>
         </div>
@@ -1157,7 +1200,12 @@ export function ProjectForm({
                           <button
                             type="button"
                             disabled={deletingDocId === doc.id}
-                            onClick={() => handleDeleteExistingDoc(doc.id)}
+                            onClick={() =>
+                              setPendingDocDelete({
+                                id: doc.id,
+                                filename: doc.original_filename,
+                              })
+                            }
                             className="p-1.5 text-stone-400 hover:text-red-600 hover:bg-red-50 rounded-md transition-colors cursor-pointer disabled:opacity-50"
                             title="Delete this document"
                           >
@@ -1271,12 +1319,12 @@ export function ProjectForm({
           </div>
 
           <div className="flex items-center gap-3">
-            <Link
-              href={mode === 'edit' && initialData?.id ? `/projects/${initialData.id}` : '/projects'}
+            <BackButton
+              fallbackHref={mode === 'edit' && initialData?.id ? `/projects/${initialData.id}` : '/projects'}
               className="px-4 py-2.5 rounded-xl bg-white border border-[#E9DDE1] text-stone-700 hover:bg-stone-50 text-xs font-semibold shadow-xs transition-colors"
             >
               Cancel
-            </Link>
+            </BackButton>
             {!isCreatedMode && (
               <button
                 type="button"
@@ -1303,26 +1351,167 @@ export function ProjectForm({
           </div>
         </div>
       </form>
-      <dialog
-        ref={checkoutDialog}
-        aria-labelledby={checkoutTitleId}
-        aria-describedby={checkoutDescriptionId}
-        className="m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border border-[#E9DDE1] bg-white p-6 text-[#30232A] shadow-xl backdrop:bg-black/50"
-        onClose={(event) => { if (!event.currentTarget.open) setCheckout(null); }}
-      >
-        <h2 id={checkoutTitleId} className="text-lg font-bold">Event checkout</h2>
-        <p id={checkoutDescriptionId} className="mt-2 text-sm text-[#75666D]">
-          You’ve used your free event credits. This checkout is in test mode, so no money will be charged.
-        </p>
-        {checkout && <div className="mt-5 flex items-center justify-between rounded-xl bg-[#F8EFF2] px-4 py-3">
-          <span className="text-sm font-medium">Price for this event</span>
-          <strong className="text-lg text-[#421827]">{formatPricingAmount(checkout.price)}</strong>
-        </div>}
-        <div className="mt-6 flex flex-wrap justify-end gap-2">
-          <Button variant="outline" onClick={() => checkoutDialog.current?.close()}>Back to event</Button>
-          <Button disabled={!checkout} onClick={continueWithoutPayment}>Continue without payment</Button>
+
+      {/* Visibility Toggle Confirmation Modal */}
+      {pendingVisibility && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="visibility-confirm-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fadeIn"
+        >
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-[#E9DDE1] space-y-4 text-left">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span
+                  className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
+                    pendingVisibility === 'private'
+                      ? 'bg-amber-50 border-amber-200 text-amber-800'
+                      : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                  }`}
+                >
+                  {pendingVisibility === 'private' ? (
+                    <Lock className="w-4 h-4" />
+                  ) : (
+                    <Globe className="w-4 h-4" />
+                  )}
+                </span>
+                <h3
+                  id="visibility-confirm-title"
+                  className="text-base font-bold text-[#30232A]"
+                >
+                  {pendingVisibility === 'private'
+                    ? 'Make this event Private?'
+                    : 'Make this event Public?'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingVisibility(null)}
+                aria-label="Close confirmation dialog"
+                className="p-1.5 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs sm:text-sm text-[#594951] leading-relaxed">
+              {pendingVisibility === 'private'
+                ? 'Private events are hidden from the Event Marketplace. Vendors and Event Managers will not be able to discover or send marketplace enquiries for this event — only partners you invite directly can see it.'
+                : 'Public events are listed in the Event Marketplace so Service Providers and Event Managers can discover your event and send enquiries.'}
+            </p>
+
+            <div className="flex justify-end gap-2.5 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setPendingVisibility(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  setValue('visibility', pendingVisibility, { shouldDirty: true });
+                  setPendingVisibility(null);
+                }}
+              >
+                {pendingVisibility === 'private' ? 'Yes, Make Private' : 'Yes, Make Public'}
+              </Button>
+            </div>
+          </div>
         </div>
-      </dialog>
+      )}
+
+      {/* Delete Supporting Document Confirmation Modal */}
+      <ConfirmActionModal
+        open={Boolean(pendingDocDelete)}
+        variant="danger"
+        title="Delete document?"
+        description={
+          <>
+            Are you sure you want to permanently delete{' '}
+            <strong className="text-[#30232A]">{pendingDocDelete?.filename}</strong>? This action
+            cannot be undone.
+          </>
+        }
+        confirmLabel="Yes, Delete Document"
+        isLoading={Boolean(pendingDocDelete && deletingDocId === pendingDocDelete.id)}
+        onCancel={() => setPendingDocDelete(null)}
+        onConfirm={async () => {
+          if (!pendingDocDelete) return;
+          const docId = pendingDocDelete.id;
+          await handleDeleteExistingDoc(docId);
+          setPendingDocDelete(null);
+        }}
+      />
+
+      {/* Save / Create Event Confirmation Modal */}
+      <ConfirmActionModal
+        open={Boolean(pendingSubmitAction)}
+        variant="primary"
+        title={
+          pendingSubmitAction?.status === 'draft'
+            ? 'Save event as draft?'
+            : isCreatedMode
+              ? 'Save event changes?'
+              : 'Create this event?'
+        }
+        description={
+          pendingSubmitAction?.status === 'draft' ? (
+            <>
+              Save <strong className="text-[#30232A]">{pendingSubmitAction.projectName}</strong> as
+              a draft? You can continue editing and publish it later.
+            </>
+          ) : isCreatedMode ? (
+            <>
+              Save your changes to{' '}
+              <strong className="text-[#30232A]">{pendingSubmitAction?.projectName}</strong>?
+            </>
+          ) : (
+            <>
+              Create the event{' '}
+              <strong className="text-[#30232A]">{pendingSubmitAction?.projectName}</strong> with
+              visibility set to{' '}
+              <strong className="text-[#30232A]">
+                {watchedVisibility === 'private' ? 'Private' : 'Public'}
+              </strong>
+              ?
+            </>
+          )
+        }
+        confirmLabel={
+          pendingSubmitAction?.status === 'draft'
+            ? 'Yes, Save Draft'
+            : isCreatedMode
+              ? 'Yes, Save Changes'
+              : 'Yes, Create Event'
+        }
+        isLoading={isSubmitting}
+        onCancel={() => setPendingSubmitAction(null)}
+        onConfirm={async () => {
+          if (!pendingSubmitAction) return;
+          const action = pendingSubmitAction;
+          setPendingSubmitAction(null);
+          if (action.status === 'draft') {
+            await executeSaveDraft(action.formData);
+          } else {
+            await submitCreated(action.formData);
+          }
+        }}
+      />
+
+      <HostEventCreditsModal
+        open={Boolean(checkout)}
+        unitPrice={checkout?.price ?? '0'}
+        onClose={() => setCheckout(null)}
+        onSuccess={async () => {
+          await handleCreditsPurchased();
+        }}
+      />
     </div>
   );
 }

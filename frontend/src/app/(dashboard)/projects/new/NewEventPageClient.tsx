@@ -10,6 +10,7 @@ import { useAuth } from '@/features/authentication/context/AuthContext';
 import { isPartnerAccount } from '@/features/pricing/plan-routing';
 import { projectClientService } from '@/features/projects/services/projectClientService';
 import { ProjectForm } from '@/features/projects/components/ProjectForm';
+import { PendingReviewsBanner } from '@/features/vendors/components/PendingReviewsBanner';
 
 export default function NewEventPageClient() {
   const router = useRouter();
@@ -63,12 +64,15 @@ export default function NewEventPageClient() {
   );
 
   return (
-    <ProjectForm
-      key={formVersion}
-      mode="create"
-      onSubmit={handleCreateProject}
-      isSubmitting={isSubmitting}
-      submitError={submitError}
-    />
+    <div className="space-y-5">
+      <PendingReviewsBanner />
+      <ProjectForm
+        key={formVersion}
+        mode="create"
+        onSubmit={handleCreateProject}
+        isSubmitting={isSubmitting}
+        submitError={submitError}
+      />
+    </div>
   );
 }

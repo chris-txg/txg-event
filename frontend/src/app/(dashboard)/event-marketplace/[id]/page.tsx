@@ -7,6 +7,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
+import { ConfirmActionModal } from '@/components/ui/ConfirmActionModal';
+import { BackButton } from '@/components/ui/BackButton';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { Spinner } from '@/components/ui/Spinner';
@@ -14,12 +16,14 @@ import { APP_ROUTES, BFF_ENDPOINTS } from '@/config/endpoints';
 import { useAuth } from '@/features/authentication/context/AuthContext';
 import type { PartnerCategory } from '@/features/authentication/types/auth.types';
 import { isPartnerAccount } from '@/features/pricing/plan-routing';
+import { BudgetTierBadge } from '@/features/projects/components/BudgetTierBadge';
 import type { MarketplaceEventDetail, MarketplaceQuota, MarketplaceSubmission } from '@/features/projects/types/marketplace.types';
 import type { EventVendorStatus } from '@/features/vendors/types/vendor.types';
 import { bffFetch } from '@/lib/api/bff-client';
 import { FORM_INPUT_BASE, FORM_INPUT_VALID } from '@/lib/utils/formValidation';
 
 const dateFormatter = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeZone: 'UTC' });
+const subscriptionDateFormatter = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeZone: 'Asia/Kolkata' });
 const assignmentLabels: Record<EventVendorStatus, string> = {
   SHORTLISTED: 'Shortlisted',
   INQUIRY_SENT: 'Enquiry sent',
@@ -39,15 +43,20 @@ async function loadMarketplaceData<T>(endpoint: string, signal: AbortSignal, mes
 
 function EventDetails({ event }: { event: MarketplaceEventDetail }) {
   const location = [event.event_locality, event.event_city, event.event_state, event.event_country].filter(Boolean).join(', ');
-  const budget = [event.currency, event.estimated_budget_range].filter(Boolean).join(' ');
   const classification = [event.event_segment, event.event_category, event.event_subcategory].filter(Boolean).join(' / ');
-  const details = [
-    { label: 'Location', value: location },
-    { label: 'Proposed date', value: event.proposed_date && dateFormatter.format(new Date(event.proposed_date)) },
-    { label: 'Estimated budget', value: event.estimated_budget_range && budget },
-    { label: 'Expected attendance', value: event.expected_attendance },
-    { label: 'Event format', value: event.event_format },
-    { label: 'Duration', value: event.duration },
+  const details: Array<{ label: string; value: React.ReactNode }> = [
+    { label: 'Location', value: location || 'To be confirmed' },
+    {
+      label: 'Proposed date',
+      value: event.proposed_date ? dateFormatter.format(new Date(event.proposed_date)) : 'To be confirmed',
+    },
+    {
+      label: 'Estimated budget',
+      value: <BudgetTierBadge budgetRange={event.estimated_budget_range} />,
+    },
+    { label: 'Expected attendance', value: event.expected_attendance || 'To be confirmed' },
+    { label: 'Event format', value: event.event_format || 'To be confirmed' },
+    { label: 'Duration', value: event.duration || 'To be confirmed' },
   ];
 
   return (
@@ -63,7 +72,7 @@ function EventDetails({ event }: { event: MarketplaceEventDetail }) {
         {details.map(({ label, value }) => (
           <div key={label} className="min-w-0">
             <dt className="font-medium text-muted">{label}</dt>
-            <dd className="mt-0.5 break-words">{value || 'To be confirmed'}</dd>
+            <dd className="mt-0.5 break-words">{value}</dd>
           </div>
         ))}
       </dl>
@@ -117,6 +126,7 @@ function EnquiryForm({
           required={!hasQuotation} disabled={pending}
           onChange={() => setValidationError('')}
           className={`${FORM_INPUT_BASE} ${FORM_INPUT_VALID} resize-y`} />
+        <p className="text-xs text-muted">Share email addresses and phone numbers directly in chat.</p>
       </div>
       <label className="flex items-center gap-2 text-sm font-medium text-burgundy-deep">
         <input type="checkbox" checked={hasQuotation} disabled={pending || !eventCurrency}
@@ -141,13 +151,15 @@ function EventEnquiryPanel({ event, userId, categories }: {
 }) {
   const queryClient = useQueryClient();
   const [error, setError] = useState('');
+  const [pendingPayload, setPendingPayload] = useState<EnquiryPayload | null>(null);
   const quotaKey = ['event-marketplace-quota', userId] as const;
   const detailKey = ['event-marketplace-detail', userId, event.id] as const;
   const quota = useQuery({
     queryKey: quotaKey,
     queryFn: ({ signal }) => loadMarketplaceData<MarketplaceQuota>(
-      BFF_ENDPOINTS.EVENT_MARKETPLACE_QUOTA, signal, 'Unable to load your monthly allowance.',
+      BFF_ENDPOINTS.EVENT_MARKETPLACE_QUOTA, signal, 'Unable to load your plan allowance.',
     ),
+    refetchOnMount: 'always',
   });
 
   async function markAssigned(assignmentId: string, status: EventVendorStatus) {
@@ -168,6 +180,7 @@ function EventEnquiryPanel({ event, userId, categories }: {
       { method: 'POST', body: JSON.stringify(payload) },
     ),
     onSuccess: async result => {
+      setPendingPayload(null);
       if (result.ok && result.data) {
         await queryClient.cancelQueries({ queryKey: quotaKey });
         queryClient.setQueryData(quotaKey, result.data.quota);
@@ -199,8 +212,8 @@ function EventEnquiryPanel({ event, userId, categories }: {
           <p className="font-semibold">
             {quota.data.remaining === null ? 'Unlimited enquiries' : `${quota.data.remaining} of ${quota.data.monthly_limit} enquiries remaining`}
           </p>
-          {quota.data.remaining !== null && (
-            <p className="mt-1 text-xs text-muted">Resets {dateFormatter.format(new Date(quota.data.period_end.slice(0, 10)))}</p>
+          {quota.data.remaining !== null && quota.data.period_end && (
+            <p className="mt-1 text-xs text-muted">Current plan period ends {subscriptionDateFormatter.format(new Date(quota.data.period_end))}</p>
           )}
         </div>
       )}
@@ -218,21 +231,49 @@ function EventEnquiryPanel({ event, userId, categories }: {
         </div>
       )}
       {quota.isPending ? (
-        <Spinner className="py-4" aria-label="Loading monthly allowance" />
+        <Spinner className="py-4" aria-label="Loading plan allowance" />
       ) : quota.isError ? (
-        <Alert title="Unable to load your monthly allowance">
+        <Alert title="Unable to load your plan allowance">
           <Button variant="outline" size="sm" onClick={() => { void quota.refetch(); }}>Retry</Button>
         </Alert>
       ) : !event.already_assigned && (
         !quota.data.has_active_plan ? (
           <Alert variant="info">An active partner plan is required to send an enquiry.</Alert>
         ) : quota.data.remaining === 0 ? (
-          <Alert variant="info">You’ve used your monthly enquiry allowance.</Alert>
+          <Alert variant="info">You’ve used your enquiry allowance for this subscription period.</Alert>
         ) : (
           <EnquiryForm currency={event.currency} categories={categories} pending={submission.isPending}
-            error={error} onSubmit={payload => { setError(''); submission.mutate(payload); }} />
+            error={error} onSubmit={payload => { setError(''); setPendingPayload(payload); }} />
         )
       )}
+
+      <ConfirmActionModal
+        open={Boolean(pendingPayload)}
+        variant="primary"
+        title={pendingPayload?.quoted_amount ? 'Send quotation to event host?' : 'Send enquiry to event host?'}
+        description={
+          <>
+            Are you sure you want to send your{' '}
+            {pendingPayload?.quoted_amount
+              ? `quotation (${event.currency} ${Number(pendingPayload.quoted_amount).toLocaleString('en-IN')})`
+              : 'enquiry'}{' '}
+            for <strong className="text-[#30232A]">{event.project_name}</strong>?
+          </>
+        }
+        note={
+          quota.data?.remaining !== null && quota.data?.remaining !== undefined
+            ? `This will use 1 of your ${quota.data.remaining} remaining enquiries for this plan period.`
+            : undefined
+        }
+        confirmLabel={pendingPayload?.quoted_amount ? 'Yes, Send Quotation' : 'Yes, Send Enquiry'}
+        isLoading={submission.isPending}
+        onCancel={() => setPendingPayload(null)}
+        onConfirm={() => {
+          if (pendingPayload) {
+            submission.mutate(pendingPayload);
+          }
+        }}
+      />
     </section>
   );
 }
@@ -256,13 +297,13 @@ export default function EventMarketplaceDetailPage() {
 
   return (
     <div className="max-w-6xl space-y-5">
-      <Link
-        href={APP_ROUTES.EVENT_MARKETPLACE}
+      <BackButton
+        fallbackHref={APP_ROUTES.EVENT_MARKETPLACE}
         className="inline-flex items-center gap-2 rounded-md text-sm font-semibold text-burgundy hover:underline focus-visible:outline-2 focus-visible:outline-burgundy"
       >
         <ArrowLeft className="size-4" aria-hidden="true" />
-        Back to Event Marketplace
-      </Link>
+        Back
+      </BackButton>
       {event.isPending ? (
         <Spinner className="py-12" aria-label="Loading event details" />
       ) : event.isError ? (

@@ -3,7 +3,7 @@
 import React, { useState, useMemo, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import {
   Store,
   Search,
@@ -18,7 +18,13 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { vendorClientService } from '@/features/vendors/services/vendorClientService';
-import type { VendorDirectoryFilters } from '@/features/vendors/types/vendor.types';
+import type {
+  EventVendorAssignment,
+  EventVendorBudgetSummary,
+  VendorDirectoryFilters,
+} from '@/features/vendors/types/vendor.types';
+import { BudgetAllocationBar } from '@/features/vendors/components/BudgetAllocationBar';
+import { PartnerRatingBadge } from '@/features/vendors/components/PartnerRatingBadge';
 import type { PaginatedResponse } from '@/features/surveys/types/survey.types';
 import type { BffResponse } from '@/lib/api/bff-client';
 import { useSignupOptions } from '@/features/authentication/services/useSignupOptions';
@@ -104,6 +110,35 @@ function VendorsMarketplaceContent() {
   const searchParams = useSearchParams();
   const initialCity = searchParams.get('city') || '';
   const initialCategory = searchParams.get('category') || '';
+  const contextProjectId = searchParams.get('projectId') || '';
+
+  const getVendorDetailHref = (id: string) =>
+    contextProjectId
+      ? `${APP_ROUTES.VENDOR_DETAIL(id)}?projectId=${encodeURIComponent(contextProjectId)}`
+      : APP_ROUTES.VENDOR_DETAIL(id);
+
+  const { data: budgetSummary } = useQuery<EventVendorBudgetSummary | null>({
+    queryKey: ['project-vendor-budget', contextProjectId],
+    queryFn: async () => {
+      const res = await vendorClientService.getProjectVendorBudgetSummary(contextProjectId);
+      return res.ok && res.data ? res.data : null;
+    },
+    enabled: Boolean(contextProjectId),
+    staleTime: 0,
+    refetchOnMount: 'always',
+  });
+
+  const { data: projectAssignments = [] } = useQuery<EventVendorAssignment[]>({
+    queryKey: ['project-vendors', contextProjectId],
+    queryFn: async () => {
+      const res = await vendorClientService.getProjectVendors(contextProjectId);
+      if (!res.ok || !res.data) return [];
+      return Array.isArray(res.data) ? res.data : res.data.results ?? [];
+    },
+    enabled: Boolean(contextProjectId),
+    staleTime: 0,
+    refetchOnMount: 'always',
+  });
 
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState(initialCategory);
@@ -170,6 +205,15 @@ function VendorsMarketplaceContent() {
         </Link>
       </div>
 
+      {/* Project Budget Allocation Bar (only shown when navigating from Event Journey or Vendors & Budget) */}
+      {contextProjectId && budgetSummary && (
+        <BudgetAllocationBar
+          summary={budgetSummary}
+          assignments={projectAssignments}
+          showProjectName
+        />
+      )}
+
       {/* Filters Bar */}
       <div className="bg-white rounded-2xl border border-[#E9DDE1] p-4 shadow-xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="relative">
@@ -234,9 +278,15 @@ function VendorsMarketplaceContent() {
                 <div className="space-y-3">
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#FAF0F4] text-[#762D46] border border-[#E9DDE1]">
-                        {vendor.category_display || 'No service categories listed'}
-                      </span>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#FAF0F4] text-[#762D46] border border-[#E9DDE1]">
+                          {vendor.category_display || 'No service categories listed'}
+                        </span>
+                        <PartnerRatingBadge
+                          averageRating={vendor.average_rating}
+                          ratingCount={vendor.rating_count}
+                        />
+                      </div>
                       <h3 className="text-base font-bold text-[#30232A] mt-2 flex items-center gap-1.5">
                         <span>{vendor.business_name}</span>
                         {vendor.is_verified_vendor && (
@@ -287,7 +337,7 @@ function VendorsMarketplaceContent() {
                     {vendor.service_radius_km} km radius
                   </span>
                   <Link
-                    href={APP_ROUTES.VENDOR_DETAIL(vendor.id)}
+                    href={getVendorDetailHref(vendor.id)}
                     className="inline-flex items-center gap-1 text-xs font-bold text-[#762D46] hover:text-[#542037]"
                   >
                     <span>View & Inquire</span>
@@ -304,28 +354,45 @@ function VendorsMarketplaceContent() {
         <DirectoryResults title="Event Managers" label="event managers" query={managers}>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {eventManagers.map((manager) => (
-              <article key={manager.id} className="bg-white rounded-2xl border border-[#E9DDE1] p-5 shadow-xs space-y-3">
-                <h3 className="text-base font-bold text-[#30232A]">{manager.business_name}</h3>
-                {manager.description && (
-                  <p className="text-xs text-[#75666D] whitespace-pre-wrap wrap-break-word leading-relaxed">
-                    {manager.description}
-                  </p>
-                )}
-                {manager.city && (
-                  <p className="flex items-center gap-1 text-xs text-stone-600">
-                    <MapPin className="w-3.5 h-3.5 text-[#A84A63]" />
-                    {manager.city}
-                  </p>
-                )}
-                {manager.categories.length > 0 && (
-                  <ul aria-label="Categories" className="flex flex-wrap gap-1.5">
-                    {manager.categories.map((item) => (
-                      <li key={item.id} className="rounded-full border border-[#E9DDE1] bg-[#FAF0F4] px-2.5 py-0.5 text-[11px] font-semibold text-[#762D46]">
-                        {item.name}
-                      </li>
-                    ))}
-                  </ul>
-                )}
+              <article key={manager.id} className="bg-white rounded-2xl border border-[#E9DDE1] p-5 shadow-xs hover:shadow-md transition-all flex flex-col justify-between space-y-4">
+                <div className="space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <h3 className="text-base font-bold text-[#30232A]">{manager.business_name}</h3>
+                    <PartnerRatingBadge
+                      averageRating={manager.average_rating}
+                      ratingCount={manager.rating_count}
+                    />
+                  </div>
+                  {manager.description && (
+                    <p className="text-xs text-[#75666D] whitespace-pre-wrap wrap-break-word leading-relaxed line-clamp-2">
+                      {manager.description}
+                    </p>
+                  )}
+                  {manager.city && (
+                    <p className="flex items-center gap-1 text-xs text-stone-600">
+                      <MapPin className="w-3.5 h-3.5 text-[#A84A63]" />
+                      {manager.city}
+                    </p>
+                  )}
+                  {manager.categories.length > 0 && (
+                    <ul aria-label="Categories" className="flex flex-wrap gap-1.5">
+                      {manager.categories.map((item) => (
+                        <li key={item.id} className="rounded-full border border-[#E9DDE1] bg-[#FAF0F4] px-2.5 py-0.5 text-[11px] font-semibold text-[#762D46]">
+                          {item.name}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+                <div className="pt-3 border-t border-[#F8EFF2] flex items-center justify-end">
+                  <Link
+                    href={getVendorDetailHref(manager.id)}
+                    className="inline-flex items-center gap-1 text-xs font-bold text-[#762D46] hover:text-[#542037]"
+                  >
+                    <span>View &amp; Inquire</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
               </article>
             ))}
           </div>
@@ -387,6 +454,13 @@ function VendorsMarketplaceContent() {
                       <BadgeCheck className="w-4 h-4 text-emerald-600 shrink-0" />
                     )}
                   </div>
+                  <div className="flex items-center gap-1.5">
+                    <strong>Rating:</strong>
+                    <PartnerRatingBadge
+                      averageRating={v.average_rating}
+                      ratingCount={v.rating_count}
+                    />
+                  </div>
                   <p>
                     <strong>Categories:</strong> {v.category_display || 'None listed'}
                   </p>
@@ -405,7 +479,7 @@ function VendorsMarketplaceContent() {
                       <span>{v.website}</span>
                     </p>
                   )}
-                  <Link href={APP_ROUTES.VENDOR_DETAIL(v.id)} className="block pt-2">
+                  <Link href={getVendorDetailHref(v.id)} className="block pt-2">
                     <Button variant="primary" size="sm" className="w-full">
                       View & Inquire
                     </Button>

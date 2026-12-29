@@ -43,8 +43,16 @@ def generate_survey_ai_insight_task(
         return False
 
     insight, _ = SurveyAIInsight.objects.get_or_create(survey=survey)
+    if insight.status not in (SurveyAIInsight.Status.PENDING, SurveyAIInsight.Status.PROCESSING):
+        logger.info(
+            "Survey AI insight task skipped for survey %s because status is already %s.",
+            survey_id,
+            insight.status,
+        )
+        return False
+
     held = int(insight.pending_credits_held or 0)
-    if held_credits is not None:
+    if held_credits is not None and held > 0:
         held = max(held, int(held_credits))
     actor = survey.created_by
 
@@ -120,6 +128,16 @@ def generate_survey_ai_insight_task(
             config, stats_context, response_samples, metrics
         )
 
+        # If the user cancelled while the LLM call was in flight, do not overwrite
+        insight.refresh_from_db(fields=["status", "pending_credits_held"])
+        if insight.status != SurveyAIInsight.Status.PROCESSING:
+            logger.info(
+                "Survey AI insight generation discarded for survey %s (status changed to %s).",
+                survey_id,
+                insight.status,
+            )
+            return False
+
         calc = calculate_weighted_credits(metrics)
         settle_credits(
             survey.id,
@@ -149,6 +167,17 @@ def generate_survey_ai_insight_task(
         metrics["elapsed_ms"] = elapsed_ms(started)
         record_request(metrics)
         logger.info("Successfully generated SurveyAIInsight for survey %s", survey_id)
+        from accounts.models import NotificationCategory
+        from accounts.notifications import create_notification
+
+        create_notification(
+            recipient=survey.created_by,
+            category=NotificationCategory.SURVEY,
+            title=f"AI Executive Insights ready: {survey.title}",
+            message=f"Feasibility score {insight.feasibility_score}/100 ({insight.feasibility_verdict}). Click to view the full AI report.",
+            link=f"/surveys?tab=analytics&surveyId={survey.id}",
+            metadata={"survey_id": str(survey.id)},
+        )
         return True
 
     except llm.ProviderError as exc:
@@ -171,6 +200,17 @@ def generate_survey_ai_insight_task(
         insight.pending_credits_held = 0
         insight.error_message = str(exc)
         insight.save(update_fields=["status", "pending_credits_held", "error_message", "updated_at"])
+        from accounts.models import NotificationCategory
+        from accounts.notifications import create_notification
+
+        create_notification(
+            recipient=survey.created_by,
+            category=NotificationCategory.SURVEY,
+            title=f"AI Insights failed: {survey.title}",
+            message="AI Executive Insights could not be generated. Any held credits were refunded.",
+            link=f"/surveys?tab=analytics&surveyId={survey.id}",
+            metadata={"survey_id": str(survey.id)},
+        )
         return False
 
     except Exception as exc:
@@ -187,4 +227,15 @@ def generate_survey_ai_insight_task(
         insight.pending_credits_held = 0
         insight.error_message = str(exc)[:500]
         insight.save(update_fields=["status", "pending_credits_held", "error_message", "updated_at"])
+        from accounts.models import NotificationCategory
+        from accounts.notifications import create_notification
+
+        create_notification(
+            recipient=survey.created_by,
+            category=NotificationCategory.SURVEY,
+            title=f"AI Insights failed: {survey.title}",
+            message="AI Executive Insights encountered an error. Any held credits were refunded.",
+            link=f"/surveys?tab=analytics&surveyId={survey.id}",
+            metadata={"survey_id": str(survey.id)},
+        )
         return False

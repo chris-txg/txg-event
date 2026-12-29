@@ -38,6 +38,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const setUser = useCallback(
     (newUser: User | null) => {
+      const prevUser = queryClient.getQueryData<User | null>(['auth', 'me']);
+      if (prevUser?.id !== newUser?.id) {
+        queryClient.removeQueries({
+          predicate: (query) => query.queryKey[0] !== 'auth',
+        });
+      }
       queryClient.setQueryData(['auth', 'me'], newUser);
     },
     [queryClient]

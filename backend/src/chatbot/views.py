@@ -441,6 +441,67 @@ class SurveyAIInsightView(APIView):
             status=status.HTTP_202_ACCEPTED,
         )
 
+    @extend_schema(
+        tags=["Survey AI Insights"],
+        summary="Cancel an in-progress AI executive insights generation",
+        responses={
+            status.HTTP_200_OK: SurveyAIInsightSerializer,
+            status.HTTP_400_BAD_REQUEST: OpenApiResponse(description="No active generation to cancel"),
+        },
+    )
+    def delete(self, request: Request, survey_id: Any) -> Response:
+        survey = get_object_or_404(Survey, id=survey_id)
+        self.check_object_permissions(request, survey)
+
+        with transaction.atomic():
+            insight = (
+                SurveyAIInsight.objects.select_for_update()
+                .filter(survey=survey)
+                .first()
+            )
+            if not insight or insight.status not in (
+                SurveyAIInsight.Status.PENDING,
+                SurveyAIInsight.Status.PROCESSING,
+            ):
+                return Response(
+                    {"detail": "No active AI insight generation to cancel."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            held = int(insight.pending_credits_held or 0)
+            if held > 0:
+                refund_credits(
+                    survey.id,
+                    request.user,
+                    held_amount=held,
+                    reference_id=str(insight.id),
+                    note="Refund: AI insight generation cancelled by user",
+                )
+
+            # Restore previous completed insights if regenerating, otherwise mark cancelled
+            if insight.generated_at is not None and insight.executive_summary:
+                insight.status = SurveyAIInsight.Status.COMPLETED
+                insight.error_message = ""
+            else:
+                insight.status = SurveyAIInsight.Status.FAILED
+                insight.error_message = "Generation cancelled by user."
+
+            insight.pending_credits_held = 0
+            insight.save(
+                update_fields=["status", "error_message", "pending_credits_held", "updated_at"]
+            )
+
+        survey.refresh_from_db(fields=["ai_credits_allocated", "ai_credits_used"])
+        serializer = SurveyAIInsightSerializer(insight)
+        return Response(
+            {
+                **serializer.data,
+                "cancelled": True,
+                "ai_credits": get_credit_summary(survey),
+            },
+            status=status.HTTP_200_OK,
+        )
+
 
 class SurveyAICreditStatusView(APIView):
     """

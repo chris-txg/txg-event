@@ -10,11 +10,13 @@ import {
 export const chatbotClientService = {
   async sendMessage(
     surveyId: string,
-    payload: { message: string; session_id?: string | null }
+    payload: { message: string; session_id?: string | null },
+    signal?: AbortSignal
   ): Promise<BffResponse<SurveyChatResponse>> {
     return bffFetch<SurveyChatResponse>(BFF_ENDPOINTS.CHATBOT.CHAT(surveyId), {
       method: 'POST',
       body: JSON.stringify(payload),
+      signal,
     });
   },
 
@@ -52,6 +54,12 @@ export const chatbotClientService = {
   async triggerInsights(surveyId: string): Promise<BffResponse<SurveyAIInsight>> {
     return bffFetch<SurveyAIInsight>(BFF_ENDPOINTS.CHATBOT.INSIGHTS(surveyId), {
       method: 'POST',
+    });
+  },
+
+  async cancelInsights(surveyId: string): Promise<BffResponse<SurveyAIInsight>> {
+    return bffFetch<SurveyAIInsight>(BFF_ENDPOINTS.CHATBOT.INSIGHTS(surveyId), {
+      method: 'DELETE',
     });
   },
 };

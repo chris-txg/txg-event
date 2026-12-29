@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Sparkles,
@@ -12,12 +12,15 @@ import {
   Tag,
   CheckCircle2,
   Clock,
+  XCircle,
 } from 'lucide-react';
 import { chatbotClientService } from '@/features/chatbot/services/chatbotClientService';
 import { SurveyAIInsight } from '@/features/chatbot/types/chatbot.types';
 import { Button } from '@/components/ui/Button';
+import { ConfirmActionModal } from '@/components/ui/ConfirmActionModal';
 import { Spinner } from '@/components/ui/Spinner';
 import { Alert } from '@/components/ui/Alert';
+import { useToast } from '@/components/ui/Toast';
 
 export interface SurveyAIInsightsSectionProps {
   surveyId: string;
@@ -29,6 +32,9 @@ export function SurveyAIInsightsSection({
   responseCount,
 }: SurveyAIInsightsSectionProps) {
   const queryClient = useQueryClient();
+  const toast = useToast();
+  const [isConfirmOpen, setIsConfirmOpen] = useState(false);
+  const [isCancelConfirmOpen, setIsCancelConfirmOpen] = useState(false);
 
   const { data: insight, isLoading, isError } = useQuery<SurveyAIInsight>({
     queryKey: ['survey-ai-insights', surveyId],
@@ -62,7 +68,35 @@ export function SurveyAIInsightsSection({
       return res.data;
     },
     onSuccess: (data) => {
+      setIsConfirmOpen(false);
       queryClient.setQueryData(['survey-ai-insights', surveyId], data);
+    },
+    onError: () => {
+      setIsConfirmOpen(false);
+    },
+  });
+
+  const cancelMutation = useMutation({
+    mutationFn: async () => {
+      const res = await chatbotClientService.cancelInsights(surveyId);
+      if (!res.ok || !res.data) {
+        throw new Error(
+          typeof res.error === 'object' && res.error && 'detail' in res.error
+            ? String((res.error as { detail: unknown }).detail)
+            : 'Failed to cancel AI insights generation.'
+        );
+      }
+      return res.data;
+    },
+    onSuccess: (data) => {
+      setIsCancelConfirmOpen(false);
+      queryClient.setQueryData(['survey-ai-insights', surveyId], data);
+      queryClient.invalidateQueries({ queryKey: ['survey-ai-insights', surveyId] });
+      toast.success('AI insights generation cancelled.');
+    },
+    onError: (err: Error) => {
+      setIsCancelConfirmOpen(false);
+      toast.error(err.message || 'Could not cancel AI insights generation.');
     },
   });
 
@@ -90,23 +124,39 @@ export function SurveyAIInsightsSection({
           </div>
         </div>
 
-        <Button
-          type="button"
-          variant={insight?.status === 'completed' ? 'outline' : 'primary'}
-          size="sm"
-          disabled={responseCount === 0 || isRunning || generateMutation.isPending}
-          isLoading={generateMutation.isPending || isRunning}
-          onClick={() => generateMutation.mutate()}
-        >
-          <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
-          <span>
-            {isRunning
-              ? 'Generating...'
-              : insight?.status === 'completed'
-              ? 'Regenerate Insights'
-              : 'Generate AI Insights'}
-          </span>
-        </Button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {isRunning && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={cancelMutation.isPending}
+              isLoading={cancelMutation.isPending}
+              onClick={() => setIsCancelConfirmOpen(true)}
+              className="border-rose-200 text-rose-700 hover:bg-rose-50"
+            >
+              <XCircle className="w-3.5 h-3.5 mr-1.5" />
+              <span>Cancel Generation</span>
+            </Button>
+          )}
+          <Button
+            type="button"
+            variant={insight?.status === 'completed' ? 'outline' : 'primary'}
+            size="sm"
+            disabled={responseCount === 0 || isRunning || generateMutation.isPending}
+            isLoading={generateMutation.isPending || isRunning}
+            onClick={() => setIsConfirmOpen(true)}
+          >
+            <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
+            <span>
+              {isRunning
+                ? 'Generating...'
+                : insight?.status === 'completed'
+                ? 'Regenerate Insights'
+                : 'Generate AI Insights'}
+            </span>
+          </Button>
+        </div>
       </div>
 
       {generateMutation.isError && (
@@ -131,7 +181,7 @@ export function SurveyAIInsightsSection({
           Collect at least 1 survey response to generate AI Executive Insights.
         </div>
       ) : isRunning ? (
-        <div className="py-8 flex flex-col items-center justify-center gap-2 bg-[#FAF5F7] rounded-xl border border-[#E9DDE1] text-center px-4">
+        <div className="py-8 flex flex-col items-center justify-center gap-2.5 bg-[#FAF5F7] rounded-xl border border-[#E9DDE1] text-center px-4">
           <Spinner size="md" />
           <p className="text-xs font-semibold text-[#421827]">
             Analyzing {responseCount} responses in background...
@@ -139,6 +189,18 @@ export function SurveyAIInsightsSection({
           <p className="text-[11px] text-[#75666D]">
             This updates automatically when ready.
           </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={cancelMutation.isPending}
+            isLoading={cancelMutation.isPending}
+            onClick={() => setIsCancelConfirmOpen(true)}
+            className="mt-1 border-rose-200 text-rose-700 hover:bg-rose-50"
+          >
+            <XCircle className="w-3.5 h-3.5 mr-1.5" />
+            <span>Cancel Generation</span>
+          </Button>
         </div>
       ) : insight?.status === 'failed' ? (
         <Alert variant="error" title="Insight Generation Failed">
@@ -294,6 +356,38 @@ export function SurveyAIInsightsSection({
           </div>
         </div>
       )}
+
+      <ConfirmActionModal
+        open={isConfirmOpen}
+        variant="primary"
+        title={
+          insight?.status === 'completed'
+            ? 'Regenerate AI Executive Insights?'
+            : 'Generate AI Executive Insights?'
+        }
+        description={
+          insight?.status === 'completed'
+            ? `Re-run AI analysis on all ${responseCount} responses and replace the existing executive summary?`
+            : `Run AI analysis on ${responseCount} survey responses to compute feasibility score, themes, risks, and audience personas?`
+        }
+        confirmLabel={
+          insight?.status === 'completed' ? 'Yes, Regenerate Insights' : 'Yes, Generate Insights'
+        }
+        isLoading={generateMutation.isPending}
+        onCancel={() => setIsConfirmOpen(false)}
+        onConfirm={() => generateMutation.mutate()}
+      />
+
+      <ConfirmActionModal
+        open={isCancelConfirmOpen}
+        variant="danger"
+        title="Cancel AI insights generation?"
+        description="Stop the in-progress AI Executive Insights run? Any held AI credits for this run will be refunded, and you can regenerate anytime."
+        confirmLabel="Yes, Cancel Generation"
+        isLoading={cancelMutation.isPending}
+        onCancel={() => setIsCancelConfirmOpen(false)}
+        onConfirm={() => cancelMutation.mutate()}
+      />
     </div>
   );
 }

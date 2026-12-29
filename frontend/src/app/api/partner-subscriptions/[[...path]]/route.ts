@@ -14,7 +14,7 @@ export async function POST(request: Request, context: { params: Promise<{ path?:
   let endpoint: string;
   if (path.length === 0) {
     endpoint = DJANGO_ENDPOINTS.PARTNER_SUBSCRIPTIONS.SELECT;
-  } else if (path.length === 2 && subscriptionIdPattern.test(id) && (action === 'sync' || action === 'cancel' || action === 'verify')) {
+  } else if (path.length === 2 && subscriptionIdPattern.test(id) && (action === 'sync' || action === 'cancel' || action === 'verify' || action === 'activate')) {
     endpoint = DJANGO_ENDPOINTS.PARTNER_SUBSCRIPTIONS.ACTION(id, action);
   } else {
     return NextResponse.json({ detail: 'Not found.' }, { status: 404 });

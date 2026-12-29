@@ -9,6 +9,7 @@ type RouteContext = { params: Promise<{ path: string[] }> };
 const resourcePattern = /^(users|customers|event-managers|vendors)(\/(schema|[a-f0-9-]{36})(\/(status|password))?)?$/;
 const marketplaceSetupPattern = new RegExp(`^marketplace-setup(?:/(?:host-pricing|(?:partner-plans|services-and-specialties)(?:/${PORTAL_RECORD_ID_PATTERN})?))?$`);
 const planDetailPattern = new RegExp(`^marketplace-setup/partner-plans/${PORTAL_RECORD_ID_PATTERN}$`);
+const sectionPattern = /^(?:event-projects|vendor-inquiries|surveys|survey-responses|activity-logs|payments)(?:\/[a-f0-9-]{36})?$|^reports$|^(?:survey-pricing|coupons)(?:\/(?:schema|[a-f0-9-]{36}(?:\/schema)?))?$/;
 
 async function backend(path: string, method: string, body: string | undefined, access?: string) {
   const response = await fetch(`${DJANGO_BASE_URL}${path}`, {
@@ -28,7 +29,7 @@ const json = (data: unknown, status = 200) => NextResponse.json(data, { status, 
 export async function handlePortalRequest(request: NextRequest, context: RouteContext) {
   const { path: segments } = await context.params;
   const path = segments.join('/');
-  if (!['login', 'logout', 'session', 'dashboard', 'password'].includes(path) && !resourcePattern.test(path) && !marketplaceSetupPattern.test(path)) return json({ detail: 'Not found.' }, 404);
+  if (!['login', 'logout', 'session', 'dashboard', 'password'].includes(path) && !resourcePattern.test(path) && !marketplaceSetupPattern.test(path) && !sectionPattern.test(path)) return json({ detail: 'Not found.' }, 404);
   if (request.method === 'DELETE' && !planDetailPattern.test(path)) return json({ detail: 'Method not allowed.' }, 405);
   if (request.method !== 'GET') {
     const invalid = validateAuthWrite(request);

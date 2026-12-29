@@ -9,10 +9,54 @@ export const EVENT_CATEGORIES: readonly string[] = [
   'Gala / Awards Night',
   'Sports Event',
   'Exhibition',
+  'Webinar / Virtual Summit',
   'Community / Charity',
   'Private Party',
   'Other',
 ];
+
+export const EVENT_CATEGORIES_BY_FORMAT: Record<string, readonly string[]> = {
+  'Physical / In-Person': [
+    'Conference',
+    'Corporate Summit',
+    'Trade Show / Expo',
+    'Wedding',
+    'Festival / Concert',
+    'Workshop / Seminar',
+    'Product Launch',
+    'Gala / Awards Night',
+    'Sports Event',
+    'Exhibition',
+    'Community / Charity',
+    'Private Party',
+    'Other',
+  ],
+  'Virtual / Online': [
+    'Conference',
+    'Corporate Summit',
+    'Workshop / Seminar',
+    'Product Launch',
+    'Webinar / Virtual Summit',
+    'Community / Charity',
+    'Other',
+  ],
+  Hybrid: [
+    'Conference',
+    'Corporate Summit',
+    'Trade Show / Expo',
+    'Workshop / Seminar',
+    'Product Launch',
+    'Exhibition',
+    'Webinar / Virtual Summit',
+    'Community / Charity',
+    'Other',
+  ],
+};
+
+export function getCategoriesForFormat(format?: string | null): readonly string[] {
+  if (!format) return EVENT_CATEGORIES;
+  return EVENT_CATEGORIES_BY_FORMAT[format] ?? EVENT_CATEGORIES;
+}
 
 export const GLOBAL_COUNTRIES: readonly string[] = [
   'India',

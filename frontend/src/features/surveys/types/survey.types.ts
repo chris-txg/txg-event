@@ -26,6 +26,11 @@ export type SurveyStatus = 'draft' | 'published' | 'closed';
 export type SurveyVisibility = 'public' | 'private';
 
 /**
+ * Private access lock modes supported when visibility === 'private'
+ */
+export type PrivateAccessMode = 'registered_users' | 'passcode' | 'email_list';
+
+/**
  * Duplicate submission rules supported by backend (models.py:21-25)
  */
 export type DuplicateRule = 'allow_multiple' | 'one_per_user' | 'one_per_ip';
@@ -134,6 +139,7 @@ export interface SurveyListItem {
   description: string;
   status: SurveyStatus;
   visibility: SurveyVisibility;
+  private_access_mode?: PrivateAccessMode;
   allow_anonymous: boolean;
   duplicate_rule: DuplicateRule;
   start_date: string | null;
@@ -154,6 +160,9 @@ export interface SurveyListItem {
  * - GET /api/public/surveys/<id>/ (PublicSurveyRetrieveView)
  */
 export interface SurveyDetail extends SurveyListItem {
+  access_passcode?: string;
+  allowed_email_domains?: string[];
+  allowed_emails?: string[];
   questions: Question[];
 }
 
@@ -170,6 +179,10 @@ export interface CreateSurveyPayload {
   title: string;
   description?: string;
   visibility?: SurveyVisibility;
+  private_access_mode?: PrivateAccessMode;
+  access_passcode?: string;
+  allowed_email_domains?: string[];
+  allowed_emails?: string[];
   allow_anonymous?: boolean;
   duplicate_rule?: DuplicateRule;
   start_date?: string | null;
@@ -187,6 +200,10 @@ export interface UpdateSurveyPayload {
   description?: string;
   status?: SurveyStatus;
   visibility?: SurveyVisibility;
+  private_access_mode?: PrivateAccessMode;
+  access_passcode?: string;
+  allowed_email_domains?: string[];
+  allowed_emails?: string[];
   allow_anonymous?: boolean;
   duplicate_rule?: DuplicateRule;
   start_date?: string | null;
@@ -235,6 +252,29 @@ export interface SurveySubmitSuccessResponse {
 }
 
 /**
+ * Request payload for unlocking a private survey via passcode or email OTP:
+ * POST /api/public/surveys/<id>/unlock/
+ */
+export type PublicSurveyUnlockPayload =
+  | { action: 'verify_passcode'; passcode: string }
+  | { action: 'request_otp'; email: string }
+  | { action: 'verify_otp'; email: string; otp: string };
+
+/**
+ * Response payload from private survey unlock endpoint
+ */
+export interface PublicSurveyUnlockResponse {
+  unlocked?: boolean;
+  otp_sent?: boolean;
+  access_token?: string;
+  expires_in_seconds?: number;
+  mode?: PrivateAccessMode;
+  email?: string;
+  verified_email?: string;
+  detail?: string;
+}
+
+/**
  * Answer detail object returned in SurveyResponseDetailSerializer (serializers.py:296-309)
  */
 export interface AnswerDetail {
@@ -255,6 +295,7 @@ export interface SurveyResponseDetail {
   survey_id: string;
   survey_title: string;
   respondent: string;
+  respondent_email?: string;
   respondent_ip: string | null;
   submitted_at: string;
   answers: AnswerDetail[];

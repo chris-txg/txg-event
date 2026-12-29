@@ -4,6 +4,7 @@ import { useState, type FormEvent } from 'react';
 import type { CustomerProfile } from '@/features/authentication/types/auth.types';
 import { Card, CardHeader, CardTitle, CardDescription } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { ConfirmActionModal } from '@/components/ui/ConfirmActionModal';
 import { Input } from '@/components/ui/Input';
 import { Alert } from '@/components/ui/Alert';
 import { bffFetch } from '@/lib/api/bff-client';
@@ -17,8 +18,13 @@ export function CustomerProfileCard({ profile, onProfileUpdated }: {
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pendingPayload, setPendingPayload] = useState<{
+    company_name: string | null;
+    gst_number: string | null;
+    city: string | null;
+  } | null>(null);
 
-  async function save(event: FormEvent<HTMLFormElement>) {
+  function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
     const fields = new FormData(event.currentTarget);
@@ -30,20 +36,32 @@ export function CustomerProfileCard({ profile, onProfileUpdated }: {
       return;
     }
 
+    setPendingPayload({
+      company_name: company || null,
+      gst_number: gstin || null,
+      city: city || null,
+    });
+  }
+
+  async function executeSave() {
+    if (!pendingPayload) return;
     setSaving(true);
     try {
       const result = await bffFetch(BFF_ENDPOINTS.AUTH.PROFILE_CUSTOMER, {
         method: 'PATCH',
-        body: JSON.stringify({ company_name: company || null, gst_number: gstin || null, city: city || null }),
+        body: JSON.stringify(pendingPayload),
       });
       if (!result.ok) {
         setError('Unable to save your profile details.');
+        setPendingPayload(null);
         return;
       }
+      setPendingPayload(null);
       setEditing(false);
       onProfileUpdated();
     } catch {
       setError('Unable to save your profile details.');
+      setPendingPayload(null);
     } finally {
       setSaving(false);
     }
@@ -72,6 +90,19 @@ export function CustomerProfileCard({ profile, onProfileUpdated }: {
         </dl>
         <Button type="button" variant="outline" size="sm" onClick={() => setEditing(true)}>Edit details</Button>
       </div>}
+
+      <ConfirmActionModal
+        open={Boolean(pendingPayload)}
+        variant="primary"
+        title="Save profile details?"
+        description="Save your updated Event Host profile information?"
+        confirmLabel="Yes, Save Details"
+        isLoading={saving}
+        onCancel={() => setPendingPayload(null)}
+        onConfirm={() => {
+          void executeSave();
+        }}
+      />
     </Card>
   );
 }

@@ -21,14 +21,30 @@ def active_partner_subscription(user):
 
 
 def marketplace_quota(user, subscription, now):
-    local_now = timezone.localtime(now, timezone.get_default_timezone())
-    period_start = local_now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    period_end = period_start + relativedelta(months=1)
-    used = AuditLog.objects.filter(
-        actor=user, action=AuditAction.MARKETPLACE_SUBMISSION,
-        timestamp__gte=period_start, timestamp__lt=period_end,
-    ).count()
-    limit = subscription.plan.monthly_quote_limit if subscription else 0
+    if subscription and subscription.current_period_end and now >= subscription.current_period_end:
+        subscription = None
+
+    period_start = period_end = None
+    used = limit = 0
+    if subscription:
+        period_end = subscription.current_period_end
+        period_start = subscription.current_period_start or subscription.created_at
+        # Older paid subscriptions recorded the checkout creation time and expiry,
+        # but not the time when the paid period began.
+        if subscription.current_period_start is None and period_end and (
+            subscription.razorpay_subscription_id or subscription.razorpay_payment_link_id or subscription.razorpay_order_id
+        ):
+            local_end = timezone.localtime(period_end, timezone.get_default_timezone())
+            period_start = max(period_start, local_end - relativedelta(months=subscription.billing_period_months))
+
+        submissions = AuditLog.objects.filter(
+            actor=user, action=AuditAction.MARKETPLACE_SUBMISSION, timestamp__gte=period_start,
+        )
+        if period_end:
+            submissions = submissions.filter(timestamp__lt=period_end)
+        used = submissions.count()
+        limit = subscription.plan.monthly_quote_limit
+
     return {
         "has_active_plan": subscription is not None,
         "monthly_limit": limit,

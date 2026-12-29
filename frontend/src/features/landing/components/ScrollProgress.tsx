@@ -25,8 +25,8 @@ export default function ScrollProgress() {
       className="fixed top-0 left-0 h-[3.5px] z-50 pointer-events-none transition-[width] duration-75 ease-out"
       style={{
         width: `${scrollProgress}%`,
-        background: "linear-gradient(90deg, #A84A63, #F0C7D4, #FFFFFF, #F0C7D4, #C77C93)",
-        boxShadow: "0 0 10px rgba(240, 199, 212, 0.9), 0 0 20px rgba(168, 74, 99, 0.6)",
+        background: "linear-gradient(90deg, #421827 0%, #762D46 45%, #C66D86 100%)",
+        boxShadow: "0 0 12px rgba(168, 74, 99, 0.55)",
       }}
     />
   );

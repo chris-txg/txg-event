@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useAuth } from '@/features/authentication/context/AuthContext';
 import {
   usePublicSurvey,
@@ -13,12 +13,17 @@ import {
 } from '@/features/surveys/types/survey.types';
 import { RespondentSurveyForm } from './RespondentSurveyForm';
 import { RespondentAuthRequiredCard } from './RespondentAuthRequiredCard';
+import { RespondentUnlockCard } from './RespondentUnlockCard';
 import { RespondentClosedCard } from './RespondentClosedCard';
 import { RespondentSuccessCard } from './RespondentSuccessCard';
 import { Spinner } from '@/components/ui/Spinner';
 import { Alert } from '@/components/ui/Alert';
-import { RotateCcw } from 'lucide-react';
+import { RotateCcw, MailCheck } from 'lucide-react';
 import { APP_ROUTES } from '@/config/endpoints';
+
+function getSurveyAccessStorageKey(surveyId: string): string {
+  return `txg:survey-access:${surveyId}`;
+}
 
 export interface RespondentSurveyContainerProps {
   surveyId: string;
@@ -30,21 +35,89 @@ export function RespondentSurveyContainer({ surveyId }: RespondentSurveyContaine
 
   const { isAuthenticated, isLoading: isAuthLoading } = useAuth();
 
+  const [isStorageReady, setIsStorageReady] = useState(false);
+  const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [verifiedEmail, setVerifiedEmail] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!cleanSurveyId) {
+      setIsStorageReady(true);
+      return;
+    }
+    try {
+      const raw = window.sessionStorage.getItem(getSurveyAccessStorageKey(cleanSurveyId));
+      if (raw) {
+        const parsed = JSON.parse(raw) as { token?: string; email?: string };
+        if (typeof parsed.token === 'string' && parsed.token.trim().length > 0) {
+          setAccessToken(parsed.token);
+          setVerifiedEmail(typeof parsed.email === 'string' ? parsed.email : null);
+        }
+      }
+    } catch {
+      // Ignore storage errors in private browsing modes
+    } finally {
+      setIsStorageReady(true);
+    }
+  }, [cleanSurveyId]);
+
   const {
     data: survey,
     isLoading: isSurveyLoading,
     isError,
     error: surveyError,
     refetch,
-  } = usePublicSurvey(cleanSurveyId, isAuthenticated);
+  } = usePublicSurvey(cleanSurveyId, isAuthenticated, accessToken, {
+    enabled: isStorageReady && cleanSurveyId.length > 0,
+    retry: (failureCount, err) => {
+      if (err.status === 400 || err.status === 403 || err.status === 404) {
+        return false;
+      }
+      return failureCount < 2;
+    },
+  });
 
-  const submitMutation = useSubmitPublicSurvey(cleanSurveyId);
+  const submitMutation = useSubmitPublicSurvey(cleanSurveyId, accessToken);
 
   const [submissionResult, setSubmissionResult] = useState<SurveySubmitSuccessResponse | null>(null);
   const [submissionError, setSubmissionError] = useState<string | null>(null);
 
-  // 1. Initial Loading State (wait for auth and survey query)
-  if (isAuthLoading || isSurveyLoading) {
+  const clearStoredAccess = () => {
+    setAccessToken(null);
+    setVerifiedEmail(null);
+    try {
+      if (cleanSurveyId) {
+        window.sessionStorage.removeItem(getSurveyAccessStorageKey(cleanSurveyId));
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const handleUnlocked = (token: string, email?: string) => {
+    setAccessToken(token);
+    setVerifiedEmail(email ?? null);
+    try {
+      if (cleanSurveyId) {
+        window.sessionStorage.setItem(
+          getSurveyAccessStorageKey(cleanSurveyId),
+          JSON.stringify({ token, email: email ?? undefined })
+        );
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  // If a previously stored access token expired or was invalidated (e.g. passcode changed),
+  // clear it so the respondent cleanly gets a fresh unlock prompt.
+  useEffect(() => {
+    if (isError && surveyError?.status === 403 && accessToken) {
+      clearStoredAccess();
+    }
+  }, [isError, surveyError, accessToken]);
+
+  // 1. Initial Loading State (wait for auth, storage hydration, and survey query)
+  if (isAuthLoading || !isStorageReady || isSurveyLoading) {
     return (
       <div className="py-24 flex flex-col items-center justify-center space-y-3">
         <Spinner size="lg" />
@@ -68,8 +141,50 @@ export function RespondentSurveyContainer({ surveyId }: RespondentSurveyContaine
 
   // 3. Survey Retrieval Error States
   if (isError && surveyError) {
-    // 403 Forbidden: Private survey requires login
+    // 403 Forbidden: Private survey requires passcode, email OTP, or account login
     if (surveyError.status === 403) {
+      const errObj =
+        typeof surveyError.originalError === 'object' && surveyError.originalError !== null
+          ? (surveyError.originalError as Record<string, unknown>)
+          : null;
+      const code = typeof errObj?.code === 'string' ? errObj.code : '';
+      const privateMode =
+        typeof errObj?.private_access_mode === 'string' ? errObj.private_access_mode : '';
+      const surveyTitle =
+        typeof errObj?.survey_title === 'string' ? errObj.survey_title : undefined;
+      const allowedDomainsHint = Array.isArray(errObj?.allowed_domains_hint)
+        ? errObj.allowed_domains_hint.filter((d): d is string => typeof d === 'string')
+        : [];
+      const hasEmailList = Boolean(errObj?.has_email_list);
+
+      if (code === 'PASSCODE_REQUIRED' || privateMode === 'passcode') {
+        return (
+          <div className="py-8 sm:py-12 animate-fadeIn">
+            <RespondentUnlockCard
+              surveyId={cleanSurveyId}
+              surveyTitle={surveyTitle}
+              mode="passcode"
+              onUnlocked={handleUnlocked}
+            />
+          </div>
+        );
+      }
+
+      if (code === 'EMAIL_OTP_REQUIRED' || privateMode === 'email_list') {
+        return (
+          <div className="py-8 sm:py-12 animate-fadeIn">
+            <RespondentUnlockCard
+              surveyId={cleanSurveyId}
+              surveyTitle={surveyTitle}
+              mode="email_list"
+              allowedDomainsHint={allowedDomainsHint}
+              hasEmailList={hasEmailList}
+              onUnlocked={handleUnlocked}
+            />
+          </div>
+        );
+      }
+
       return (
         <div className="py-8 sm:py-12 animate-fadeIn">
           <RespondentAuthRequiredCard
@@ -91,25 +206,72 @@ export function RespondentSurveyContainer({ surveyId }: RespondentSurveyContaine
       );
     }
 
-    // 400 Bad Request: Inactive/Closed survey from backend
+    // 400 Bad Request: Inactive/Scheduled/Ended/Closed survey from backend
     if (surveyError.status === 400) {
-      // Backend contract (PublicSurveyRetrieveView#L489):
-      // {"detail": "This survey is not currently active (Status: <status>)."}
-      const detail =
+      const errObj =
         typeof surveyError.originalError === 'object' && surveyError.originalError !== null
-          ? (surveyError.originalError as Record<string, unknown>).detail
-          : surveyError.message;
+          ? (surveyError.originalError as Record<string, unknown>)
+          : null;
+      const detail = errObj?.detail ?? surveyError.message;
+      const code = typeof errObj?.code === 'string' ? errObj.code : '';
+      const startDateIso = typeof errObj?.start_date === 'string' ? errObj.start_date : null;
+      const endDateIso = typeof errObj?.end_date === 'string' ? errObj.end_date : null;
 
-      const isInactiveContract =
+      const formatLocalDateTime = (iso: string | null) => {
+        if (!iso) return null;
+        const d = new Date(iso);
+        if (Number.isNaN(d.getTime())) return null;
+        return d.toLocaleString(undefined, {
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+          hour: 'numeric',
+          minute: '2-digit',
+        });
+      };
+
+      const isKnownInactiveCode = ['SCHEDULED', 'ENDED', 'CLOSED', 'NOT_PUBLISHED', 'INACTIVE'].includes(code);
+      const isLegacyInactiveContract =
         typeof detail === 'string' &&
         detail.trim().startsWith('This survey is not currently active (Status:');
 
-      if (isInactiveContract) {
+      if (isKnownInactiveCode || isLegacyInactiveContract) {
+        let title = 'Survey Inactive';
+        let message = typeof detail === 'string' ? detail : 'This survey is not currently accepting responses.';
+        let bannerNote: string | undefined;
+
+        if (code === 'SCHEDULED') {
+          const formattedStart = formatLocalDateTime(startDateIso);
+          title = 'Survey Opens Soon';
+          if (formattedStart) {
+            message = `This survey is scheduled to open on ${formattedStart}.`;
+          }
+          bannerNote =
+            'This survey has not started yet. Please return once the scheduled start time arrives.';
+        } else if (code === 'ENDED') {
+          const formattedEnd = formatLocalDateTime(endDateIso);
+          title = 'Survey Ended';
+          if (formattedEnd) {
+            message = `This survey ended on ${formattedEnd} and is no longer accepting responses.`;
+          }
+          bannerNote =
+            'The response window for this survey has concluded. Thank you for your interest.';
+        } else if (code === 'CLOSED') {
+          title = 'Survey Closed';
+          bannerNote =
+            'The organiser has closed this survey. No further answers can be submitted.';
+        } else if (code === 'NOT_PUBLISHED') {
+          title = 'Survey Not Published Yet';
+          bannerNote =
+            'This survey is still in draft mode and is not open for responses yet.';
+        }
+
         return (
           <div className="py-8 sm:py-12 animate-fadeIn">
             <RespondentClosedCard
-              title="Survey Inactive"
-              message={detail}
+              title={title}
+              message={message}
+              bannerNote={bannerNote}
             />
           </div>
         );
@@ -136,8 +298,12 @@ export function RespondentSurveyContainer({ surveyId }: RespondentSurveyContaine
 
   // 4. Survey Loaded: Evaluate Eligibility and Access Gates
   if (survey) {
-    // Gate A: Private survey logged-out gate
-    if (survey.visibility === 'private' && !isAuthenticated) {
+    const isGuestUnlockedPrivate =
+      survey.visibility === 'private' &&
+      (survey.private_access_mode === 'passcode' || survey.private_access_mode === 'email_list');
+
+    // Gate A: Private survey (registered users only) logged-out gate
+    if (survey.visibility === 'private' && !isGuestUnlockedPrivate && !isAuthenticated) {
       return (
         <div className="py-8 sm:py-12 animate-fadeIn">
           <RespondentAuthRequiredCard
@@ -149,7 +315,8 @@ export function RespondentSurveyContainer({ surveyId }: RespondentSurveyContaine
     }
 
     // Gate B: allow_anonymous=false logged-out gate (Do NOT expose questions)
-    if (!survey.allow_anonymous && !isAuthenticated) {
+    // Passcode and Email OTP private surveys verify respondents via access token instead of accounts.
+    if (!survey.allow_anonymous && !isGuestUnlockedPrivate && !isAuthenticated) {
       return (
         <div className="py-8 sm:py-12 animate-fadeIn">
           <RespondentAuthRequiredCard
@@ -236,12 +403,31 @@ export function RespondentSurveyContainer({ surveyId }: RespondentSurveyContaine
     };
 
     return (
-      <RespondentSurveyForm
-        survey={survey}
-        onSubmit={handleFormSubmit}
-        isSubmitting={submitMutation.isPending}
-        submitError={submissionError}
-      />
+      <div className="space-y-4">
+        {verifiedEmail && (
+          <div className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900">
+            <div className="flex items-center gap-2">
+              <MailCheck className="w-4 h-4 text-emerald-700 shrink-0" aria-hidden="true" />
+              <span>
+                Verified guest: <strong className="font-semibold">{verifiedEmail}</strong>
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={clearStoredAccess}
+              className="text-emerald-800 hover:underline font-semibold cursor-pointer shrink-0"
+            >
+              Switch Email
+            </button>
+          </div>
+        )}
+        <RespondentSurveyForm
+          survey={survey}
+          onSubmit={handleFormSubmit}
+          isSubmitting={submitMutation.isPending}
+          submitError={submissionError}
+        />
+      </div>
     );
   }
 

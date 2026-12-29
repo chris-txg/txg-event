@@ -16,7 +16,7 @@ export const projectClientService = {
 
     const query = params.toString();
     const endpoint = `${BFF_ENDPOINTS.PROJECTS.LIST}${query ? `?${query}` : ''}`;
-    return bffFetch<PaginatedProjectsResponse>(endpoint, { method: 'GET' });
+    return bffFetch<PaginatedProjectsResponse>(endpoint, { method: 'GET', cache: 'no-store' });
   },
 
   async getProjectById(id: string): Promise<BffResponse<EventProjectDetail>> {

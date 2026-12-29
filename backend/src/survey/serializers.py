@@ -174,6 +174,7 @@ class SurveyListSerializer(serializers.ModelSerializer):
             "description",
             "status",
             "visibility",
+            "private_access_mode",
             "allow_anonymous",
             "duplicate_rule",
             "start_date",
@@ -211,6 +212,10 @@ class SurveyDetailSerializer(serializers.ModelSerializer):
             "description",
             "status",
             "visibility",
+            "private_access_mode",
+            "access_passcode",
+            "allowed_email_domains",
+            "allowed_emails",
             "allow_anonymous",
             "duplicate_rule",
             "start_date",
@@ -245,6 +250,21 @@ class SurveyDetailSerializer(serializers.ModelSerializer):
         ]
 
 
+class PublicSurveyDetailSerializer(SurveyDetailSerializer):
+    """
+    Respondent-safe survey serializer that never exposes private passcodes or
+    invited guest email lists.
+    """
+
+    class Meta(SurveyDetailSerializer.Meta):
+        fields = [
+            f
+            for f in SurveyDetailSerializer.Meta.fields
+            if f not in ("access_passcode", "allowed_email_domains", "allowed_emails")
+        ]
+        read_only_fields = fields
+
+
 class SurveyCreateUpdateSerializer(serializers.ModelSerializer):
     project = serializers.PrimaryKeyRelatedField(
         queryset=EventProject.objects.all(),
@@ -252,6 +272,8 @@ class SurveyCreateUpdateSerializer(serializers.ModelSerializer):
         allow_null=True,
         help_text="Optional UUID of the Event Project this survey belongs to.",
     )
+    allowed_email_domains = serializers.JSONField(required=False, default=list)
+    allowed_emails = serializers.JSONField(required=False, default=list)
 
     class Meta:
         model = Survey
@@ -262,6 +284,10 @@ class SurveyCreateUpdateSerializer(serializers.ModelSerializer):
             "description",
             "status",
             "visibility",
+            "private_access_mode",
+            "access_passcode",
+            "allowed_email_domains",
+            "allowed_emails",
             "allow_anonymous",
             "duplicate_rule",
             "start_date",
@@ -292,6 +318,8 @@ class SurveyCreateUpdateSerializer(serializers.ModelSerializer):
         return value
 
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        from survey.private_access import normalize_domains, normalize_emails
+
         if self.instance and self.instance.status == Survey.Status.CLOSED:
             raise serializers.ValidationError("Cannot modify a closed survey. It is finalized.")
 
@@ -299,7 +327,69 @@ class SurveyCreateUpdateSerializer(serializers.ModelSerializer):
         end = attrs.get("end_date", getattr(self.instance, "end_date", None))
         if start and end and start > end:
             raise serializers.ValidationError({"end_date": "End date cannot be earlier than start date."})
+
+        visibility = attrs.get("visibility", getattr(self.instance, "visibility", Survey.Visibility.PUBLIC))
+        access_mode = attrs.get(
+            "private_access_mode",
+            getattr(self.instance, "private_access_mode", Survey.PrivateAccessMode.REGISTERED_USERS),
+        )
+
+        if "allowed_email_domains" in attrs:
+            try:
+                attrs["allowed_email_domains"] = normalize_domains(attrs["allowed_email_domains"])
+            except ValueError as exc:
+                raise serializers.ValidationError({"allowed_email_domains": str(exc)})
+
+        if "allowed_emails" in attrs:
+            try:
+                attrs["allowed_emails"] = normalize_emails(attrs["allowed_emails"])
+            except ValueError as exc:
+                raise serializers.ValidationError({"allowed_emails": str(exc)})
+
+        if "access_passcode" in attrs:
+            attrs["access_passcode"] = (attrs["access_passcode"] or "").strip()
+
+        if visibility == Survey.Visibility.PRIVATE:
+            if access_mode == Survey.PrivateAccessMode.PASSCODE:
+                passcode = attrs.get(
+                    "access_passcode",
+                    getattr(self.instance, "access_passcode", "") or "",
+                ).strip()
+                if len(passcode) < 4 or len(passcode) > 32:
+                    raise serializers.ValidationError(
+                        {"access_passcode": "Passcode must be between 4 and 32 characters."}
+                    )
+                attrs["access_passcode"] = passcode
+            elif access_mode == Survey.PrivateAccessMode.EMAIL_LIST:
+                domains = attrs.get(
+                    "allowed_email_domains",
+                    getattr(self.instance, "allowed_email_domains", []) or [],
+                )
+                emails = attrs.get(
+                    "allowed_emails",
+                    getattr(self.instance, "allowed_emails", []) or [],
+                )
+                if not domains and not emails:
+                    raise serializers.ValidationError(
+                        {
+                            "allowed_email_domains": (
+                                "Add at least one allowed email domain (e.g. company.com) "
+                                "or invited guest email address."
+                            )
+                        }
+                    )
         return attrs
+
+
+class PublicSurveyUnlockSerializer(serializers.Serializer):
+    action = serializers.ChoiceField(
+        choices=["verify_passcode", "request_otp", "verify_otp"],
+        required=False,
+        default="verify_passcode",
+    )
+    passcode = serializers.CharField(required=False, allow_blank=True, default="", max_length=64)
+    email = serializers.EmailField(required=False, allow_blank=True, default="")
+    otp = serializers.CharField(required=False, allow_blank=True, default="", max_length=12)
 
 
 class AnswerSubmissionItemSerializer(serializers.Serializer):
@@ -316,25 +406,63 @@ class SurveySubmitSerializer(serializers.Serializer):
 
         # 1. Survey Availability Check
         if not survey.is_active:
-            raise serializers.ValidationError("This survey is not currently accepting responses.")
+            _, detail = survey.get_inactive_reason()
+            raise serializers.ValidationError(detail)
 
-        # 2. Authentication and Visibility Check
+        # 2. Authentication, Visibility & Private Access Token Check
         is_authenticated = bool(request and request.user and request.user.is_authenticated)
-        if survey.visibility == Survey.Visibility.PRIVATE and not is_authenticated:
-            raise serializers.ValidationError("Authentication is required to participate in this private survey.")
+        has_valid_access_token = bool(self.context.get("has_valid_access_token"))
+        verified_email = (self.context.get("verified_email") or "").strip().lower()
+        is_guest_private_mode = (
+            survey.visibility == Survey.Visibility.PRIVATE
+            and survey.private_access_mode
+            in (Survey.PrivateAccessMode.PASSCODE, Survey.PrivateAccessMode.EMAIL_LIST)
+        )
 
-        if not survey.allow_anonymous and not is_authenticated:
-            raise serializers.ValidationError("Anonymous submissions are not allowed for this survey. Please log in.")
+        if survey.visibility == Survey.Visibility.PRIVATE:
+            if is_guest_private_mode:
+                if not has_valid_access_token:
+                    if survey.private_access_mode == Survey.PrivateAccessMode.PASSCODE:
+                        raise serializers.ValidationError(
+                            "A valid survey passcode is required to submit answers."
+                        )
+                    raise serializers.ValidationError(
+                        "Email OTP verification is required to submit answers to this private survey."
+                    )
+            elif not is_authenticated:
+                raise serializers.ValidationError(
+                    "Authentication is required to participate in this private survey."
+                )
+        elif not survey.allow_anonymous and not is_authenticated:
+            raise serializers.ValidationError(
+                "Anonymous submissions are not allowed for this survey. Please log in."
+            )
 
         # 3. Duplicate Submission Rule Check
         client_ip = self.context.get("client_ip")
-        if survey.duplicate_rule == Survey.DuplicateRule.ONE_PER_USER:
-            if not is_authenticated:
+        if (
+            survey.visibility == Survey.Visibility.PRIVATE
+            and survey.private_access_mode == Survey.PrivateAccessMode.EMAIL_LIST
+            and verified_email
+            and survey.duplicate_rule != Survey.DuplicateRule.ALLOW_MULTIPLE
+        ):
+            if SurveyResponse.objects.filter(
+                survey=survey, respondent_email__iexact=verified_email
+            ).exists():
+                raise serializers.ValidationError(
+                    f"A response for {verified_email} has already been submitted to this survey."
+                )
+        elif survey.duplicate_rule == Survey.DuplicateRule.ONE_PER_USER:
+            if is_authenticated:
+                if SurveyResponse.objects.filter(survey=survey, user=request.user).exists():
+                    raise serializers.ValidationError("You have already submitted a response to this survey.")
+            elif is_guest_private_mode and has_valid_access_token:
+                if client_ip and SurveyResponse.objects.filter(survey=survey, respondent_ip=client_ip).exists():
+                    raise serializers.ValidationError("A response from this device has already been submitted.")
+            else:
                 raise serializers.ValidationError(
                     "You must be logged in to participate in this survey because it is restricted to one response per user."
                 )
-            if SurveyResponse.objects.filter(survey=survey, user=request.user).exists():
-                raise serializers.ValidationError("You have already submitted a response to this survey.")
 
         elif survey.duplicate_rule == Survey.DuplicateRule.ONE_PER_IP:
             if client_ip and SurveyResponse.objects.filter(survey=survey, respondent_ip=client_ip).exists():
@@ -439,7 +567,7 @@ class AnswerDetailSerializer(serializers.ModelSerializer):
 class SurveyResponseDetailSerializer(serializers.ModelSerializer):
     survey_id = serializers.UUIDField(source="survey.id", read_only=True)
     survey_title = serializers.CharField(source="survey.title", read_only=True)
-    respondent = serializers.CharField(source="user.username", default="Anonymous", read_only=True)
+    respondent = serializers.SerializerMethodField()
     answers = AnswerDetailSerializer(many=True, read_only=True)
 
     class Meta:
@@ -449,10 +577,18 @@ class SurveyResponseDetailSerializer(serializers.ModelSerializer):
             "survey_id",
             "survey_title",
             "respondent",
+            "respondent_email",
             "respondent_ip",
             "submitted_at",
             "answers",
         ]
+
+    def get_respondent(self, obj: SurveyResponse) -> str:
+        if obj.user_id and obj.user:
+            return obj.user.username
+        if obj.respondent_email:
+            return obj.respondent_email
+        return "Anonymous"
 
 
 class SurveyPaymentOrderResponseSerializer(serializers.Serializer):

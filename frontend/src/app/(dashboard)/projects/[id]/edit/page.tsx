@@ -8,6 +8,7 @@ import { projectClientService } from '@/features/projects/services/projectClient
 import { ProjectForm } from '@/features/projects/components/ProjectForm';
 import { SupportingDocument } from '@/features/projects/types/project.types';
 import { Spinner } from '@/components/ui/Spinner';
+import { BackButton } from '@/components/ui/BackButton';
 import { AlertCircle } from 'lucide-react';
 
 function EditProjectContent() {
@@ -126,12 +127,12 @@ function EditProjectContent() {
           >
             Retry
           </button>
-          <Link
-            href="/projects"
+          <BackButton
+            fallbackHref="/projects"
             className="px-4 py-2 bg-white border border-stone-200 hover:bg-stone-50 text-stone-700 rounded-lg text-xs font-semibold"
           >
             Back to Projects
-          </Link>
+          </BackButton>
         </div>
       </div>
     );

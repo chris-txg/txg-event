@@ -14,6 +14,7 @@ from accounts.models import AuditLog, User
 from accounts.partner_categories import CATEGORY_AUDIENCES
 from accounts.services import queue_verification_email, require_email_verification
 
+from .api.billing import dashboard_revenue
 from .api.identifiers import portal_id_lookup
 from .forms import AccountCreateForm, AccountUpdateForm, profile_form
 from .models import PartnerCategory, PartnerPlan
@@ -34,7 +35,7 @@ def get_record(key, pk):
     return resource, get_object_or_404(resource.queryset(), pk=pk)
 
 
-def dashboard_summary(user):
+def dashboard_summary(user, params=None):
     counts = [
         {"resource": resource.key, "title": resource.title, "count": resource.queryset().count()}
         for resource in RESOURCES.values() if resource.key != "users" or user.is_superuser
@@ -51,7 +52,10 @@ def dashboard_summary(user):
             }
             for obj in records
         ]
-    return {"counts": counts, "recent": recent}
+    data = {"counts": counts, "recent": recent}
+    if user.is_superuser:
+        data["revenue"] = dashboard_revenue(params)
+    return data
 
 
 def list_records(resource, params):
@@ -168,6 +172,7 @@ def save_record(actor, resource, obj, data):
         if needs_verification:
             queue_verification_email(account)
         if profile:
+            was_verified_vendor = bool(getattr(obj, "is_verified_vendor", False)) if obj is not None else False
             obj = profile.save(commit=False)
             obj.user = account
             if resource.key in ("event-managers", "vendors"):
@@ -176,6 +181,17 @@ def save_record(actor, resource, obj, data):
             profile.save_m2m()
             if "category_ids" in profile.cleaned_data:
                 account.partner_categories.set(profile.cleaned_data["category_ids"])
+            if not was_verified_vendor and getattr(obj, "is_verified_vendor", False):
+                from accounts.models import NotificationCategory
+                from accounts.notifications import create_notification
+
+                create_notification(
+                    recipient=account,
+                    category=NotificationCategory.ACCOUNT,
+                    title="Your business profile is now Verified!",
+                    message="An administrator verified your business profile. Your Verified badge is now live in the marketplace.",
+                    link="/profile",
+                )
         else:
             obj = account
         if plan := account_form.cleaned_data.get("plan_id"):

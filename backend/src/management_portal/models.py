@@ -64,6 +64,42 @@ class HostEventCreditTransaction(models.Model):
         return str(self.public_id if self.public_id is not None else self.pk)
 
 
+class HostEventCreditOrder(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Awaiting payment"
+        PAID = "paid", "Paid"
+        FAILED = "failed", "Failed"
+
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    host = models.ForeignKey(
+        "accounts.CustomerProfile", on_delete=models.PROTECT, related_name="event_credit_orders",
+    )
+    credits_count = models.PositiveIntegerField(validators=[MinValueValidator(1)])
+    unit_price = models.DecimalField(
+        max_digits=10, decimal_places=2, validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    amount_paise = models.PositiveBigIntegerField(validators=[MinValueValidator(1)])
+    currency = models.CharField(max_length=3, default="INR")
+    razorpay_order_id = models.CharField(max_length=64, unique=True, db_index=True)
+    razorpay_payment_id = models.CharField(max_length=64, null=True, blank=True, unique=True)
+    razorpay_key_id = models.CharField(max_length=64, blank=True)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING, db_index=True)
+    credit_transaction = models.OneToOneField(
+        HostEventCreditTransaction, on_delete=models.PROTECT, null=True, blank=True, related_name="credit_order",
+    )
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["host", "status", "-created_at"]),
+        ]
+
+    def __str__(self):
+        return f"{self.host_id} +{self.credits_count} ({self.status})"
+
+
 class PartnerPlan(PortalIdentifiedModel):
     class Audience(models.TextChoices):
         EVENT_MANAGERS = "event_managers", "Event Managers"
@@ -120,13 +156,19 @@ class PartnerCategory(PortalIdentifiedModel):
 class PartnerSubscription(PortalIdentifiedModel):
     class Status(models.TextChoices):
         PENDING = "pending", "Awaiting payment"
+        SCHEDULED = "scheduled", "Renewal scheduled"
         ACTIVE = "active", "Active"
         PAST_DUE = "past_due", "Payment issue"
         ENDED = "ended", "Ended"
 
+    class RenewalMode(models.TextChoices):
+        AT_EXPIRY = "at_expiry", "Renew on expiry"
+        INSTANT = "instant", "Renew instantly"
+
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="partner_subscriptions")
     plan = models.ForeignKey(PartnerPlan, on_delete=models.PROTECT, related_name="subscriptions")
     replaces_subscription = models.ForeignKey("self", on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    renewal_mode = models.CharField(max_length=10, choices=RenewalMode.choices,null=True, blank=True, default="")
     plan_name = models.CharField(max_length=100)
     price = models.DecimalField(max_digits=10, decimal_places=2)
     billing_period_months = models.PositiveIntegerField()
@@ -142,6 +184,7 @@ class PartnerSubscription(PortalIdentifiedModel):
     checkout_cancelled_at = models.DateTimeField(null=True, blank=True)
     billing_cycles = models.PositiveIntegerField(default=0)
     paid_cycles = models.PositiveIntegerField(default=0)
+    current_period_start = models.DateTimeField(null=True, blank=True)
     current_period_end = models.DateTimeField(null=True, blank=True)
     cancel_at_period_end = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -174,6 +217,10 @@ class PartnerSubscription(PortalIdentifiedModel):
                     | models.Q(razorpay_order_id__isnull=False)
                 ) & models.Q(status="pending"),
                 name="one_pending_paid_partner_checkout",
+            ),
+            models.UniqueConstraint(
+                fields=["user"], condition=models.Q(status="scheduled"),
+                name="one_scheduled_partner_renewal",
             ),
         ]
         ordering = ["-created_at"]

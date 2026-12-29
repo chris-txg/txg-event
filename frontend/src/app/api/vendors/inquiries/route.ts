@@ -10,10 +10,14 @@ export async function GET(request: NextRequest) {
     const res = await djangoFetch(DJANGO_ENDPOINTS.VENDORS.INQUIRIES(queryString), {
       method: 'GET',
       requiresAuth: true,
+      cache: 'no-store',
     });
 
     const payload = res.ok ? res.data : (res.error ?? { detail: 'Failed to fetch vendor inquiries' });
-    return NextResponse.json(payload, { status: res.status });
+    return NextResponse.json(payload, {
+      status: res.status,
+      headers: { 'Cache-Control': 'private, no-store' },
+    });
   } catch (error) {
     return NextResponse.json(
       { detail: error instanceof Error ? error.message : 'Internal Server Error' },

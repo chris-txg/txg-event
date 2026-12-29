@@ -24,6 +24,8 @@ import type {
   CreateChoicePayload,
   SurveySubmitPayload,
   SurveySubmitSuccessResponse,
+  PublicSurveyUnlockPayload,
+  PublicSurveyUnlockResponse,
   PublishSurveyResponse,
   CloseSurveyResponse,
   SurveyPaymentOrderResponse,
@@ -119,8 +121,8 @@ export const surveyKeys = {
   details: () => [...surveyKeys.all, 'detail'] as const,
   detail: (surveyId: string) => [...surveyKeys.details(), surveyId] as const,
   publics: () => [...surveyKeys.all, 'public'] as const,
-  public: (surveyId: string, isAuthenticated: boolean) =>
-    [...surveyKeys.publics(), surveyId, isAuthenticated] as const,
+  public: (surveyId: string, isAuthenticated: boolean, accessToken?: string | null) =>
+    [...surveyKeys.publics(), surveyId, isAuthenticated, accessToken ?? null] as const,
   pricingOptions: () => [...surveyKeys.all, 'pricing-options'] as const,
   analytics: (surveyId: string) => [...surveyKeys.all, 'analytics', surveyId] as const,
   responses: (surveyId: string, page = 1, pageSize = 20) =>
@@ -705,6 +707,7 @@ export function useSwapQuestions(
 export function usePublicSurvey<TData = SurveyDetail>(
   surveyId: string,
   isAuthenticated: boolean,
+  accessToken?: string | null,
   options?: Omit<
     UseQueryOptions<SurveyDetail, SurveyApiError, TData>,
     'queryKey' | 'queryFn'
@@ -715,15 +718,46 @@ export function usePublicSurvey<TData = SurveyDetail>(
 
   return useQuery({
     ...options,
-    queryKey: surveyKeys.public(cleanId, isAuthenticated),
+    queryKey: surveyKeys.public(cleanId, isAuthenticated, accessToken),
     queryFn: async () => {
-      const res = await surveyClientService.getPublicSurvey(cleanId);
+      const res = await surveyClientService.getPublicSurvey(cleanId, accessToken);
       if (!res.ok || !res.data) {
         throw parseSurveyApiError(res.error, res.status, 'Failed to fetch public survey.');
       }
       return res.data;
     },
     enabled: isEnabled,
+  });
+}
+
+/**
+ * Unlocks a private survey using a passcode or 6-digit Email OTP.
+ */
+export function useUnlockPublicSurvey(
+  surveyId: string,
+  options?: UseMutationOptions<
+    PublicSurveyUnlockResponse,
+    SurveyApiError,
+    PublicSurveyUnlockPayload
+  >
+) {
+  const cleanId = typeof surveyId === 'string' ? surveyId.trim() : '';
+
+  return useMutation({
+    ...options,
+    mutationFn: async (payload: PublicSurveyUnlockPayload) => {
+      if (!cleanId) {
+        throw new SurveyApiError('Survey ID is required to unlock this survey.', 400, {
+          detail: 'Survey ID is required to unlock this survey.',
+        });
+      }
+      const res = await surveyClientService.unlockPublicSurvey(cleanId, payload);
+      if (!res.ok || !res.data) {
+        throw parseSurveyApiError(res.error, res.status, 'Failed to verify survey access.');
+      }
+      return res.data;
+    },
+    retry: false,
   });
 }
 
@@ -739,6 +773,7 @@ export function usePublicSurvey<TData = SurveyDetail>(
  */
 export function useSubmitPublicSurvey(
   surveyId: string,
+  accessToken?: string | null,
   options?: UseMutationOptions<
     SurveySubmitSuccessResponse,
     SurveyApiError,
@@ -756,7 +791,7 @@ export function useSubmitPublicSurvey(
         });
       }
 
-      const res = await surveyClientService.submitPublicSurvey(cleanId, payload);
+      const res = await surveyClientService.submitPublicSurvey(cleanId, payload, accessToken);
       if (!res.ok || !res.data) {
         throw parseSurveyApiError(res.error, res.status, 'Failed to submit survey responses.');
       }
