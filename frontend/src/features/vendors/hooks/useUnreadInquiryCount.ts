@@ -4,14 +4,13 @@ import { vendorClientService } from '@/features/vendors/services/vendorClientSer
 export function useUnreadInquiryCount(userId?: string, enabled = true) {
   return useQuery({
     queryKey: ['vendor-inquiries-new-count', userId],
-    queryFn: async () => {
-      const result = await vendorClientService.getInquiries({ unread: true });
+    queryFn: async ({ signal }) => {
+      const result = await vendorClientService.getInquiries({ unread: true, signal });
       if (!result.ok || !result.data) throw new Error('Unable to load unread inquiries.');
       return Array.isArray(result.data) ? result.data.length : result.data.count;
     },
     enabled: enabled && Boolean(userId),
     refetchOnMount: 'always',
-    refetchInterval: 30_000,
     staleTime: 30_000,
   });
 }

@@ -8,6 +8,8 @@ import os
 from datetime import timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
+
+from celery.schedules import crontab
 from dotenv import load_dotenv
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -26,6 +28,7 @@ ALLOWED_HOSTS = ['*'] if DEBUG else os.environ.get('DJANGO_ALLOWED_HOSTS', '').s
 
 # Application definition
 INSTALLED_APPS = [
+    'daphne',
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',
@@ -236,6 +239,21 @@ CACHES = {
     }
 }
 
+CHANNEL_LAYERS = {
+    "default": {
+        "BACKEND": "channels_redis.core.RedisChannelLayer",
+        "CONFIG": {
+            "hosts": [{
+                "address": CACHES["default"]["LOCATION"],
+                "socket_connect_timeout": 2,
+                # Channels waits up to 5 seconds for a message on an idle connection.
+                "socket_timeout": 15,
+            }],
+            "prefix": "txg.inquiries",
+        },
+    }
+}
+
 # Celery Configuration
 CELERY_BROKER_URL = os.environ.get("CELERY_BROKER_URL", "redis://localhost:6379/1")
 CELERY_RESULT_BACKEND = os.environ.get("CELERY_RESULT_BACKEND", "django-db")
@@ -248,6 +266,12 @@ CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
 CELERY_TASK_TRACK_STARTED = True
 CELERY_TASK_TIME_LIMIT = 30 * 60
 CELERY_TASK_SOFT_TIME_LIMIT = 28 * 60
+CELERY_BEAT_SCHEDULE = {
+    "partner-plan-expiry-reminders": {
+        "task": "management_portal.tasks.send_plan_expiry_reminders",
+        "schedule": crontab(minute=0),
+    },
+}
 
 REDIS_HOST = os.environ.get("REDIS_HOST", "redis" if os.environ.get("POSTGRES_HOST") == "postgres" else "localhost")
 REDIS_PORT = int(os.environ.get("REDIS_PORT", 6379))

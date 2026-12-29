@@ -14,6 +14,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from accounts.inquiry_realtime import notify_inquiry_changed
 from accounts.models import (
     AuditAction,
     AuditLog,
@@ -27,7 +28,7 @@ from accounts.models import (
     VendorInquiryReply,
     VendorProfile,
 )
-from accounts.notifications import create_notification
+from accounts.notifications import INQUIRY_NOTIFICATION_MESSAGE, create_notification
 from accounts.partner_categories import CATEGORY_AUDIENCES
 from accounts.permissions import IsNotParticipant
 from accounts.serializers import (
@@ -753,12 +754,13 @@ class VendorInquiryCreateView(APIView):
                 message=data["message"],
                 status=InquiryStatus.NEW,
             )
+            notify_inquiry_changed(inquiry)
             transaction.on_commit(lambda: send_vendor_inquiry_notification.delay(str(inquiry.id)))
             create_notification(
                 recipient=vendor.user,
                 category=NotificationCategory.CHAT,
                 title=f"New inquiry from {inquiry.sender_name}",
-                message=(inquiry.message or "")[:160],
+                message=INQUIRY_NOTIFICATION_MESSAGE,
                 link=f"/inquiries?inquiry={inquiry.id}",
                 metadata={"inquiry_id": str(inquiry.id)},
             )
@@ -857,9 +859,15 @@ class VendorInquiryDetailView(generics.RetrieveUpdateAPIView):
     def get_queryset(self) -> Any:
         user = self.request.user
         qs = VendorInquiry.objects.select_related("vendor__user", "project").prefetch_related("replies", "vendor__user__partner_categories")
+        if self.request.method in ("PATCH", "PUT"):
+            qs = qs.select_for_update(of=("self",))
         if user.user_type in (UserType.VENDOR, UserType.EVENT_MANAGER) and hasattr(user, "vendor_profile"):
             return qs.filter(vendor=user.vendor_profile)
         return qs.filter(Q(sender=user) | Q(sender__isnull=True, sender_email__iexact=user.email))
+
+    @transaction.atomic
+    def update(self, request, *args, **kwargs):
+        return super().update(request, *args, **kwargs)
 
     def perform_update(self, serializer: Any) -> None:
         from django.utils import timezone
@@ -884,6 +892,7 @@ class VendorInquiryDetailView(generics.RetrieveUpdateAPIView):
                 "updated_at",
             ]
         )
+        notify_inquiry_changed(inquiry)
 
 
 def _check_or_increase_event_budget_for_quotation(
@@ -1027,14 +1036,14 @@ class VendorInquiryReplyView(APIView):
                     "updated_at",
                 ]
             )
+            notify_inquiry_changed(inquiry)
             recipient_id = inquiry.sender_id if is_vendor else inquiry.vendor.user_id
             if quotation_amount is not None:
-                proj_prefix = f"{inquiry.project.project_name}: " if inquiry.project_id else ""
                 create_notification(
                     recipient_id=recipient_id,
                     category=NotificationCategory.QUOTATION,
                     title=f"New quotation offer: ₹{quotation_amount:,.0f} from {sender_display}",
-                    message=f"{proj_prefix}{body[:140]}",
+                    message=INQUIRY_NOTIFICATION_MESSAGE,
                     link=f"/inquiries?inquiry={inquiry.id}",
                     metadata={"inquiry_id": str(inquiry.id), "reply_id": str(reply.id)},
                 )
@@ -1043,7 +1052,7 @@ class VendorInquiryReplyView(APIView):
                     recipient_id=recipient_id,
                     category=NotificationCategory.CHAT,
                     title=f"New message from {sender_display}",
-                    message=body[:160],
+                    message=INQUIRY_NOTIFICATION_MESSAGE,
                     link=f"/inquiries?inquiry={inquiry.id}",
                     metadata={"inquiry_id": str(inquiry.id), "reply_id": str(reply.id)},
                 )
@@ -1156,7 +1165,7 @@ class VendorInquiryQuotationActionView(APIView):
                     recipient_id=recipient_id,
                     category=NotificationCategory.QUOTATION,
                     title=f"Agreed quotation (₹{reply.quotation_amount:,.0f}) cancelled",
-                    message=f"{actor_name} cancelled the agreed quotation for {proj_name}. Reason: {reason[:140]}",
+                    message=INQUIRY_NOTIFICATION_MESSAGE,
                     link=f"/inquiries?inquiry={inquiry.id}",
                     metadata={"inquiry_id": str(inquiry.id), "reply_id": str(reply.id)},
                 )
@@ -1262,6 +1271,8 @@ class VendorInquiryQuotationActionView(APIView):
                     "updated_at",
                 ]
             )
+
+            notify_inquiry_changed(inquiry)
 
         return Response(
             {

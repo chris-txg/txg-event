@@ -251,7 +251,6 @@ def send_vendor_inquiry_notification(self: Any, inquiry_id: str) -> bool:
                 "event_date",
                 "estimated_guests",
                 "estimated_budget",
-                "message",
                 "vendor__business_name",
                 "vendor__user__email",
                 "project__project_name",
@@ -282,7 +281,6 @@ def send_vendor_inquiry_notification(self: Any, inquiry_id: str) -> bool:
             "estimated_guests": inquiry.estimated_guests,
             "estimated_budget": inquiry.estimated_budget,
             "project_name": project_title,
-            "message": inquiry.message,
             "dashboard_link": dashboard_link,
         }
 

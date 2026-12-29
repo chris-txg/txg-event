@@ -69,14 +69,14 @@ export const vendorClientService = {
   },
 
   async getInquiries(
-    options?: { status?: string; unread?: boolean }
+    options?: { status?: string; unread?: boolean; signal?: AbortSignal }
   ): Promise<BffResponse<PaginatedResponse<VendorInquiry> | VendorInquiry[]>> {
     const params = new URLSearchParams();
     if (options?.status && options.status !== 'ALL') params.set('status', options.status);
     if (options?.unread) params.set('unread', 'true');
     return bffFetch<PaginatedResponse<VendorInquiry> | VendorInquiry[]>(
       BFF_ENDPOINTS.VENDORS.INQUIRIES(params.toString()),
-      { method: 'GET' }
+      { method: 'GET', signal: options?.signal }
     );
   },
 

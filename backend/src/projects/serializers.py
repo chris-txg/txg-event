@@ -6,6 +6,7 @@ from django.db import transaction
 from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied
 
+from accounts.inquiry_realtime import notify_inquiry_changed
 from accounts.models import NotificationCategory, User, UserType, VendorProfile
 from accounts.notifications import create_notification, notify_matching_partners_for_new_event
 from management_portal.host_credits import apply_event_creation_credit
@@ -715,8 +716,6 @@ class EventVendorUpdateSerializer(EventVendorWorkflowSerializer):
 
             actor = self.context["request"].user
             actor_name = actor.get_full_name().strip() or actor.username
-            proj_name = assignment.project.project_name
-
             inquiry = (
                 VendorInquiry.objects.select_for_update()
                 .filter(project_id=assignment.project_id, vendor__user_id=assignment.partner_id)
@@ -749,12 +748,13 @@ class EventVendorUpdateSerializer(EventVendorWorkflowSerializer):
                         "updated_at",
                     ]
                 )
+                notify_inquiry_changed(inquiry)
 
             create_notification(
                 recipient_id=assignment.partner_id,
                 category=NotificationCategory.QUOTATION,
                 title=f"Agreed quotation (₹{cancelled_amount:,.0f}) cancelled",
-                message=f"{actor_name} cancelled the agreed quotation for {proj_name}. Reason: {cancellation_reason[:140]}",
+                message="Open the agreement to view the details.",
                 link=f"/inquiries?inquiry={inquiry.id}" if inquiry else f"/vendor-projects/{assignment.id}",
                 metadata={"project_id": str(assignment.project_id), "assignment_id": str(assignment.id)},
             )

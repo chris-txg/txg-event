@@ -11,6 +11,7 @@ import { DashboardHeader } from '@/components/layout/DashboardHeader';
 import { DashboardSidebar } from '@/components/layout/DashboardSidebar';
 import { choosePlanPath, isPartnerAccount } from '@/features/pricing/plan-routing';
 import { hasValidPartnerPlan, useDashboardPricing } from '@/features/pricing/useDashboardPricing';
+import { useInquiryRealtime } from '@/features/vendors/hooks/useInquiryRealtime';
 
 function DashboardShellContent({ children }: { children: React.ReactNode }) {
   const { user, isLoading } = useAuth();
@@ -43,6 +44,7 @@ function DashboardShellContent({ children }: { children: React.ReactNode }) {
   }, [user, isLoading, isAdmin, subscriptionBlocked, pricing.isPending, pathname, router]);
 
   const isGated = isLoading || !user || isAdmin || subscriptionBlocked;
+  useInquiryRealtime(!isGated && user?.user_type !== 'PARTICIPANT' ? user?.id : undefined);
 
   return (
     <>

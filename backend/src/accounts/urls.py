@@ -1,6 +1,7 @@
 from django.urls import path
 from rest_framework_simplejwt.views import TokenRefreshView
 
+from accounts.inquiry_realtime import InquirySocketTicketView
 from accounts.views import (
     AuditLogListView,
     ChangePasswordView,
@@ -55,6 +56,7 @@ urlpatterns = [
     path("api/vendors/<uuid:id>/", VendorPublicDetailView.as_view(), name="vendor_public_detail"),
     path("api/vendors/<uuid:id>/inquire/", VendorInquiryCreateView.as_view(), name="vendor_inquire"),
     path("api/vendors/inquiries/", VendorInquiryListView.as_view(), name="vendor_inquiries_list"),
+    path("api/vendors/inquiries/socket-ticket/", InquirySocketTicketView.as_view(), name="vendor_inquiry_socket_ticket"),
     path("api/vendors/inquiries/<uuid:id>/", VendorInquiryDetailView.as_view(), name="vendor_inquiry_detail"),
     path("api/vendors/inquiries/<uuid:id>/reply/", VendorInquiryReplyView.as_view(), name="vendor_inquiry_reply"),
     path(

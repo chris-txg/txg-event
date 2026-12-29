@@ -12,12 +12,14 @@ from accounts.models import (
     CustomerProfile,
     InquiryStatus,
     Notification,
+    NotificationCategory,
     RoleChoices,
     UserType,
     VendorInquiry,
     VendorInquiryReply,
     VendorProfile,
 )
+from accounts.notifications import INQUIRY_NOTIFICATION_MESSAGE
 from accounts.partner_categories import resolve_partner_categories
 from accounts.services import AuthService
 from accounts.validators import validate_gst_number, validate_pan_number
@@ -983,6 +985,15 @@ class VendorInquiryUpdateSerializer(serializers.ModelSerializer):
 
 class NotificationSerializer(serializers.ModelSerializer):
     category_display = serializers.CharField(source="get_category_display", read_only=True)
+    message = serializers.SerializerMethodField()
+
+    def get_message(self, notification: Notification) -> str:
+        if notification.category == NotificationCategory.CHAT or (
+            notification.category == NotificationCategory.QUOTATION
+            and notification.link.startswith("/inquiries?inquiry=")
+        ):
+            return INQUIRY_NOTIFICATION_MESSAGE
+        return notification.message
 
     class Meta:
         model = Notification
