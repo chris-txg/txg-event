@@ -435,19 +435,32 @@ export function ProjectForm({
       <section className="project-workspace-hero relative rounded-3xl px-5 py-5 sm:px-6 text-white overflow-hidden">
         <svg
           aria-hidden="true"
-          className="pointer-events-none absolute -right-12 -top-12 w-64 h-64 opacity-20"
+          className="pointer-events-none absolute -right-12 -top-12 w-64 h-64 opacity-25"
           viewBox="0 0 240 240"
           fill="none"
         >
-          <circle
-            cx="120"
-            cy="120"
-            r="96"
-            stroke="#FCE3B4"
-            strokeWidth="1"
-            strokeDasharray="4 6"
-          />
-          <circle cx="120" cy="120" r="68" stroke="#F8D2DB" strokeWidth="1" />
+          <g className="partner-orbit-cw" style={{ transformOrigin: '120px 120px' }}>
+            <circle
+              cx="120"
+              cy="120"
+              r="96"
+              stroke="#FCE3B4"
+              strokeWidth="1.1"
+              strokeDasharray="4 6"
+            />
+            <circle cx="216" cy="120" r="3.5" fill="#FCE3B4" />
+          </g>
+          <g className="partner-orbit-ccw" style={{ transformOrigin: '120px 120px' }}>
+            <circle
+              cx="120"
+              cy="120"
+              r="68"
+              stroke="#F8D2DB"
+              strokeWidth="1"
+              strokeDasharray="28 12 8 12"
+            />
+            <circle cx="120" cy="52" r="3" fill="#F8D2DB" />
+          </g>
           <circle cx="120" cy="120" r="36" fill="#E5A93C" fillOpacity="0.22" />
         </svg>
 

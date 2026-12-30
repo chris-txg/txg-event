@@ -64,19 +64,33 @@ function NewSurveyContent() {
 
           <svg
             aria-hidden="true"
-            className="pointer-events-none absolute right-6 top-1/2 -translate-y-1/2 w-52 h-52 opacity-20 hidden md:block"
+            className="pointer-events-none absolute right-6 top-1/2 -translate-y-1/2 w-52 h-52 opacity-25 hidden md:block"
             viewBox="0 0 220 220"
             fill="none"
           >
-            <circle
-              cx="110"
-              cy="110"
-              r="88"
-              stroke="#FFE6B0"
-              strokeWidth="1"
-              strokeDasharray="6 8"
-            />
-            <circle cx="110" cy="110" r="56" stroke="#FFFFFF" strokeOpacity="0.55" strokeWidth="1" />
+            <g className="partner-orbit-cw" style={{ transformOrigin: '110px 110px' }}>
+              <circle
+                cx="110"
+                cy="110"
+                r="88"
+                stroke="#FFE6B0"
+                strokeWidth="1.1"
+                strokeDasharray="6 8"
+              />
+              <circle cx="198" cy="110" r="3.5" fill="#FFE6B0" />
+            </g>
+            <g className="partner-orbit-ccw" style={{ transformOrigin: '110px 110px' }}>
+              <circle
+                cx="110"
+                cy="110"
+                r="56"
+                stroke="#FFFFFF"
+                strokeOpacity="0.55"
+                strokeWidth="1"
+                strokeDasharray="26 10 8 10"
+              />
+              <circle cx="110" cy="54" r="3" fill="#F8D2DB" />
+            </g>
           </svg>
 
           <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-4">

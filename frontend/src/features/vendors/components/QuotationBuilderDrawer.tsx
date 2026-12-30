@@ -476,19 +476,31 @@ export function QuotationBuilderDrawer({
             <div className="relative inline-flex items-center justify-center shrink-0 mr-1">
               <svg
                 aria-hidden="true"
-                className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-48 h-48 opacity-25"
+                className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-48 h-48 opacity-28"
                 viewBox="0 0 200 200"
                 fill="none"
               >
-                <circle
-                  cx="100"
-                  cy="100"
-                  r="82"
-                  stroke="#FCE3B4"
-                  strokeWidth="1"
-                  strokeDasharray="4 6"
-                />
-                <circle cx="100" cy="100" r="54" stroke="#F8D2DB" strokeWidth="0.9" />
+                <g className="partner-orbit-cw">
+                  <circle
+                    cx="100"
+                    cy="100"
+                    r="82"
+                    stroke="#FCE3B4"
+                    strokeWidth="1"
+                    strokeDasharray="4 6"
+                  />
+                  <circle cx="182" cy="100" r="3" fill="#FCE3B4" />
+                </g>
+                <g className="partner-orbit-ccw">
+                  <circle
+                    cx="100"
+                    cy="100"
+                    r="54"
+                    stroke="#F8D2DB"
+                    strokeWidth="0.9"
+                    strokeDasharray="24 10 8 10"
+                  />
+                </g>
                 <circle cx="100" cy="100" r="28" fill="#E5A93C" fillOpacity="0.20" />
               </svg>
               <button

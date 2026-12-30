@@ -345,23 +345,29 @@ function VendorDetailContent() {
                     strokeWidth="1.2"
                     strokeDasharray="6 8"
                   />
-                  <circle
-                    cx="710"
-                    cy="60"
-                    r="64"
-                    stroke="#E5A93C"
-                    strokeOpacity="0.45"
-                    strokeWidth="1.2"
-                    strokeDasharray="4 6"
-                  />
-                  <circle
-                    cx="710"
-                    cy="60"
-                    r="36"
-                    stroke="#FFFFFF"
-                    strokeOpacity="0.3"
-                    strokeWidth="1"
-                  />
+                  <g className="partner-orbit-cw" style={{ transformOrigin: '710px 60px' }}>
+                    <circle
+                      cx="710"
+                      cy="60"
+                      r="64"
+                      stroke="#E5A93C"
+                      strokeOpacity="0.48"
+                      strokeWidth="1.2"
+                      strokeDasharray="4 6"
+                    />
+                    <circle cx="774" cy="60" r="3" fill="#E5A93C" fillOpacity="0.7" />
+                  </g>
+                  <g className="partner-orbit-ccw" style={{ transformOrigin: '710px 60px' }}>
+                    <circle
+                      cx="710"
+                      cy="60"
+                      r="36"
+                      stroke="#FFFFFF"
+                      strokeOpacity="0.32"
+                      strokeWidth="1"
+                      strokeDasharray="20 8 6 8"
+                    />
+                  </g>
                 </svg>
 
                 {/* Category Pill Floating Top-Right */}

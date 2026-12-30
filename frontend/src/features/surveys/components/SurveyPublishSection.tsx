@@ -381,19 +381,31 @@ export function SurveyPublishSection({
                             >
                               <svg
                                 aria-hidden="true"
-                                className="pointer-events-none absolute -right-8 -bottom-10 w-44 h-44 opacity-15"
+                                className="pointer-events-none absolute -right-8 -bottom-10 w-44 h-44 opacity-20"
                                 viewBox="0 0 200 200"
                                 fill="none"
                               >
-                                <circle
-                                  cx="100"
-                                  cy="100"
-                                  r="82"
-                                  stroke="#FFE6B0"
-                                  strokeWidth="1.2"
-                                  strokeDasharray="5 7"
-                                />
-                                <circle cx="100" cy="100" r="52" stroke="#FFFFFF" strokeWidth="1" />
+                                <g className="partner-orbit-cw">
+                                  <circle
+                                    cx="100"
+                                    cy="100"
+                                    r="82"
+                                    stroke="#FFE6B0"
+                                    strokeWidth="1.2"
+                                    strokeDasharray="5 7"
+                                  />
+                                  <circle cx="182" cy="100" r="3.5" fill="#FFE6B0" />
+                                </g>
+                                <g className="partner-orbit-ccw">
+                                  <circle
+                                    cx="100"
+                                    cy="100"
+                                    r="52"
+                                    stroke="#FFFFFF"
+                                    strokeWidth="1"
+                                    strokeDasharray="24 10 8 10"
+                                  />
+                                </g>
                               </svg>
 
                               <div className="relative space-y-4">

@@ -266,24 +266,30 @@ function VendorsMarketplaceContent() {
             viewBox="0 0 200 200"
             fill="none"
           >
-            <circle
-              cx="100"
-              cy="100"
-              r="82"
-              stroke="#E5A93C"
-              strokeOpacity="0.26"
-              strokeWidth="1.3"
-              strokeDasharray="5 7"
-            />
-            <circle
-              cx="100"
-              cy="100"
-              r="52"
-              stroke="#F8D2DB"
-              strokeOpacity="0.24"
-              strokeWidth="1.1"
-            />
-            <circle cx="155" cy="48" r="4.5" fill="#E5A93C" fillOpacity="0.65" />
+            <g className="partner-orbit-cw">
+              <circle
+                cx="100"
+                cy="100"
+                r="82"
+                stroke="#E5A93C"
+                strokeOpacity="0.28"
+                strokeWidth="1.3"
+                strokeDasharray="5 7"
+              />
+              <circle cx="155" cy="48" r="4.5" fill="#E5A93C" fillOpacity="0.65" />
+            </g>
+            <g className="partner-orbit-ccw">
+              <circle
+                cx="100"
+                cy="100"
+                r="52"
+                stroke="#F8D2DB"
+                strokeOpacity="0.24"
+                strokeWidth="1.1"
+                strokeDasharray="24 10 8 10"
+              />
+              <circle cx="100" cy="48" r="3" fill="#F8D2DB" fillOpacity="0.65" />
+            </g>
           </svg>
 
           <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-5">

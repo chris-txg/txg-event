@@ -200,33 +200,38 @@ export default function ServicesPage() {
             className="pointer-events-none absolute top-1/2 -right-12 w-52 h-52 rounded-full bg-[#D95D52]/30 blur-3xl"
           />
 
-          {/* Decorative Champagne Gold Geometric Rings */}
+          {/* Decorative Spinning Champagne Gold Geometric Rings */}
           <svg
             aria-hidden="true"
             className="pointer-events-none hidden md:block absolute right-8 top-1/2 -translate-y-1/2 w-44 h-44"
             viewBox="0 0 200 200"
             fill="none"
           >
-            <circle
-              cx="100"
-              cy="100"
-              r="84"
-              stroke="#E5A93C"
-              strokeOpacity="0.28"
-              strokeWidth="1.4"
-              strokeDasharray="5 7"
-            />
-            <circle
-              cx="100"
-              cy="100"
-              r="56"
-              stroke="#F8D2DB"
-              strokeOpacity="0.26"
-              strokeWidth="1.2"
-            />
+            <g className="partner-orbit-cw">
+              <circle
+                cx="100"
+                cy="100"
+                r="84"
+                stroke="#E5A93C"
+                strokeOpacity="0.28"
+                strokeWidth="1.4"
+                strokeDasharray="5 7"
+              />
+              <circle cx="164" cy="48" r="5" fill="#E5A93C" fillOpacity="0.65" />
+            </g>
+            <g className="partner-orbit-ccw">
+              <circle
+                cx="100"
+                cy="100"
+                r="56"
+                stroke="#F8D2DB"
+                strokeOpacity="0.26"
+                strokeWidth="1.2"
+                strokeDasharray="26 10 8 10"
+              />
+              <circle cx="38" cy="144" r="4" fill="#F6B8CC" fillOpacity="0.55" />
+            </g>
             <circle cx="100" cy="100" r="24" fill="#E5A93C" fillOpacity="0.18" />
-            <circle cx="164" cy="48" r="5" fill="#E5A93C" fillOpacity="0.65" />
-            <circle cx="38" cy="144" r="4" fill="#F6B8CC" fillOpacity="0.55" />
           </svg>
 
           <div className="relative max-w-2xl space-y-2.5">
