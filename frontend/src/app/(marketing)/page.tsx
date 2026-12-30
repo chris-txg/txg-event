@@ -10,7 +10,13 @@ import LandingRevealObserver from "@/features/landing/components/LandingRevealOb
 
 export default function HomePage() {
   return (
-    <div className="min-h-screen flex flex-col bg-[#FBF7F8] overflow-x-clip">
+    <div className="relative min-h-screen flex flex-col landing-canvas-bg overflow-x-clip">
+      {/* Continuous Champagne Deco Arcs Background Texture (Balanced Strength) */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-0 landing-pattern-deco"
+      />
+
       {/* Scroll progress indicator along top edge */}
       <ScrollProgress />
 
@@ -21,10 +27,12 @@ export default function HomePage() {
       <Header />
 
       {/* Full-Screen Edge-to-Edge Hero & 6 Event Category Bubbles */}
-      <Hero />
+      <div className="relative z-10">
+        <Hero />
+      </div>
 
       {/* Full-Width Fluid Main Content */}
-      <main className="flex-1 w-full px-5 sm:px-10 lg:px-14 xl:px-20 py-14 sm:py-16 space-y-24">
+      <main className="relative z-10 flex-1 w-full px-5 sm:px-10 lg:px-14 xl:px-20 py-14 sm:py-16 space-y-24">
         <MetricsStrip />
         <Services />
         <HowItWorks />
@@ -32,7 +40,9 @@ export default function HomePage() {
       </main>
 
       {/* Deep Burgundy Footer */}
-      <Footer />
+      <div className="relative z-10">
+        <Footer />
+      </div>
     </div>
   );
 }

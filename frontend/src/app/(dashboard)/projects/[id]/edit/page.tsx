@@ -139,15 +139,23 @@ function EditProjectContent() {
   }
 
   return (
-    <ProjectForm
-      mode="edit"
-      initialData={project}
-      onSubmit={handleUpdateProject}
-      isSubmitting={isSubmitting}
-      submitError={submitError}
-      existingDocuments={currentDocs}
-      onDeleteDocument={handleDeleteDocument}
-    />
+    <div className="services-canvas-bg -m-4 sm:-m-6 lg:-m-8 p-4 sm:p-6 lg:p-8 min-h-[calc(100%+2rem)] sm:min-h-[calc(100%+3rem)] lg:min-h-[calc(100%+4rem)] relative">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 services-pattern-topo opacity-95"
+      />
+      <div className="relative z-10 max-w-[1360px] mx-auto">
+        <ProjectForm
+          mode="edit"
+          initialData={project}
+          onSubmit={handleUpdateProject}
+          isSubmitting={isSubmitting}
+          submitError={submitError}
+          existingDocuments={currentDocs}
+          onDeleteDocument={handleDeleteDocument}
+        />
+      </div>
+    </div>
   );
 }
 

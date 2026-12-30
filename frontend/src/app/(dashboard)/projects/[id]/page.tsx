@@ -26,6 +26,8 @@ import {
   X,
   Globe,
   Lock,
+  Activity,
+  ClipboardList,
 } from 'lucide-react';
 import { Spinner } from '@/components/ui/Spinner';
 import { Button } from '@/components/ui/Button';
@@ -47,10 +49,13 @@ function ProjectWorkspaceContent() {
   const id = params?.id as string;
 
   const initialTab = searchParams.get('tab');
-  const validTabs = ['journey', 'details', 'surveys', 'vendors'];
-  const [activeTab, setActiveTab] = useState<string>(
-    initialTab && validTabs.includes(initialTab) ? initialTab : 'journey'
-  );
+  const resolvedInitialTab =
+    initialTab === 'details' || initialTab === 'project-details'
+      ? 'project-details'
+      : initialTab === 'surveys' || initialTab === 'vendors' || initialTab === 'journey'
+        ? initialTab
+        : 'journey';
+  const [activeTab, setActiveTab] = useState<string>(resolvedInitialTab);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [pendingLifecycle, setPendingLifecycle] = useState<
@@ -80,10 +85,10 @@ function ProjectWorkspaceContent() {
   });
 
   const tabs = [
-    { id: 'journey', label: 'Event Journey' },
-    { id: 'project-details', label: 'Event Details' },
-    { id: 'surveys', label: 'Surveys' },
-    { id: 'vendors', label: 'Vendors & Budget' },
+    { id: 'journey', label: 'Event Journey', icon: Activity },
+    { id: 'project-details', label: 'Event Details', icon: FileText },
+    { id: 'surveys', label: 'Surveys', icon: ClipboardList },
+    { id: 'vendors', label: 'Vendors & Budget', icon: Store },
   ];
 
   const lifecycleMutation = useMutation({
@@ -184,150 +189,182 @@ function ProjectWorkspaceContent() {
   }
 
   return (
-    <div className="space-y-4 animate-fadeIn pb-6">
-      {/* Top Banner Navigation & Summary */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#E9DDE1]">
-        <div className="flex items-center gap-3">
-          <BackButton
-            fallbackHref="/projects"
-            aria-label="Go back"
-            className="w-9 h-9 rounded-xl bg-white border border-[#E9DDE1] text-stone-600 hover:text-[#762D46] hover:border-[#762D46] flex items-center justify-center transition-colors shadow-xs"
+    <div className="services-canvas-bg -m-4 sm:-m-6 lg:-m-8 p-4 sm:p-6 lg:p-8 min-h-[calc(100%+2rem)] sm:min-h-[calc(100%+3rem)] lg:min-h-[calc(100%+4rem)] relative">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 services-pattern-topo opacity-95"
+      />
+
+      <div className="relative z-10 max-w-[1440px] mx-auto space-y-5 animate-fadeIn pb-8">
+        {/* Editorial Dark Hero Header Card */}
+        <section className="project-workspace-hero relative rounded-3xl px-5 py-5 sm:px-6 sm:py-5 text-white overflow-hidden">
+          <svg
+            aria-hidden="true"
+            className="pointer-events-none absolute -right-12 -top-12 w-64 h-64 opacity-20"
+            viewBox="0 0 240 240"
+            fill="none"
           >
-            <ArrowLeft className="w-4 h-4" />
-          </BackButton>
-          <div>
-            <div className="flex items-center gap-2 mb-1">
-              <span className="text-xs font-medium text-[#75666D]">
-                {project.event_segment || 'General'} &bull; {project.event_category || 'Event'}
+            <circle
+              cx="120"
+              cy="120"
+              r="96"
+              stroke="#FCE3B4"
+              strokeWidth="1"
+              strokeDasharray="4 6"
+            />
+            <circle cx="120" cy="120" r="68" stroke="#F8D2DB" strokeWidth="1" />
+            <circle cx="120" cy="120" r="36" fill="#E5A93C" fillOpacity="0.22" />
+          </svg>
+
+          <div className="relative z-10 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <BackButton
+                fallbackHref="/projects"
+                aria-label="Go back"
+                className="w-10 h-10 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white flex items-center justify-center transition-colors shrink-0"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </BackButton>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2 mb-1">
+                  <span className="text-xs font-medium text-rose-100/90">
+                    {project.event_segment || 'General'} &bull; {project.event_category || 'Event'}
+                  </span>
+                  {project.status === 'draft' && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-300/20 text-amber-100 border border-amber-200/35">
+                      <Clock className="w-3 h-3 text-amber-200" />
+                      Draft
+                    </span>
+                  )}
+                  {project.status === 'created' && (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-400/20 text-emerald-100 border border-emerald-300/40">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-300" />
+                      Open
+                    </span>
+                  )}
+                  {project.status === 'closed' && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-300/20 text-amber-100 border border-amber-200/35">
+                      Enquiries Closed
+                    </span>
+                  )}
+                  {project.status === 'completed' && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-white/15 text-white border border-white/25">
+                      Completed
+                    </span>
+                  )}
+                  {project.status === 'cancelled' && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-400/25 text-rose-100 border border-rose-300/40">
+                      Cancelled
+                    </span>
+                  )}
+                  {project.visibility === 'private' ? (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-300/18 text-amber-100 border border-amber-200/30">
+                      <Lock className="w-2.5 h-2.5" />
+                      Private
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-sky-400/20 text-sky-100 border border-sky-300/35">
+                      <Globe className="w-2.5 h-2.5" />
+                      Public
+                    </span>
+                  )}
+                </div>
+                <h1 className="font-editorial text-2xl sm:text-3xl font-bold text-white tracking-tight leading-tight truncate">
+                  {project.project_name}
+                </h1>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <span className="text-xs text-rose-100/75 hidden md:inline mr-1">
+                Created on {new Date(project.created_at).toLocaleDateString()}
               </span>
-              {project.status === 'draft' && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
-                  <Clock className="w-3 h-3 text-amber-600" />
-                  Draft
-                </span>
-              )}
               {project.status === 'created' && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
-                  Open
-                </span>
+                <button
+                  type="button"
+                  onClick={() => setPendingLifecycle('close_enquiries')}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-300/18 hover:bg-amber-300/28 border border-amber-200/35 text-amber-100 text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  <span>Close Enquiries</span>
+                </button>
               )}
               {project.status === 'closed' && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-900 border border-amber-200">
-                  Enquiries Closed
-                </span>
+                <button
+                  type="button"
+                  onClick={() => setPendingLifecycle('reopen_enquiries')}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-400/20 hover:bg-sky-400/30 border border-sky-300/40 text-sky-50 text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  <span>Reopen Enquiries</span>
+                </button>
               )}
-              {project.status === 'completed' && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-stone-100 text-stone-800 border border-stone-300">
-                  Completed
-                </span>
+              {(project.status === 'created' || project.status === 'closed') && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setPendingLifecycle('complete')}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-400/20 hover:bg-emerald-400/30 border border-emerald-300/40 text-emerald-50 text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>Mark Completed</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPendingLifecycle('cancel')}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-400/15 hover:bg-rose-400/28 border border-rose-200/35 text-rose-100 text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    <span>Cancel Event</span>
+                  </button>
+                </>
               )}
-              {project.status === 'cancelled' && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
-                  Cancelled
-                </span>
-              )}
-              {project.visibility === 'private' ? (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-900 border border-amber-200">
-                  <Lock className="w-2.5 h-2.5" />
-                  Private
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sky-50 text-sky-800 border border-sky-200">
-                  <Globe className="w-2.5 h-2.5" />
-                  Public
-                </span>
-              )}
+              <Link
+                href={`/projects/${project.id}/edit`}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white text-[#421827] hover:bg-amber-50 text-xs font-bold shadow-sm transition-colors"
+              >
+                <Edit3 className="w-3.5 h-3.5 text-[#762D46]" />
+                <span>{project.status === 'draft' ? 'Continue Draft' : 'Edit Event'}</span>
+              </Link>
+              <button
+                type="button"
+                onClick={() => {
+                  setDeleteError(null);
+                  setIsDeleteModalOpen(true);
+                }}
+                title="Delete event"
+                aria-label="Delete event"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-rose-500/30 border border-white/20 hover:border-rose-300/50 text-rose-100 text-xs font-semibold transition-colors cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Delete</span>
+              </button>
             </div>
-            <h1 className="text-2xl font-bold text-[#30232A] tracking-tight">
-              {project.project_name}
-            </h1>
           </div>
-        </div>
+        </section>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs text-[#75666D] hidden md:inline">
-            Created on {new Date(project.created_at).toLocaleDateString()}
-          </span>
-          {project.status === 'created' && (
-            <button
-              type="button"
-              onClick={() => setPendingLifecycle('close_enquiries')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 hover:bg-amber-100 text-xs font-semibold shadow-xs transition-colors cursor-pointer"
-            >
-              <span>Close Enquiries</span>
-            </button>
-          )}
-          {project.status === 'closed' && (
-            <button
-              type="button"
-              onClick={() => setPendingLifecycle('reopen_enquiries')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-50 border border-sky-200 text-sky-900 hover:bg-sky-100 text-xs font-semibold shadow-xs transition-colors cursor-pointer"
-            >
-              <span>Reopen Enquiries</span>
-            </button>
-          )}
-          {(project.status === 'created' || project.status === 'closed') && (
-            <>
+        {/* Frosted Segmented Tab Bar */}
+        <nav
+          aria-label="Event workspace sections"
+          className="inline-flex flex-wrap items-center gap-1 p-1.5 rounded-2xl bg-white/92 backdrop-blur-md border border-[#E2D0D9] shadow-sm max-w-full overflow-x-auto"
+        >
+          {tabs.map((tab) => {
+            const isActive = activeTab === tab.id;
+            const TabIcon = tab.icon;
+            return (
               <button
+                key={tab.id}
                 type="button"
-                onClick={() => setPendingLifecycle('complete')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 hover:bg-emerald-100 text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+                onClick={() => setActiveTab(tab.id)}
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
+                  isActive
+                    ? 'workspace-tab-active'
+                    : 'text-[#6B5A62] hover:text-[#762D46] hover:bg-[#F4E5EA]/65'
+                }`}
               >
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>Mark Completed</span>
+                <TabIcon className="w-3.5 h-3.5 shrink-0" />
+                <span>{tab.label}</span>
               </button>
-              <button
-                type="button"
-                onClick={() => setPendingLifecycle('cancel')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-semibold shadow-xs transition-colors cursor-pointer"
-              >
-                <span>Cancel Event</span>
-              </button>
-            </>
-          )}
-          <Link
-            href={`/projects/${project.id}/edit`}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-white border border-[#E9DDE1] text-stone-700 hover:bg-[#F8EFF2] hover:text-[#762D46] text-xs font-semibold shadow-xs transition-colors"
-          >
-            <Edit3 className="w-3.5 h-3.5" />
-            <span>{project.status === 'draft' ? 'Continue Draft' : 'Edit Event'}</span>
-          </Link>
-          <button
-            type="button"
-            onClick={() => {
-              setDeleteError(null);
-              setIsDeleteModalOpen(true);
-            }}
-            title="Delete event"
-            aria-label="Delete event"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-red-200 text-red-700 hover:bg-red-50 hover:border-red-300 text-xs font-semibold shadow-xs transition-colors cursor-pointer"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Delete</span>
-          </button>
-        </div>
-      </div>
-
-      {/* 7 Tab Navigation Bar */}
-      <div className="border-b border-[#E9DDE1] flex overflow-x-auto scrollbar-none gap-2">
-        {tabs.map((tab) => {
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={`px-4 py-2.5 text-xs font-semibold whitespace-nowrap border-b-2 transition-all cursor-pointer ${
-                isActive
-                  ? 'border-[#762D46] text-[#762D46] bg-[#F4E5EA]/40'
-                  : 'border-transparent text-stone-600 hover:text-[#762D46] hover:border-stone-300'
-              }`}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+            );
+          })}
+        </nav>
 
       {/* Tab 1: Event Journey */}
       {activeTab === 'journey' && (
@@ -438,220 +475,253 @@ function ProjectWorkspaceContent() {
         </div>
       )}
 
-      {/* Tab 2: Project Details (Fully functional per requirements) */}
+      {/* Tab 2: Event Details (Redesigned Frosted Cards — 100% Existing Fields) */}
       {activeTab === 'project-details' && (
-        <div className="space-y-6">
-          {/* Identity & Scope */}
-          <div className="bg-white rounded-2xl border border-[#E9DDE1] p-6 shadow-xs space-y-4">
-            <div className="flex items-center gap-2 pb-3 border-b border-[#F8EFF2]">
-              <FolderKanban className="w-4 h-4 text-[#762D46]" />
-              <h3 className="text-sm font-bold text-[#30232A]">Event Scope & Narrative</h3>
-            </div>
+        <div className="space-y-5">
+          {/* 1. Identity & Scope */}
+          <div className="workspace-card rounded-2xl overflow-hidden">
+            <div className="h-1 bg-gradient-to-r from-[#5B2360] to-[#9C4287]" />
+            <div className="p-6 space-y-4">
+              <div className="flex items-center gap-2.5 pb-3 border-b border-[#F2E6EB]">
+                <div className="w-8 h-8 rounded-lg bg-fuchsia-50 border border-fuchsia-100 text-[#762D46] flex items-center justify-center shrink-0">
+                  <FolderKanban className="w-4 h-4" />
+                </div>
+                <h3 className="text-sm font-bold text-[#2E101B]">Event Scope &amp; Narrative</h3>
+              </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
-              <div>
-                <p className="text-[#75666D] font-medium">Event Name</p>
-                <p className="font-semibold text-[#30232A] mt-0.5">{project.project_name}</p>
-              </div>
-              <div>
-                <p className="text-[#75666D] font-medium">Event Category</p>
-                <p className="font-semibold text-[#30232A] mt-0.5">{project.event_category || '—'}</p>
-              </div>
-              <div>
-                <p className="text-[#75666D] font-medium">Format</p>
-                <p className="font-semibold text-[#30232A] mt-0.5">{project.event_format || '—'}</p>
-              </div>
-              <div>
-                <p className="text-[#75666D] font-medium">Status</p>
-                <p className="font-semibold text-[#30232A] mt-0.5 capitalize">{project.status}</p>
-              </div>
-            </div>
-
-            {project.project_description && (
-              <div className="pt-2">
-                <p className="text-[#75666D] text-xs font-medium">Description</p>
-                <p className="text-xs text-[#30232A] leading-relaxed mt-1 bg-[#FBF7F8] p-3 rounded-xl border border-[#E9DDE1]">
-                  {project.project_description}
-                </p>
-              </div>
-            )}
-
-            {project.event_objective && (
-              <div className="pt-2">
-                <p className="text-[#75666D] text-xs font-medium">Event Objective</p>
-                <p className="text-xs text-[#30232A] leading-relaxed mt-1 bg-[#FBF7F8] p-3 rounded-xl border border-[#E9DDE1]">
-                  {project.event_objective}
-                </p>
-              </div>
-            )}
-          </div>
-
-          {/* Organiser Information */}
-          <div className="bg-white rounded-2xl border border-[#E9DDE1] p-6 shadow-xs space-y-4">
-            <div className="flex items-center gap-2 pb-3 border-b border-[#F8EFF2]">
-              <Building className="w-4 h-4 text-[#762D46]" />
-              <h3 className="text-sm font-bold text-[#30232A]">Organiser & Representation</h3>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-              <div>
-                <p className="text-[#75666D] font-medium">Organiser Name</p>
-                <p className="font-semibold text-[#30232A] mt-0.5">{project.organiser_name || '—'}</p>
-              </div>
-              <div>
-                <p className="text-[#75666D] font-medium">Official Email</p>
-                <p className="font-semibold text-[#30232A] mt-0.5">{project.official_email || '—'}</p>
-              </div>
-              <div>
-                <p className="text-[#75666D] font-medium">Contact Number</p>
-                <p className="font-semibold text-[#30232A] mt-0.5">{project.contact_number || '—'}</p>
-              </div>
-            </div>
-          </div>
-
-          {/* Location & Scheduling */}
-          <div className="bg-white rounded-2xl border border-[#E9DDE1] p-6 shadow-xs space-y-4">
-            <div className="flex items-center gap-2 pb-3 border-b border-[#F8EFF2]">
-              <MapPin className="w-4 h-4 text-[#762D46]" />
-              <h3 className="text-sm font-bold text-[#30232A]">Venue & Schedule</h3>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
-              <div>
-                <p className="text-[#75666D] font-medium">Country</p>
-                <p className="font-semibold text-[#30232A] mt-0.5">{project.event_country || '—'}</p>
-              </div>
-              <div>
-                <p className="text-[#75666D] font-medium">City</p>
-                <p className="font-semibold text-[#30232A] mt-0.5">{project.event_city || '—'}</p>
-              </div>
-              <div>
-                <p className="text-[#75666D] font-medium">State / Region</p>
-                <p className="font-semibold text-[#30232A] mt-0.5">{project.event_state || '—'}</p>
-              </div>
-              <div>
-                <p className="text-[#75666D] font-medium">Locality / Address</p>
-                <p className="font-semibold text-[#30232A] mt-0.5">{project.event_locality || '—'}</p>
-              </div>
-              <div>
-                <p className="text-[#75666D] font-medium">Proposed Date</p>
-                <p className="font-semibold text-[#30232A] mt-0.5">{project.proposed_date || '—'}</p>
-              </div>
-              <div>
-                <p className="text-[#75666D] font-medium">Event End Date</p>
-                <p className="font-semibold text-[#30232A] mt-0.5">{project.event_end_date || '—'}</p>
-              </div>
-              <div>
-                <p className="text-[#75666D] font-medium">Duration</p>
-                <p className="font-semibold text-[#30232A] mt-0.5">{project.duration || '—'}</p>
-              </div>
-            </div>
-          </div>
-
-          {/* Research & Attendance Parameters */}
-          <div className="bg-white rounded-2xl border border-[#E9DDE1] p-6 shadow-xs space-y-4">
-            <div className="flex items-center gap-2 pb-3 border-b border-[#F8EFF2]">
-              <Calendar className="w-4 h-4 text-[#762D46]" />
-              <h3 className="text-sm font-bold text-[#30232A]">Audience, Financials & Research</h3>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
-              <div>
-                <p className="text-[#75666D] font-medium">Expected Attendance</p>
-                <p className="font-semibold text-[#30232A] mt-0.5">
-                  {project.expected_attendance ? project.expected_attendance.toLocaleString() : '—'}
-                </p>
-              </div>
-              <div>
-                <p className="text-[#75666D] font-medium">Target Audience</p>
-                <p className="font-semibold text-[#30232A] mt-0.5">{project.target_audience || '—'}</p>
-              </div>
-              <div>
-                <p className="text-[#75666D] font-medium">Estimated Budget</p>
-                <p className="font-semibold text-[#30232A] mt-0.5">
-                  {project.estimated_budget_range
-                    ? `${project.currency || 'USD'} ${project.estimated_budget_range}`
-                    : '—'}
-                </p>
-              </div>
-              <div>
-                <p className="text-[#75666D] font-medium">Associated Surveys</p>
-                <p className="font-semibold text-[#30232A] mt-0.5">{project.survey_count ?? 0}</p>
-              </div>
-            </div>
-
-            {project.research_objective && (
-              <div className="pt-2">
-                <p className="text-[#75666D] text-xs font-medium">Research Objective</p>
-                <p className="text-xs text-[#30232A] leading-relaxed mt-1 bg-[#FBF7F8] p-3 rounded-xl border border-[#E9DDE1]">
-                  {project.research_objective}
-                </p>
-              </div>
-            )}
-
-            {project.required_services && project.required_services.length > 0 && (
-              <div className="pt-2">
-                <p className="text-[#75666D] text-xs font-medium mb-1.5">Required Services</p>
-                <div className="flex flex-wrap gap-2">
-                  {project.required_services.map((svc, i) => (
-                    <span
-                      key={i}
-                      className="px-2.5 py-1 bg-[#F4E5EA] text-[#762D46] rounded-md text-xs font-medium border border-[#E9DDE1]"
-                    >
-                      {svc}
-                    </span>
-                  ))}
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3.5 text-xs">
+                <div className="p-3 rounded-xl bg-[#FCF8FA] border border-[#EFE2E8]">
+                  <p className="text-[11px] text-[#75666D] font-medium">Event Name</p>
+                  <p className="font-bold text-[#2E101B] mt-0.5">{project.project_name}</p>
+                </div>
+                <div className="p-3 rounded-xl bg-[#FCF8FA] border border-[#EFE2E8]">
+                  <p className="text-[11px] text-[#75666D] font-medium">Event Category</p>
+                  <p className="font-bold text-[#2E101B] mt-0.5">{project.event_category || '—'}</p>
+                </div>
+                <div className="p-3 rounded-xl bg-[#FCF8FA] border border-[#EFE2E8]">
+                  <p className="text-[11px] text-[#75666D] font-medium">Format</p>
+                  <p className="font-bold text-[#2E101B] mt-0.5">{project.event_format || '—'}</p>
+                </div>
+                <div className="p-3 rounded-xl bg-[#FCF8FA] border border-[#EFE2E8]">
+                  <p className="text-[11px] text-[#75666D] font-medium">Status</p>
+                  <p className="font-bold text-[#2E101B] mt-0.5 capitalize">{project.status}</p>
                 </div>
               </div>
-            )}
+
+              {(project.project_description || project.event_objective) && (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-1">
+                  {project.project_description && (
+                    <div>
+                      <p className="text-[11px] font-semibold text-[#75666D] mb-1.5">Description</p>
+                      <p className="text-xs text-[#30232A] leading-relaxed bg-[#FCF8FA] p-3.5 rounded-xl border border-[#EFE2E8]">
+                        {project.project_description}
+                      </p>
+                    </div>
+                  )}
+                  {project.event_objective && (
+                    <div>
+                      <p className="text-[11px] font-semibold text-[#75666D] mb-1.5">Event Objective</p>
+                      <p className="text-xs text-[#30232A] leading-relaxed bg-[#FCF8FA] p-3.5 rounded-xl border border-[#EFE2E8]">
+                        {project.event_objective}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
 
-          {/* Supporting Documents */}
-          <div className="bg-white rounded-2xl border border-[#E9DDE1] p-6 shadow-xs space-y-4">
-            <div className="flex items-center gap-2 pb-3 border-b border-[#F8EFF2]">
-              <FileCheck className="w-4 h-4 text-[#762D46]" />
-              <h3 className="text-sm font-bold text-[#30232A]">
-                Supporting Documents ({project.documents?.length || 0})
-              </h3>
+          {/* 2 & 3. Organiser + Venue & Schedule */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <div className="lg:col-span-5 workspace-card rounded-2xl overflow-hidden">
+              <div className="h-1 bg-gradient-to-r from-[#D95D52] to-[#E5A93C]" />
+              <div className="p-6 space-y-4">
+                <div className="flex items-center gap-2.5 pb-3 border-b border-[#F2E6EB]">
+                  <div className="w-8 h-8 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 flex items-center justify-center shrink-0">
+                    <Building className="w-4 h-4" />
+                  </div>
+                  <h3 className="text-sm font-bold text-[#2E101B]">Organiser &amp; Representation</h3>
+                </div>
+
+                <div className="space-y-3 text-xs">
+                  <div className="p-3 rounded-xl bg-[#FCF8FA] border border-[#EFE2E8]">
+                    <p className="text-[11px] text-[#75666D] font-medium">Organiser Name</p>
+                    <p className="font-bold text-[#2E101B] mt-0.5">{project.organiser_name || '—'}</p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-[#FCF8FA] border border-[#EFE2E8]">
+                    <p className="text-[11px] text-[#75666D] font-medium">Official Email</p>
+                    <p className="font-bold text-[#2E101B] mt-0.5">{project.official_email || '—'}</p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-[#FCF8FA] border border-[#EFE2E8]">
+                    <p className="text-[11px] text-[#75666D] font-medium">Contact Number</p>
+                    <p className="font-bold text-[#2E101B] mt-0.5 tabular-nums">{project.contact_number || '—'}</p>
+                  </div>
+                </div>
+              </div>
             </div>
 
-            {project.documents && project.documents.length > 0 ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-                {project.documents.map((doc) => (
-                  <div
-                    key={doc.id}
-                    className="p-3 bg-[#FBF7F8] border border-[#E9DDE1] rounded-xl flex items-center justify-between text-xs"
-                  >
-                    <div className="flex items-center gap-2.5 truncate mr-2">
-                      <FileText className="w-4 h-4 text-[#762D46] shrink-0" />
-                      <div className="truncate">
-                        <p className="font-semibold text-[#30232A] truncate">
-                          {doc.original_filename}
-                        </p>
-                        <p className="text-[10px] text-[#75666D]">
-                          {(doc.file_size / 1024).toFixed(0)} KB &bull;{' '}
-                          {new Date(doc.uploaded_at).toLocaleDateString()}
-                        </p>
-                      </div>
-                    </div>
-
-                    <a
-                      href={doc.file}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="p-1.5 text-[#762D46] hover:bg-[#F4E5EA] rounded-md transition-colors shrink-0"
-                      title="Download or view file"
-                    >
-                      <Download className="w-4 h-4" />
-                    </a>
+            <div className="lg:col-span-7 workspace-card rounded-2xl overflow-hidden">
+              <div className="h-1 bg-gradient-to-r from-[#762D46] to-[#B84752]" />
+              <div className="p-6 space-y-4">
+                <div className="flex items-center gap-2.5 pb-3 border-b border-[#F2E6EB]">
+                  <div className="w-8 h-8 rounded-lg bg-rose-50 border border-rose-200 text-[#762D46] flex items-center justify-center shrink-0">
+                    <MapPin className="w-4 h-4" />
                   </div>
-                ))}
+                  <h3 className="text-sm font-bold text-[#2E101B]">Venue &amp; Schedule</h3>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                  <div className="p-3 rounded-xl bg-[#FCF8FA] border border-[#EFE2E8]">
+                    <p className="text-[11px] text-[#75666D] font-medium">Country</p>
+                    <p className="font-bold text-[#2E101B] mt-0.5">{project.event_country || '—'}</p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-[#FCF8FA] border border-[#EFE2E8]">
+                    <p className="text-[11px] text-[#75666D] font-medium">City</p>
+                    <p className="font-bold text-[#2E101B] mt-0.5">{project.event_city || '—'}</p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-[#FCF8FA] border border-[#EFE2E8]">
+                    <p className="text-[11px] text-[#75666D] font-medium">State / Region</p>
+                    <p className="font-bold text-[#2E101B] mt-0.5">{project.event_state || '—'}</p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-[#FCF8FA] border border-[#EFE2E8]">
+                    <p className="text-[11px] text-[#75666D] font-medium">Locality / Address</p>
+                    <p className="font-bold text-[#2E101B] mt-0.5">{project.event_locality || '—'}</p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-[#FCF8FA] border border-[#EFE2E8]">
+                    <p className="text-[11px] text-[#75666D] font-medium">Proposed Date</p>
+                    <p className="font-bold text-[#2E101B] mt-0.5 tabular-nums">{project.proposed_date || '—'}</p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-[#FCF8FA] border border-[#EFE2E8]">
+                    <p className="text-[11px] text-[#75666D] font-medium">Event End Date</p>
+                    <p className="font-bold text-[#2E101B] mt-0.5 tabular-nums">{project.event_end_date || '—'}</p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-[#FCF8FA] border border-[#EFE2E8]">
+                    <p className="text-[11px] text-[#75666D] font-medium">Duration</p>
+                    <p className="font-bold text-[#2E101B] mt-0.5">{project.duration || '—'}</p>
+                  </div>
+                </div>
               </div>
-            ) : (
-              <p className="text-xs text-[#75666D] py-3 italic">
-                No supporting documents were uploaded for this project.
-              </p>
-            )}
+            </div>
+          </div>
+
+          {/* 4 & 5. Audience/Financials + Supporting Documents */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <div className="lg:col-span-8 workspace-card rounded-2xl overflow-hidden">
+              <div className="h-1 bg-gradient-to-r from-[#1E8E73] to-[#4DB89E]" />
+              <div className="p-6 space-y-4">
+                <div className="flex items-center gap-2.5 pb-3 border-b border-[#F2E6EB]">
+                  <div className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0">
+                    <Calendar className="w-4 h-4" />
+                  </div>
+                  <h3 className="text-sm font-bold text-[#2E101B]">Audience, Financials &amp; Research</h3>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                  <div className="p-3 rounded-xl bg-[#FCF8FA] border border-[#EFE2E8]">
+                    <p className="text-[11px] text-[#75666D] font-medium">Expected Attendance</p>
+                    <p className="font-bold text-[#2E101B] mt-0.5 tabular-nums">
+                      {project.expected_attendance ? project.expected_attendance.toLocaleString() : '—'}
+                    </p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-[#FCF8FA] border border-[#EFE2E8]">
+                    <p className="text-[11px] text-[#75666D] font-medium">Target Audience</p>
+                    <p className="font-bold text-[#2E101B] mt-0.5">{project.target_audience || '—'}</p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-[#FCF8FA] border border-[#EFE2E8]">
+                    <p className="text-[11px] text-[#75666D] font-medium">Estimated Budget</p>
+                    <p className="font-bold text-[#762D46] mt-0.5 tabular-nums">
+                      {project.estimated_budget_range
+                        ? `${project.currency || 'USD'} ${project.estimated_budget_range}`
+                        : '—'}
+                    </p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-[#FCF8FA] border border-[#EFE2E8]">
+                    <p className="text-[11px] text-[#75666D] font-medium">Associated Surveys</p>
+                    <p className="font-bold text-[#2E101B] mt-0.5 tabular-nums">{project.survey_count ?? 0}</p>
+                  </div>
+                </div>
+
+                {project.research_objective && (
+                  <div className="pt-1">
+                    <p className="text-[11px] font-semibold text-[#75666D] mb-1.5">Research Objective</p>
+                    <p className="text-xs text-[#30232A] leading-relaxed bg-[#FCF8FA] p-3.5 rounded-xl border border-[#EFE2E8]">
+                      {project.research_objective}
+                    </p>
+                  </div>
+                )}
+
+                {project.required_services && project.required_services.length > 0 && (
+                  <div className="pt-1">
+                    <p className="text-[11px] font-semibold text-[#75666D] mb-2">Required Services</p>
+                    <div className="flex flex-wrap gap-2">
+                      {project.required_services.map((svc, i) => (
+                        <span
+                          key={i}
+                          className="px-3 py-1 bg-[#FAF0F4] text-[#762D46] rounded-full text-xs font-semibold border border-[#E7CFD9]"
+                        >
+                          {svc}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Supporting Documents */}
+            <div className="lg:col-span-4 workspace-card rounded-2xl overflow-hidden flex flex-col">
+              <div className="h-1 bg-gradient-to-r from-[#5B2360] to-[#762D46]" />
+              <div className="p-6 flex-1 flex flex-col space-y-4">
+                <div className="flex items-center gap-2.5 pb-3 border-b border-[#F2E6EB]">
+                  <div className="w-8 h-8 rounded-lg bg-[#F4E5EA] border border-[#E7CFD9] text-[#762D46] flex items-center justify-center shrink-0">
+                    <FileCheck className="w-4 h-4" />
+                  </div>
+                  <h3 className="text-sm font-bold text-[#2E101B]">
+                    Supporting Documents ({project.documents?.length || 0})
+                  </h3>
+                </div>
+
+                {project.documents && project.documents.length > 0 ? (
+                  <div className="space-y-2.5">
+                    {project.documents.map((doc) => (
+                      <div
+                        key={doc.id}
+                        className="p-3 bg-[#FCF8FA] border border-[#EFE2E8] rounded-xl flex items-center justify-between text-xs hover:border-[#D4B3C2] transition-colors"
+                      >
+                        <div className="flex items-center gap-2.5 truncate mr-2">
+                          <FileText className="w-4 h-4 text-[#762D46] shrink-0" />
+                          <div className="truncate">
+                            <p className="font-semibold text-[#2E101B] truncate">
+                              {doc.original_filename}
+                            </p>
+                            <p className="text-[10px] text-[#75666D] tabular-nums">
+                              {(doc.file_size / 1024).toFixed(0)} KB &bull;{' '}
+                              {new Date(doc.uploaded_at).toLocaleDateString()}
+                            </p>
+                          </div>
+                        </div>
+
+                        <a
+                          href={doc.file}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="p-1.5 text-[#762D46] hover:bg-[#F4E5EA] rounded-lg transition-colors shrink-0"
+                          title="Download or view file"
+                        >
+                          <Download className="w-4 h-4" />
+                        </a>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="flex-1 flex items-center justify-center text-center py-6">
+                    <p className="text-xs text-[#75666D] italic">
+                      No supporting documents were uploaded for this project.
+                    </p>
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         </div>
       )}
@@ -776,6 +846,7 @@ function ProjectWorkspaceContent() {
           if (pendingLifecycle) lifecycleMutation.mutate(pendingLifecycle);
         }}
       />
+      </div>
     </div>
   );
 }

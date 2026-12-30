@@ -98,28 +98,31 @@ export function ProjectSurveysTab({ projectId, projectName }: ProjectSurveysTabP
   };
 
   return (
-    <div className="space-y-6 animate-fadeIn">
+    <div className="space-y-5 animate-fadeIn">
       {/* Header with Title and Create Action */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#E9DDE1]">
-        <div>
-          <div className="flex items-center gap-2">
-            <h3 className="text-lg font-bold text-[#30232A]">Project Surveys</h3>
-            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-[#F4E5EA] text-[#762D46]">
-              {totalCount} {totalCount === 1 ? 'Survey' : 'Surveys'}
-            </span>
+      <div className="workspace-card rounded-2xl overflow-hidden">
+        <div className="h-1 bg-gradient-to-r from-[#5B2360] via-[#9C4287] to-[#D95D52]" />
+        <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2.5">
+              <h3 className="text-lg font-bold tracking-tight text-[#2E101B]">Project Surveys</h3>
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold tabular-nums bg-[#F4E5EA] text-[#762D46] border border-[#E7CFD9]">
+                {totalCount} {totalCount === 1 ? 'Survey' : 'Surveys'}
+              </span>
+            </div>
+            <p className="text-xs text-[#6B5A62] mt-1">
+              Audience intelligence and questionnaire campaigns linked to this project workspace.
+            </p>
           </div>
-          <p className="text-xs text-[#75666D] mt-0.5">
-            Audience intelligence and questionnaire campaigns linked to this project workspace.
-          </p>
-        </div>
 
-        <Link
-          href={`/surveys/new?project=${projectId}`}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#762D46] hover:bg-[#5C2337] text-white font-semibold text-xs shadow-xs transition-colors shrink-0"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Create Survey in Project</span>
-        </Link>
+          <Link
+            href={`/surveys/new?project=${projectId}`}
+            className="workspace-cta-primary inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-white font-bold text-xs shadow-sm shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Create Survey in Project</span>
+          </Link>
+        </div>
       </div>
 
       {/* Loading State */}
@@ -147,19 +150,19 @@ export function ProjectSurveysTab({ projectId, projectName }: ProjectSurveysTabP
 
       {/* Empty State */}
       {!isLoading && !isError && surveys.length === 0 && (
-        <div className="bg-white rounded-2xl border border-[#E9DDE1] p-12 text-center max-w-lg mx-auto shadow-xs my-4">
+        <div className="workspace-card rounded-2xl p-12 text-center max-w-lg mx-auto my-4">
           <div className="w-14 h-14 rounded-2xl bg-[#F4E5EA] text-[#762D46] mx-auto flex items-center justify-center mb-4">
             <FileSpreadsheet className="w-7 h-7 text-[#A84A63]" />
           </div>
-          <h4 className="text-base font-bold text-[#30232A] mb-1">
+          <h4 className="text-base font-bold text-[#2E101B] mb-1">
             No Surveys in this Project Yet
           </h4>
-          <p className="text-xs sm:text-sm text-[#75666D] leading-relaxed mb-6">
+          <p className="text-xs sm:text-sm text-[#6B5A62] leading-relaxed mb-6">
             Create structured questionnaires to test audience readiness, survey ticket tier demand, or gather attendee expectations for {projectName || 'this event'}.
           </p>
           <Link
             href={`/surveys/new?project=${projectId}`}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#762D46] hover:bg-[#5C2337] text-white font-semibold text-xs shadow-xs transition-colors"
+            className="workspace-cta-primary inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-white font-bold text-xs shadow-sm"
           >
             <Plus className="w-4 h-4" />
             <span>Create First Survey</span>
@@ -169,56 +172,62 @@ export function ProjectSurveysTab({ projectId, projectName }: ProjectSurveysTabP
 
       {/* Survey List Table / Cards */}
       {!isLoading && !isError && surveys.length > 0 && (
-        <div className="bg-white rounded-2xl border border-[#E9DDE1] shadow-xs overflow-hidden">
+        <div className="workspace-card rounded-2xl overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
-                <tr className="border-b border-[#F8EFF2] bg-[#FDFBFB] text-[11px] font-semibold uppercase tracking-wider text-stone-500">
-                  <th className="py-3 px-4">Survey</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4">Visibility</th>
-                  <th className="py-3 px-4 text-center">Responses</th>
-                  <th className="py-3 px-4">Schedule</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
+                <tr className="border-b border-[#EFE2E8] bg-[#FCF8FA] text-[11px] font-bold uppercase tracking-wider text-[#75666D]">
+                  <th className="py-3.5 px-5">Survey</th>
+                  <th className="py-3.5 px-4">Status</th>
+                  <th className="py-3.5 px-4">Visibility</th>
+                  <th className="py-3.5 px-4 text-center">Responses</th>
+                  <th className="py-3.5 px-4">Schedule</th>
+                  <th className="py-3.5 px-5 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#F8EFF2]">
+              <tbody className="divide-y divide-[#F3E8ED]">
                 {surveys.map((survey) => (
-                  <tr key={survey.id} className="hover:bg-[#FDF9FA] transition-colors group">
-                    <td className="py-3.5 px-4">
-                      <div className="font-semibold text-[#30232A] group-hover:text-[#762D46] transition-colors">
+                  <tr key={survey.id} className="surveys-table-row group">
+                    <td className="py-4 px-5">
+                      <div className="font-bold text-[#2E101B] group-hover:text-[#762D46] transition-colors">
                         <Link href={`/surveys/${survey.id}`} className="hover:underline">
                           {survey.title}
                         </Link>
                       </div>
                       {survey.description && (
-                        <p className="text-xs text-stone-500 line-clamp-1 max-w-sm mt-0.5">
+                        <p className="text-xs text-[#75666D] line-clamp-1 max-w-sm mt-0.5">
                           {survey.description}
                         </p>
                       )}
                     </td>
-                    <td className="py-3.5 px-4 whitespace-nowrap">
+                    <td className="py-4 px-4 whitespace-nowrap">
                       {renderStatusBadge(survey.status)}
                     </td>
-                    <td className="py-3.5 px-4 whitespace-nowrap">
+                    <td className="py-4 px-4 whitespace-nowrap">
                       {renderVisibilityBadge(survey.visibility)}
                     </td>
-                    <td className="py-3.5 px-4 text-center whitespace-nowrap">
-                      <span className="font-semibold text-xs text-[#30232A]">
-                        {survey.response_count}
-                      </span>
+                    <td className="py-4 px-4 text-center whitespace-nowrap">
+                      {survey.response_count > 0 ? (
+                        <span className="inline-flex items-center justify-center min-w-[28px] px-2 py-0.5 rounded-full bg-[#FAF0F4] text-xs font-bold tabular-nums text-[#762D46]">
+                          {survey.response_count}
+                        </span>
+                      ) : (
+                        <span className="font-bold text-xs tabular-nums text-[#2E101B]">
+                          {survey.response_count}
+                        </span>
+                      )}
                     </td>
-                    <td className="py-3.5 px-4 whitespace-nowrap text-xs text-stone-500">
+                    <td className="py-4 px-4 whitespace-nowrap text-xs text-[#6B5A62] tabular-nums">
                       <div className="flex items-center gap-1.5">
-                        <Calendar className="w-3.5 h-3.5 text-stone-400" />
+                        <Calendar className="w-3.5 h-3.5 text-[#A84A63]/75" />
                         <span>{formatDateRange(survey.start_date, survey.end_date)}</span>
                       </div>
                     </td>
-                    <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                      <div className="flex items-center justify-end gap-1.5">
+                    <td className="py-4 px-5 text-right whitespace-nowrap">
+                      <div className="flex items-center justify-end gap-1">
                         <Link
                           href={`/surveys/${survey.id}`}
-                          className="p-1.5 text-stone-500 hover:text-[#762D46] hover:bg-[#F4E5EA]/60 rounded-lg transition-colors"
+                          className="p-1.5 text-stone-500 hover:text-[#762D46] hover:bg-[#F4E5EA]/70 rounded-lg transition-colors"
                           title="View Survey"
                         >
                           <Eye className="w-4 h-4" />

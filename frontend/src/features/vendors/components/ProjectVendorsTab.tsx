@@ -619,8 +619,25 @@ export function ProjectVendorsTab({
     );
   };
 
+  const getVendorAccentBar = (item: EventVendorAssignment) => {
+    const agreedAmt = getAgreedBudgetNumber(item);
+    if (item.status === 'COMPLETED' || (item.status === 'CONFIRMED' && agreedAmt > 0)) {
+      return 'from-emerald-500 to-teal-400';
+    }
+    if (item.status === 'CONFIRMED' || item.status === 'QUOTED' || (item.marketplace_submitted_at && item.proposed_quote != null)) {
+      return 'from-sky-500 to-cyan-400';
+    }
+    if (item.status === 'DECLINED') {
+      return 'from-rose-400 to-rose-500';
+    }
+    if (item.marketplace_submitted_at) {
+      return 'from-violet-500 to-fuchsia-500';
+    }
+    return 'from-amber-400 to-amber-500';
+  };
+
   return (
-    <div className="space-y-6 text-left">
+    <div className="space-y-5 text-left">
       {summary && (
         <BudgetAllocationBar
           summary={summary}
@@ -630,57 +647,58 @@ export function ProjectVendorsTab({
       )}
 
       {unratedEligible.length > 0 && (
-        <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <span className="w-9 h-9 rounded-xl bg-amber-100 border border-amber-200 flex items-center justify-center shrink-0">
-              <Star className="w-4 h-4 fill-amber-400 text-amber-500" />
-            </span>
-            <div>
-              <p className="text-sm font-bold text-amber-950">
-                {unratedEligible.length === 1
-                  ? `1 partner is ready for your rating`
-                  : `${unratedEligible.length} partners are ready for your rating`}
-              </p>
-              <p className="text-xs text-amber-900/80">
-                Rate them all in one quick screen — tap stars, optional 1-click highlights, and submit.
-              </p>
+        <div className="workspace-card rounded-2xl overflow-hidden border-amber-200">
+          <div className="h-1 bg-gradient-to-r from-amber-400 via-[#E5A93C] to-[#D95D52]" />
+          <div className="p-4 sm:p-5 bg-amber-50/55 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <span className="w-9 h-9 rounded-xl bg-amber-100 border border-amber-200 flex items-center justify-center shrink-0">
+                <Star className="w-4 h-4 fill-amber-400 text-amber-500" />
+              </span>
+              <div>
+                <p className="text-sm font-bold text-amber-950">
+                  {unratedEligible.length === 1
+                    ? `1 partner is ready for your rating`
+                    : `${unratedEligible.length} partners are ready for your rating`}
+                </p>
+                <p className="text-xs text-amber-900/80">
+                  Rate them all in one quick screen — tap stars, optional 1-click highlights, and submit.
+                </p>
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={() => {
+                setRatingError(null);
+                setRatingModalState({
+                  mode: unratedEligible.length > 1 ? 'batch' : 'single',
+                  assignments: unratedEligible,
+                });
+              }}
+              className="workspace-cta-primary inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-white text-xs font-bold shadow-sm shrink-0 cursor-pointer"
+            >
+              <Star className="w-3.5 h-3.5 fill-amber-300 text-amber-200" />
+              <span>
+                {unratedEligible.length > 1 ? 'Rate Event Team' : 'Rate Partner'}
+              </span>
+            </button>
           </div>
-          <Button
-            type="button"
-            variant="primary"
-            size="sm"
-            onClick={() => {
-              setRatingError(null);
-              setRatingModalState({
-                mode: unratedEligible.length > 1 ? 'batch' : 'single',
-                assignments: unratedEligible,
-              });
-            }}
-            className="shrink-0"
-          >
-            <Star className="w-3.5 h-3.5 mr-1.5 fill-amber-300 text-amber-200" />
-            <span>
-              {unratedEligible.length > 1 ? 'Rate Event Team' : 'Rate Partner'}
-            </span>
-          </Button>
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-sm font-bold text-[#30232A]">
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+        <div className="flex flex-wrap items-center gap-3">
+          <h3 className="text-sm font-bold text-[#2E101B]">
             Project Vendors ({assignments.length})
           </h3>
           {!isProjectFinalized && assignments.length > 0 && (
-            <div className="inline-flex items-center gap-1 rounded-xl bg-[#FBF7F8] border border-[#E9DDE1] p-0.5">
+            <div className="inline-flex items-center gap-1 rounded-full bg-white/90 border border-[#E2D0D9] shadow-sm p-1">
               <button
                 type="button"
                 onClick={() => setVendorStatusFilter('ALL')}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                className={`px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer tabular-nums ${
                   vendorStatusFilter === 'ALL'
-                    ? 'bg-[#762D46] text-white'
-                    : 'text-[#594951] hover:bg-[#F4E5EA]'
+                    ? 'bg-gradient-to-r from-[#5B2360] to-[#762D46] text-white shadow-xs'
+                    : 'text-[#6B5A62] hover:text-[#762D46] hover:bg-[#FAF0F4]'
                 }`}
               >
                 All ({assignments.length})
@@ -688,10 +706,10 @@ export function ProjectVendorsTab({
               <button
                 type="button"
                 onClick={() => setVendorStatusFilter('ASSIGNED')}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                className={`px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer tabular-nums ${
                   vendorStatusFilter === 'ASSIGNED'
-                    ? 'bg-emerald-600 text-white'
-                    : 'text-[#594951] hover:bg-emerald-50'
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'text-[#6B5A62] hover:text-emerald-700 hover:bg-emerald-50'
                 }`}
               >
                 Assigned ({assignedVendorsCount})
@@ -699,10 +717,10 @@ export function ProjectVendorsTab({
               <button
                 type="button"
                 onClick={() => setVendorStatusFilter('NEGOTIATING')}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                className={`px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer tabular-nums ${
                   vendorStatusFilter === 'NEGOTIATING'
-                    ? 'bg-sky-600 text-white'
-                    : 'text-[#594951] hover:bg-sky-50'
+                    ? 'bg-sky-600 text-white shadow-xs'
+                    : 'text-[#6B5A62] hover:text-sky-700 hover:bg-sky-50'
                 }`}
               >
                 In Negotiation ({negotiatingVendorsCount})
@@ -711,14 +729,15 @@ export function ProjectVendorsTab({
           )}
         </div>
         {canFindVendors ? (
-          <Link href={findVendorsHref}>
-            <Button variant="primary" size="sm">
-              <Search className="w-3.5 h-3.5 mr-1.5" />
-              <span>Find Matching Vendors</span>
-            </Button>
+          <Link
+            href={findVendorsHref}
+            className="workspace-cta-primary inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-white text-xs font-bold shadow-sm"
+          >
+            <Search className="w-3.5 h-3.5" />
+            <span>Find Matching Vendors</span>
           </Link>
         ) : (
-          <span className="inline-flex items-center px-3 py-1 rounded-full text-[11px] font-semibold bg-stone-100 text-stone-600 border border-stone-200">
+          <span className="inline-flex items-center px-3 py-1 rounded-full text-[11px] font-semibold bg-white/90 text-[#5F4F56] border border-[#E2D0D9]">
             {projectStatus === 'completed'
               ? 'Event Completed • Roster Locked'
               : projectStatus === 'cancelled'
@@ -735,25 +754,28 @@ export function ProjectVendorsTab({
           <Spinner size="md" />
         </div>
       ) : assignments.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-[#E9DDE1] p-10 text-center space-y-3">
-          <Store className="w-8 h-8 text-stone-400 mx-auto" />
-          <h3 className="text-sm font-bold text-[#30232A]">No vendors requested yet</h3>
-          <p className="text-xs text-[#75666D]">
+        <div className="workspace-card rounded-2xl p-10 text-center space-y-3">
+          <div className="w-12 h-12 rounded-2xl bg-[#F4E5EA] text-[#762D46] mx-auto flex items-center justify-center">
+            <Store className="w-6 h-6 text-[#A84A63]" />
+          </div>
+          <h3 className="text-sm font-bold text-[#2E101B]">No vendors requested yet</h3>
+          <p className="text-xs text-[#6B5A62] max-w-md mx-auto">
             {canFindVendors
               ? 'Browse the Vendor Marketplace, inquire with vendors, and send a project request to the ones you want to work with.'
               : 'This event is no longer open for new vendor requests.'}
           </p>
           {canFindVendors && (
-            <Link href={findVendorsHref}>
-              <Button variant="outline" size="sm">
-                Browse Vendor Marketplace
-              </Button>
+            <Link
+              href={findVendorsHref}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-[#E2D0D9] hover:bg-[#FAF0F4] text-xs font-bold text-[#762D46] transition-colors"
+            >
+              Browse Vendor Marketplace
             </Link>
           )}
         </div>
       ) : filteredAssignments.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-[#E9DDE1] p-8 text-center space-y-2">
-          <p className="text-xs font-semibold text-[#30232A]">
+        <div className="workspace-card rounded-2xl p-8 text-center space-y-2">
+          <p className="text-xs font-semibold text-[#2E101B]">
             No vendors in &ldquo;{vendorStatusFilter === 'ASSIGNED' ? 'Assigned' : 'In Negotiation'}&rdquo; status yet.
           </p>
           <button
@@ -765,35 +787,37 @@ export function ProjectVendorsTab({
           </button>
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="space-y-3.5">
           {filteredAssignments.map((item) => (
             <div
               key={item.id}
-              className="bg-white rounded-2xl border border-[#E9DDE1] p-4 sm:p-5 shadow-xs space-y-3"
+              className="workspace-card workspace-vendor-card rounded-2xl overflow-hidden"
             >
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <Link
-                      href={`${APP_ROUTES.VENDOR_DETAIL(item.vendor_id)}?projectId=${encodeURIComponent(projectId)}`}
-                      className="text-sm font-bold text-[#30232A] hover:text-[#762D46]"
-                    >
-                      {item.vendor_name}
-                    </Link>
-                    {item.is_verified_vendor && (
-                      <BadgeCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-                    )}
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#FAF0F4] text-[#762D46] border border-[#E9DDE1]">
-                      {item.service_type}
-                    </span>
+              <div className={`h-0.5 bg-gradient-to-r ${getVendorAccentBar(item)}`} />
+              <div className="p-4 sm:p-5 space-y-3.5">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <Link
+                        href={`${APP_ROUTES.VENDOR_DETAIL(item.vendor_id)}?projectId=${encodeURIComponent(projectId)}`}
+                        className="text-sm font-bold text-[#2E101B] hover:text-[#762D46] transition-colors"
+                      >
+                        {item.vendor_name}
+                      </Link>
+                      {item.is_verified_vendor && (
+                        <BadgeCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                      )}
+                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#FAF0F4] text-[#762D46] border border-[#E8D0DA]">
+                        {item.service_type}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#75666D] mt-1">
+                      {item.vendor_city}
+                      {item.vendor_email ? ` • ${item.vendor_email}` : ''}
+                    </p>
                   </div>
-                  <p className="text-xs text-[#75666D] mt-0.5">
-                    {item.vendor_city}
-                    {item.vendor_email ? ` • ${item.vendor_email}` : ''}
-                  </p>
-                </div>
 
-                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                   {renderRequestBadge(item)}
 
                   {!isProjectFinalized &&
@@ -1016,13 +1040,13 @@ export function ProjectVendorsTab({
                 )}
 
               {item.review && (item.review.tags.length > 0 || item.review.comment) && (
-                <div className="rounded-xl bg-[#FDF9FA] border border-[#E9DDE1] px-3.5 py-2.5 space-y-1.5 text-xs">
+                <div className="rounded-xl bg-[#FCF8FA] border border-[#F0E3E8] px-3.5 py-2.5 space-y-1.5 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap gap-1.5">
                       {item.review.tags.map((tag) => (
                         <span
                           key={tag}
-                          className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#FAF0F4] text-[#762D46] border border-[#E9DDE1]"
+                          className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-white text-[#762D46] border border-[#E6D3DC]"
                         >
                           {tag}
                         </span>
@@ -1042,12 +1066,12 @@ export function ProjectVendorsTab({
 
               {isProjectFinalized || item.status === 'COMPLETED' ? (
                 (item.agreed_budget !== null && item.agreed_budget !== undefined) || item.notes ? (
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#F8EFF2] text-xs text-[#594951]">
-                    <div className="flex flex-wrap items-center gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-[#F3E8ED] text-xs text-[#6B5A62]">
+                    <div className="flex flex-wrap items-center gap-4">
                       {item.agreed_budget !== null && item.agreed_budget !== undefined && (
                         <span>
                           Final Agreed Budget:{' '}
-                          <strong className="text-[#30232A]">
+                          <strong className="text-[#2E101B] tabular-nums">
                             {currencyPrefix}
                             {Number(item.agreed_budget).toLocaleString('en-IN', {
                               maximumFractionDigits: 2,
@@ -1056,76 +1080,87 @@ export function ProjectVendorsTab({
                         </span>
                       )}
                       {item.notes && (
-                        <span className="text-[#75666D]">
-                          Notes: <span className="text-[#30232A]">{item.notes}</span>
+                        <span>
+                          <strong className="text-[#30232A]">Notes:</strong>{' '}
+                          <span className="text-[#30232A]">{item.notes}</span>
                         </span>
                       )}
                     </div>
-                    <span className="text-[11px] font-medium text-stone-500">Locked</span>
+                    <span className="text-[11px] font-medium text-[#8E7D84]">Locked</span>
                   </div>
                 ) : null
               ) : (
                 <>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-[#F8EFF2]">
-                    <input
-                      type="number"
-                      placeholder="Agreed budget (INR)"
-                      value={
-                        draftBudgets[item.id] ??
-                        (item.agreed_budget !== null && item.agreed_budget !== undefined
-                          ? String(item.agreed_budget)
-                          : '')
-                      }
-                      onChange={(e) =>
-                        setDraftBudgets((prev) => ({ ...prev, [item.id]: e.target.value }))
-                      }
-                      className="px-3 py-1.5 text-xs rounded-xl border border-[#E9DDE1] bg-[#FBF7F8]"
-                    />
-                    <input
-                      type="text"
-                      placeholder="Notes..."
-                      value={draftNotes[item.id] ?? item.notes ?? ''}
-                      onChange={(e) =>
-                        setDraftNotes((prev) => ({ ...prev, [item.id]: e.target.value }))
-                      }
-                      className="px-3 py-1.5 text-xs rounded-xl border border-[#E9DDE1] bg-[#FBF7F8]"
-                    />
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        const bVal =
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 pt-3 border-t border-[#F2E6EB] items-center">
+                    <div className="md:col-span-4">
+                      <input
+                        type="number"
+                        placeholder="Agreed budget (INR)"
+                        value={
                           draftBudgets[item.id] ??
                           (item.agreed_budget !== null && item.agreed_budget !== undefined
                             ? String(item.agreed_budget)
-                            : '');
-                        const parsedBudget = bVal ? Number(bVal) : null;
-                        const notesVal = draftNotes[item.id] ?? item.notes ?? '';
-                        if (parsedBudget !== null && parsedBudget > 0) {
-                          const localErr = buildLocalOverBudgetError(item.id, parsedBudget, 'save');
-                          if (localErr) {
-                            setBudgetConflict({
-                              mode: 'save',
-                              assignmentId: item.id,
-                              vendorName: item.vendor_name,
-                              agreed_budget: parsedBudget,
-                              notes: notesVal,
-                              error: localErr,
-                            });
-                            return;
-                          }
+                            : '')
                         }
-                        setPendingSave({
-                          assignmentId: item.id,
-                          vendorName: item.vendor_name,
-                          agreed_budget: parsedBudget,
-                          notes: notesVal,
-                        });
-                      }}
-                    >
-                      <Save className="w-3.5 h-3.5 mr-1.5" />
-                      <span>Save Budget & Notes</span>
-                    </Button>
+                        onChange={(e) =>
+                          setDraftBudgets((prev) => ({ ...prev, [item.id]: e.target.value }))
+                        }
+                        className="w-full px-3.5 py-2 text-xs font-semibold tabular-nums rounded-xl border border-[#E2D0D9] bg-[#FCF8FA] focus:border-[#762D46] focus:bg-white focus:outline-none text-[#2E101B] transition-colors"
+                      />
+                    </div>
+                    <div className="md:col-span-4">
+                      <input
+                        type="text"
+                        placeholder="Notes..."
+                        value={draftNotes[item.id] ?? item.notes ?? ''}
+                        onChange={(e) =>
+                          setDraftNotes((prev) => ({ ...prev, [item.id]: e.target.value }))
+                        }
+                        className="w-full px-3.5 py-2 text-xs rounded-xl border border-[#E2D0D9] bg-[#FCF8FA] focus:border-[#762D46] focus:bg-white focus:outline-none text-[#2E101B] transition-colors"
+                      />
+                    </div>
+                    <div className="md:col-span-4">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const bVal =
+                            draftBudgets[item.id] ??
+                            (item.agreed_budget !== null && item.agreed_budget !== undefined
+                              ? String(item.agreed_budget)
+                              : '');
+                          const parsedBudget = bVal ? Number(bVal) : null;
+                          const notesVal = draftNotes[item.id] ?? item.notes ?? '';
+                          if (parsedBudget !== null && parsedBudget > 0) {
+                            const localErr = buildLocalOverBudgetError(
+                              item.id,
+                              parsedBudget,
+                              'save'
+                            );
+                            if (localErr) {
+                              setBudgetConflict({
+                                mode: 'save',
+                                assignmentId: item.id,
+                                vendorName: item.vendor_name,
+                                agreed_budget: parsedBudget,
+                                notes: notesVal,
+                                error: localErr,
+                              });
+                              return;
+                            }
+                          }
+                          setPendingSave({
+                            assignmentId: item.id,
+                            vendorName: item.vendor_name,
+                            agreed_budget: parsedBudget,
+                            notes: notesVal,
+                          });
+                        }}
+                        className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-[#FAF0F4] hover:bg-[#F3E0E8] border border-[#E2C5D2] text-xs font-bold text-[#762D46] transition-colors cursor-pointer"
+                      >
+                        <Save className="w-3.5 h-3.5" />
+                        <span>Save Budget &amp; Notes</span>
+                      </button>
+                    </div>
                   </div>
                   {draftBudgets[item.id] !== undefined &&
                     draftBudgets[item.id].trim() !== '' &&
@@ -1138,6 +1173,7 @@ export function ProjectVendorsTab({
                     )}
                 </>
               )}
+              </div>
             </div>
           ))}
         </div>

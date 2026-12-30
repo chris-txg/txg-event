@@ -140,8 +140,8 @@ export function StructuredQuotationCard({
               {formatINR(grandTotal)}
             </span>
             <span className="text-[11px] font-medium text-[#75666D]">
-              {details.gst_rate > 0 ? `Incl. ${details.gst_rate}% GST` : 'No GST'} • {itemCount}{' '}
-              {itemCount === 1 ? 'item' : 'items'}
+              {details.gst_rate > 0 ? `Incl. ${details.gst_rate}% GST • ` : ''}
+              {itemCount} {itemCount === 1 ? 'item' : 'items'}
             </span>
           </div>
         </div>
@@ -238,12 +238,14 @@ export function StructuredQuotationCard({
                     </span>
                   </div>
                 )}
-                <div className="flex justify-between text-[#594951]">
-                  <span>GST ({details.gst_rate}%)</span>
-                  <span className="font-semibold tabular-nums">{formatINR(details.gst_amount)}</span>
-                </div>
+                {details.gst_rate > 0 && (
+                  <div className="flex justify-between text-[#594951]">
+                    <span>GST ({details.gst_rate}%)</span>
+                    <span className="font-semibold tabular-nums">{formatINR(details.gst_amount)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between pt-1 border-t border-[#E4D4DA] font-bold text-[#30232A]">
-                  <span>Grand Total</span>
+                  <span>Total Quotation</span>
                   <span className="text-[#762D46] tabular-nums">{formatINR(grandTotal)}</span>
                 </div>
               </div>

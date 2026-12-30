@@ -31,10 +31,14 @@ export default function ProfilePage() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#FBF7F8]">
-        <div className="flex flex-col items-center gap-3">
+      <div className="services-canvas-bg -m-4 sm:-m-6 lg:-m-8 p-4 sm:p-6 lg:p-8 min-h-[calc(100%+2rem)] sm:min-h-[calc(100%+3rem)] lg:min-h-[calc(100%+4rem)] relative flex items-center justify-center">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 services-pattern-topo opacity-95"
+        />
+        <div className="relative z-10 flex flex-col items-center gap-3">
           <Spinner size="lg" />
-          <p className="text-xs text-stone-500 font-medium">Loading your profile...</p>
+          <p className="text-xs text-[#6B5A62] font-medium">Loading your profile...</p>
         </div>
       </div>
     );
@@ -42,8 +46,12 @@ export default function ProfilePage() {
 
   if (!user) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center px-4 bg-[#FBF7F8]">
-        <div className="w-full max-w-md p-8 rounded-3xl bg-white border border-stone-200 text-center shadow-sm">
+      <div className="services-canvas-bg -m-4 sm:-m-6 lg:-m-8 p-4 sm:p-6 lg:p-8 min-h-[calc(100%+2rem)] sm:min-h-[calc(100%+3rem)] lg:min-h-[calc(100%+4rem)] relative flex flex-col items-center justify-center">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 services-pattern-topo opacity-95"
+        />
+        <div className="relative z-10 w-full max-w-md p-8 rounded-3xl profile-glass-card text-center">
           <div className="w-12 h-12 rounded-2xl bg-[#F4E5EA] text-[#762D46] grid place-items-center mx-auto mb-4">
             <UserIcon className="h-6 w-6" />
           </div>
@@ -63,10 +71,16 @@ export default function ProfilePage() {
 
   const isManager = user.user_type === 'EVENT_MANAGER';
   const partnerProfile = isManager ? user.event_manager_profile : user.vendor_profile;
+  const isHostOnlyLayout = Boolean(user.customer_profile) && !partnerProfile;
 
   return (
-    <div className="min-h-screen bg-[#FBF7F8] py-8 sm:py-12 px-4 sm:px-6">
-      <div className="max-w-4xl mx-auto space-y-6">
+    <div className="services-canvas-bg -m-4 sm:-m-6 lg:-m-8 p-4 sm:p-6 lg:p-8 min-h-[calc(100%+2rem)] sm:min-h-[calc(100%+3rem)] lg:min-h-[calc(100%+4rem)] relative">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 services-pattern-topo opacity-95"
+      />
+
+      <div className="relative z-10 max-w-5xl mx-auto py-2 sm:py-4 space-y-6">
         {/* Profile Hero Header */}
         <ProfileHeader
           user={user}
@@ -74,23 +88,43 @@ export default function ProfilePage() {
           isLoggingOut={isLoggingOut}
         />
 
-        {/* Role-specific profile card */}
-        {user.customer_profile && (
-          <CustomerProfileCard
-            profile={user.customer_profile}
-            onProfileUpdated={refreshSession}
-          />
-        )}
+        {isHostOnlyLayout && user.customer_profile ? (
+          /* Equal-height 5/12 + 7/12 spread for Event Hosts */
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+            <div className="lg:col-span-5">
+              <CustomerProfileCard
+                profile={user.customer_profile}
+                onProfileUpdated={refreshSession}
+              />
+            </div>
+            <div className="lg:col-span-7">
+              <ChangePasswordForm />
+            </div>
+          </div>
+        ) : (
+          /* Clean vertical flow for Partners & other account roles */
+          <div className="space-y-6">
+            {user.customer_profile && (
+              <CustomerProfileCard
+                profile={user.customer_profile}
+                onProfileUpdated={refreshSession}
+              />
+            )}
 
-        {partnerProfile && (
-          <>
-            <PartnerBusinessProfileEditor profile={partnerProfile} audience={isManager ? 'event_managers' : 'service_providers'} onProfileUpdated={refreshSession} />
-            <VendorReviewsSection vendorId={partnerProfile.id} />
-          </>
-        )}
+            {partnerProfile && (
+              <>
+                <PartnerBusinessProfileEditor
+                  profile={partnerProfile}
+                  audience={isManager ? 'event_managers' : 'service_providers'}
+                  onProfileUpdated={refreshSession}
+                />
+                <VendorReviewsSection vendorId={partnerProfile.id} />
+              </>
+            )}
 
-        {/* Security / Change Password */}
-        <ChangePasswordForm />
+            <ChangePasswordForm />
+          </div>
+        )}
       </div>
     </div>
   );

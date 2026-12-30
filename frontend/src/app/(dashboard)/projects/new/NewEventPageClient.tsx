@@ -64,15 +64,21 @@ export default function NewEventPageClient() {
   );
 
   return (
-    <div className="space-y-5">
-      <PendingReviewsBanner />
-      <ProjectForm
-        key={formVersion}
-        mode="create"
-        onSubmit={handleCreateProject}
-        isSubmitting={isSubmitting}
-        submitError={submitError}
+    <div className="services-canvas-bg -m-4 sm:-m-6 lg:-m-8 p-4 sm:p-6 lg:p-8 min-h-[calc(100%+2rem)] sm:min-h-[calc(100%+3rem)] lg:min-h-[calc(100%+4rem)] relative">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 services-pattern-topo opacity-95"
       />
+      <div className="relative z-10 max-w-[1360px] mx-auto space-y-5">
+        <PendingReviewsBanner />
+        <ProjectForm
+          key={formVersion}
+          mode="create"
+          onSubmit={handleCreateProject}
+          isSubmitting={isSubmitting}
+          submitError={submitError}
+        />
+      </div>
     </div>
   );
 }

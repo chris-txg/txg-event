@@ -264,10 +264,6 @@ export default function Hero() {
       onPointerMove={handlePointerMove}
       onPointerLeave={handlePointerLeave}
       className="relative overflow-hidden min-h-[calc(100vh-76px)] flex flex-col justify-between"
-      style={{
-        background:
-          "radial-gradient(circle at 12% 18%, #FFF7F2 0%, rgba(255,247,242,0) 42%), radial-gradient(circle at 52% 28%, #F8E6EE 0%, rgba(248,230,238,0) 52%), linear-gradient(125deg, #FFFDFD 0%, #FCF4F7 52%, #F6E6EC 100%)",
-      }}
     >
       {/* Ambient Floating Soft Rose Orbs */}
       <div
@@ -288,7 +284,7 @@ export default function Hero() {
         }}
       />
 
-      {/* Parallax Organic Wave Layers along bottom */}
+      {/* Translucent Parallax Organic Wave Layers along bottom (lets Champagne Deco Arcs shine through) */}
       <svg
         ref={waveBackRef}
         aria-hidden="true"
@@ -299,7 +295,7 @@ export default function Hero() {
         <path
           d="M0,120 C240,210 490,45 780,125 C1060,200 1270,95 1440,65 L1440,240 L0,240 Z"
           fill="#F5E4EB"
-          opacity="0.68"
+          opacity="0.38"
         />
       </svg>
       <svg
@@ -311,8 +307,8 @@ export default function Hero() {
       >
         <path
           d="M0,155 C300,90 560,225 890,150 C1150,92 1320,165 1440,130 L1440,240 L0,240 Z"
-          fill="#FBF7F8"
-          opacity="0.94"
+          fill="#FDF9F6"
+          opacity="0.45"
         />
       </svg>
 
@@ -378,8 +374,8 @@ export default function Hero() {
             </div>
           </div>
 
-          {/* Right Column: Flush-Right 4-Photo Geometric Diagonal Collage */}
-          <div className="lg:col-span-6 px-5 sm:px-10 lg:px-0 landing-collage-stage">
+          {/* Right Column: Framed 4-Photo Geometric Diagonal Collage */}
+          <div className="lg:col-span-6 px-5 sm:px-10 lg:pl-2 lg:pr-14 xl:pr-20 landing-collage-stage">
             <div
               ref={collageRef}
               className="landing-collage-grid drop-shadow-[0_24px_38px_rgba(66,24,39,0.18)]"
