@@ -1039,19 +1039,19 @@ class VendorInquiryReplyView(APIView):
                 ]
             )
             notify_inquiry_changed(inquiry)
-            recipient_id = inquiry.sender_id if is_vendor else inquiry.vendor.user_id
             if quotation_amount is not None:
                 create_notification(
-                    recipient_id=recipient_id,
+                    recipient_id=inquiry.sender_account_id if is_vendor else inquiry.vendor.user_id,
                     category=NotificationCategory.QUOTATION,
                     title=f"New quotation offer: ₹{quotation_amount:,.0f} from {sender_display}",
                     message=INQUIRY_NOTIFICATION_MESSAGE,
                     link=f"/inquiries?inquiry={inquiry.id}",
                     metadata={"inquiry_id": str(inquiry.id), "reply_id": str(reply.id)},
+                    email=True,
                 )
             else:
                 create_notification(
-                    recipient_id=recipient_id,
+                    recipient_id=inquiry.sender_id if is_vendor else inquiry.vendor.user_id,
                     category=NotificationCategory.CHAT,
                     title=f"New message from {sender_display}",
                     message=INQUIRY_NOTIFICATION_MESSAGE,
@@ -1162,7 +1162,7 @@ class VendorInquiryQuotationActionView(APIView):
                     body=f"Agreement cancelled (₹{reply.quotation_amount:,.0f}): {reason}",
                 )
 
-                recipient_id = inquiry.sender_id if is_vendor else inquiry.vendor.user_id
+                recipient_id = inquiry.sender_account_id if is_vendor else inquiry.vendor.user_id
                 create_notification(
                     recipient_id=recipient_id,
                     category=NotificationCategory.QUOTATION,
@@ -1170,6 +1170,7 @@ class VendorInquiryQuotationActionView(APIView):
                     message=INQUIRY_NOTIFICATION_MESSAGE,
                     link=f"/inquiries?inquiry={inquiry.id}",
                     metadata={"inquiry_id": str(inquiry.id), "reply_id": str(reply.id)},
+                    email=True,
                 )
             else:
                 if reply.quotation_status != QuotationStatus.PENDING:
@@ -1235,16 +1236,20 @@ class VendorInquiryQuotationActionView(APIView):
                     reply.save(update_fields=["quotation_status", "quotation_responded_at"])
 
                 quote_sender_id = (
-                    inquiry.vendor.user_id if reply.is_vendor_reply else inquiry.sender_id
+                    inquiry.vendor.user_id if reply.is_vendor_reply else inquiry.sender_account_id
                 )
                 if action == "ACCEPT":
+                    message = f"{actor_name} accepted your offer for {proj_name}."
+                    if updated_agreed_budget is not None:
+                        message += " The agreed budget has been updated."
                     create_notification(
                         recipient_id=quote_sender_id,
                         category=NotificationCategory.QUOTATION,
                         title=f"Quotation of ₹{reply.quotation_amount:,.0f} accepted!",
-                        message=f"{actor_name} accepted your offer for {proj_name}. Project budget has been updated.",
+                        message=message,
                         link=f"/inquiries?inquiry={inquiry.id}",
                         metadata={"inquiry_id": str(inquiry.id), "reply_id": str(reply.id)},
+                        email=True,
                     )
                 else:
                     create_notification(
@@ -1254,6 +1259,7 @@ class VendorInquiryQuotationActionView(APIView):
                         message=f"{actor_name} declined your offer for {proj_name}. You can send a counter-offer in chat.",
                         link=f"/inquiries?inquiry={inquiry.id}",
                         metadata={"inquiry_id": str(inquiry.id), "reply_id": str(reply.id)},
+                        email=True,
                     )
 
             if is_vendor:

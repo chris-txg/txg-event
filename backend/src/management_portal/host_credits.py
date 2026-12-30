@@ -157,6 +157,7 @@ def verify_host_event_credit_order(
         ),
         link="/projects/new",
         metadata={"order_id": str(order.id), "razorpay_payment_id": razorpay_payment_id},
+        email=True,
     )
     return order, new_balance, True
 

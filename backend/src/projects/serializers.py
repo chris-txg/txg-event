@@ -600,6 +600,7 @@ class EventVendorCreateSerializer(EventVendorListSerializer):
             message=f"{host_name} requested your {assignment.service_type} services for {project.project_name}.",
             link=f"/vendor-projects/{assignment.id}",
             metadata={"project_id": str(project.id), "assignment_id": str(assignment.id)},
+            email=True,
         )
         return assignment
 
@@ -755,6 +756,7 @@ class EventVendorUpdateSerializer(EventVendorWorkflowSerializer):
                 message="Open the agreement to view the details.",
                 link=f"/inquiries?inquiry={inquiry.id}" if inquiry else f"/vendor-projects/{assignment.id}",
                 metadata={"project_id": str(assignment.project_id), "assignment_id": str(assignment.id)},
+                email=True,
             )
             return assignment
 

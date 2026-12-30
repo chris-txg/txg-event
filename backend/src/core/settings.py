@@ -271,6 +271,14 @@ CELERY_TASK_TRACK_STARTED = True
 CELERY_TASK_TIME_LIMIT = 30 * 60
 CELERY_TASK_SOFT_TIME_LIMIT = 28 * 60
 CELERY_BEAT_SCHEDULE = {
+    "notification-emails": {
+        "task": "accounts.tasks.send_pending_notification_emails",
+        "schedule": 60.0,
+    },
+    "expire-paid-partner-subscriptions": {
+        "task": "management_portal.tasks.expire_paid_partner_subscriptions",
+        "schedule": crontab(minute=5),
+    },
     "partner-plan-expiry-reminders": {
         "task": "management_portal.tasks.send_plan_expiry_reminders",
         "schedule": crontab(minute=0),

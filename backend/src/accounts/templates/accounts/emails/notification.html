@@ -1,0 +1,13 @@
+{% extends "accounts/emails/base_email.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block content %}
+<h1 style="margin: 0 0 16px; font-size: 24px; color: #421827">{{ title }}</h1>
+<p style="margin: 0 0 20px; line-height: 1.55">{{ message }}</p>
+{% if dashboard_link %}
+<p style="margin: 0">
+  <a href="{{ dashboard_link }}" style="color: #5c2337; font-weight: 700">Open Event Manager</a>
+</p>
+{% endif %}
+{% endblock %}

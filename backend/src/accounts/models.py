@@ -365,6 +365,16 @@ class VendorInquiry(models.Model):
     def __str__(self) -> str:
         return f"Inquiry from {self.sender_name} to {self.vendor.business_name} ({self.status})"
 
+    @property
+    def sender_account_id(self):
+        if self.sender_id:
+            return self.sender_id
+        # Older inquiries were recorded before a sender account was required.
+        try:
+            return User.objects.values_list("pk", flat=True).get(email__iexact=self.sender_email)
+        except (User.DoesNotExist, User.MultipleObjectsReturned):
+            return None
+
 
 class QuotationStatus(models.TextChoices):
     PENDING = "PENDING", "Pending"
@@ -453,6 +463,7 @@ class Notification(models.Model):
     read_at = models.DateTimeField(null=True, blank=True)
     metadata = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    email_next_attempt_at = models.DateTimeField(null=True, blank=True, db_index=True)
 
     class Meta:
         verbose_name = "Notification"
