@@ -4,7 +4,7 @@ from decimal import Decimal
 from typing import Any
 from django.db import transaction
 from rest_framework import serializers
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from accounts.inquiry_realtime import notify_inquiry_changed
 from accounts.models import NotificationCategory, User, UserType, VendorProfile
@@ -16,6 +16,7 @@ from projects.assignment_workflow import (
     ensure_inquiry_chat_for_confirmed_assignment,
 )
 from projects.models import EventProject, EventProjectDocument, EventVendor, PartnerReview
+from projects.location_coverage import host_location_error
 from projects.reviews import ALLOWED_REVIEW_TAGS, is_assignment_ratable
 
 MAX_DOCUMENT_SIZE_BYTES = 10 * 1024 * 1024  # 10 MB
@@ -332,6 +333,9 @@ class EventProjectCreateUpdateSerializer(serializers.ModelSerializer):
             project.initial_budget_range = project.estimated_budget_range
         with transaction.atomic():
             if project.status == EventProject.Status.CREATED:
+                location_error = host_location_error(project.owner)
+                if location_error:
+                    raise ValidationError({"detail": location_error})
                 apply_event_creation_credit(project.owner, project.pk, confirmed_price)
             project.save(force_insert=True)
             self._save_documents(project, documents)
@@ -356,6 +360,9 @@ class EventProjectCreateUpdateSerializer(serializers.ModelSerializer):
             was_draft = instance.status == EventProject.Status.DRAFT
             old_budget_range = (instance.estimated_budget_range or "").strip()
             if was_draft and validated_data.get("status") == EventProject.Status.CREATED:
+                location_error = host_location_error(instance.owner)
+                if location_error:
+                    raise ValidationError({"detail": location_error})
                 apply_event_creation_credit(instance.owner, instance.pk, confirmed_price)
             project = super().update(instance, validated_data)
             new_budget_range = (project.estimated_budget_range or "").strip()

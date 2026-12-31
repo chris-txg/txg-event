@@ -11,6 +11,8 @@ type SignupOptions = {
   partners: Record<SignupPartnerType, {
     categories: PartnerCategory[];
     plans: { id: string; name: string; price: string; billing_period_months: number }[];
+    paid_plans_coming_soon?: boolean;
+    automatic_plan?: { id: string; name: string; quotation_credits: number | null } | null;
   }>;
 };
 

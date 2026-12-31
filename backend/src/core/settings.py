@@ -318,5 +318,7 @@ RAZORPAY_KEY_SECRET = os.environ.get("RAZORPAY_KEY_SECRET", "")
 RAZORPAY_MERCHANT_ID = os.environ.get("RAZORPAY_MERCHANT_ID", "")
 RAZORPAY_ACCOUNT_NUMBER = os.environ.get("RAZORPAY_ACCOUNT_NUMBER", "")
 RAZORPAY_WEBHOOK_SECRET = os.environ.get("RAZORPAY_WEBHOOK_SECRET", "")
+VENDOR_BASIC_ONLY = os.environ.get("VENDOR_BASIC_ONLY", "True").lower() in ("true", "1", "t")
+REQUIRE_HOST_LOCATION_COVERAGE = os.environ.get("REQUIRE_HOST_LOCATION_COVERAGE", "True").lower() in ("true", "1", "t")
 SURVEY_PUBLISH_FEE_INR = int(os.environ.get("SURVEY_PUBLISH_FEE_INR", "499"))
 

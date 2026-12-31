@@ -61,6 +61,7 @@ from accounts.serializers import (
 from accounts.services import AccountSignInError, AuthService, record_audit_log
 from accounts.tasks import VerificationEmailDeliveryError, VerificationEmailStatus, send_vendor_inquiry_notification
 from management_portal.models import PartnerCategory
+from management_portal.subscriptions import ensure_partner_free_plan
 
 logger = logging.getLogger(__name__)
 
@@ -165,6 +166,7 @@ class LoginView(APIView):
             .prefetch_related("partner_categories")
             .get(pk=serializer.validated_data["user"].pk)
         )
+        ensure_partner_free_plan(user)
         return Response(
             {
                 "message": "Login successful.",

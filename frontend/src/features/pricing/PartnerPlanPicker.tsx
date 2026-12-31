@@ -192,7 +192,9 @@ export function PartnerPlanPicker({
   });
 
   const allowance = quota.data;
+  const paidPlansComingSoon = pricing.paid_plans_coming_soon;
   const pending = pricing.pending_subscription;
+  const blockingPending = paidPlansComingSoon ? null : pending;
   const scheduled = pricing.scheduled_subscription;
   const pendingId = pending?.id;
   const paymentSubmitted = Boolean(pendingId && submittedPaymentId === pendingId);
@@ -307,7 +309,7 @@ export function PartnerPlanPicker({
 
   async function openCheckout(subscription: PartnerSubscription) {
     const order = subscription.checkout_order;
-    if (!order || checkout.current || paymentSubmitted) return;
+    if (paidPlansComingSoon || !order || checkout.current || paymentSubmitted) return;
 
     const activeCheckout: { close?: () => void } = {};
     checkout.current = activeCheckout;
@@ -420,7 +422,7 @@ export function PartnerPlanPicker({
         </Alert>
       )}
       {isError && <Alert title="Subscription update failed">{error.message}</Alert>}
-      {!pricing.checkout_available && hasPaidPlans && (
+      {!paidPlansComingSoon && !pricing.checkout_available && hasPaidPlans && (
         <Alert variant="info" role="note">
           Paid checkout is temporarily unavailable.
         </Alert>
@@ -582,7 +584,7 @@ export function PartnerPlanPicker({
               <div className="flex flex-wrap gap-2.5 pt-1">
                 <button
                   type="button"
-                  disabled={isPending || Boolean(pending) || !pricing.checkout_available}
+                  disabled={paidPlansComingSoon || isPending || Boolean(pending) || !pricing.checkout_available}
                   onClick={() =>
                     setPendingSelectPlan({
                       planId: renewalPlan.id,
@@ -596,7 +598,7 @@ export function PartnerPlanPicker({
                   }
                   className="quotation-cta-glossy inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-white text-xs font-bold shadow-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  <span>Renew Plan</span>
+                  <span>{paidPlansComingSoon ? 'Coming Soon' : 'Renew Plan'}</span>
                   <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
               </div>
@@ -704,7 +706,7 @@ export function PartnerPlanPicker({
                 confirmed.
               </p>
             )}
-            {pending.is_one_time ? (
+            {!paidPlansComingSoon && (pending.is_one_time ? (
               <p className="text-xs sm:text-sm text-[#6B5A62] tabular-nums">
                 Pay {formatPricingAmount(pending.price)} for{' '}
                 {formatTerm(pending.billing_period_months)} of access.
@@ -715,9 +717,9 @@ export function PartnerPlanPicker({
                 {formatPeriod(pending.billing_period_months)} for up to {pending.billing_cycles}{' '}
                 payments. You can cancel future renewals.
               </p>
-            )}
+            ))}
             <div className="flex flex-wrap items-start gap-2.5 pt-1">
-              {pending.checkout_order ? (
+              {!paidPlansComingSoon && (pending.checkout_order ? (
                 <button
                   type="button"
                   disabled={isPending || isCheckoutOpen || paymentSubmitted}
@@ -740,7 +742,7 @@ export function PartnerPlanPicker({
                     <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                   </a>
                 )
-              )}
+              ))}
               <Button
                 type="button"
                 size="sm"
@@ -771,6 +773,7 @@ export function PartnerPlanPicker({
             const free = Number(plan.price) === 0;
             const isCurrent =
               current?.plan_id === plan.id && free === (Number(current.price) === 0);
+            const comingSoon = !free && paidPlansComingSoon;
             const freeAlreadyUsed = free && pricing.has_used_free_plan;
             const switchingPlan = !isCurrent && !free && canSwitchPaidPlan;
             const expiredPlanChange = free ? undefined : expiredRenewal;
@@ -779,7 +782,8 @@ export function PartnerPlanPicker({
             const blockedByCurrentPlan = hasCurrentPaidPlan && !switchingPlan;
             const actionBlocked =
               isPending ||
-              Boolean(pending || scheduled) ||
+              comingSoon ||
+              Boolean(blockingPending || scheduled) ||
               blockedByCurrentPlan ||
               isCurrent ||
               freeAlreadyUsed ||
@@ -787,7 +791,7 @@ export function PartnerPlanPicker({
 
             const ctaLabel = isCurrent
               ? 'Current plan'
-              : pending?.plan_id === plan.id
+              : blockingPending?.plan_id === plan.id
                 ? 'Checkout started'
                 : freeAlreadyUsed
                   ? 'Free plan already used'
@@ -795,7 +799,7 @@ export function PartnerPlanPicker({
                     ? 'Plan queued'
                     : blockedByCurrentPlan
                       ? 'Current plan must end first'
-                      : pending
+                      : blockingPending
                         ? 'Checkout in progress'
                         : switchingPlan || switchingExpired
                           ? 'Switch plan'
@@ -852,7 +856,7 @@ export function PartnerPlanPicker({
                     </dl>
                   </div>
 
-                  {switchingPlan && current && confirmSwitch === plan.id ? (
+                  {!comingSoon && switchingPlan && current && confirmSwitch === plan.id ? (
                     <div className="space-y-2.5 rounded-2xl bg-[#FCF8FA] border border-[#EFE2E8] p-3.5">
                       <p className="text-xs text-[#6B5A62] leading-relaxed">
                         Pay {formatPricingAmount(plan.price)} to queue {plan.name} until{' '}
@@ -919,7 +923,7 @@ export function PartnerPlanPicker({
                           : 'quotation-cta-glossy text-white shadow-sm cursor-pointer'
                       }`}
                     >
-                      <span>{ctaLabel}</span>
+                      <span>{comingSoon ? 'Coming Soon' : ctaLabel}</span>
                       {!actionBlocked && <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />}
                     </button>
                   )}
@@ -937,7 +941,7 @@ export function PartnerPlanPicker({
       <SubscriptionHistory subscriptions={pricing.recent_subscriptions} />
 
       <ConfirmActionModal
-        open={Boolean(pendingSelectPlan)}
+        open={Boolean(pendingSelectPlan && (pendingSelectPlan.free || !paidPlansComingSoon))}
         variant="primary"
         title={
           pendingSelectPlan?.switching
@@ -983,7 +987,7 @@ export function PartnerPlanPicker({
         isLoading={isPending}
         onCancel={() => setPendingSelectPlan(null)}
         onConfirm={() => {
-          if (pendingSelectPlan) {
+          if (pendingSelectPlan && (pendingSelectPlan.free || !paidPlansComingSoon)) {
             submit({
               planId: pendingSelectPlan.planId,
               action: 'select',

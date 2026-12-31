@@ -36,6 +36,8 @@ export interface SurveyPublishSectionProps {
   onNavigateToAnalytics?: () => void;
 }
 
+const surveyPaymentsComingSoon = process.env.NEXT_PUBLIC_SURVEY_PAYMENTS_COMING_SOON !== 'false';
+
 export function SurveyPublishSection({
   survey,
   onSurveyUpdated,
@@ -149,6 +151,11 @@ export function SurveyPublishSection({
 
   // Handle Paid Tier Razorpay Order Creation
   const initiatePaymentOrder = async (pricingCode?: string) => {
+    if (surveyPaymentsComingSoon) {
+      setErrorMessage('Paid survey publishing is coming soon.');
+      return;
+    }
+
     setErrorMessage(null);
     setSuccessMessage(null);
     setProcessingPlanCode(pricingCode || 'paid');
@@ -499,27 +506,30 @@ export function SurveyPublishSection({
                                     type="button"
                                     onClick={() => initiatePaymentOrder(plan.code)}
                                     disabled={
+                                      surveyPaymentsComingSoon ||
                                       !hasQuestions ||
                                       publishMutation.isPending ||
                                       createOrderMutation.isPending
                                     }
                                     className={`w-full py-3 px-4 rounded-xl text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 ${
-                                      hasQuestions
+                                      hasQuestions && !surveyPaymentsComingSoon
                                         ? 'survey-cta-gold cursor-pointer shadow-md'
                                         : 'bg-white/12 text-white/65 border border-white/20 cursor-not-allowed'
                                     }`}
                                   >
                                     {isProcessingThis && createOrderMutation.isPending ? (
                                       <Spinner size="sm" />
-                                    ) : !hasQuestions ? (
+                                    ) : !hasQuestions || surveyPaymentsComingSoon ? (
                                       <Lock className="w-3.5 h-3.5" />
                                     ) : (
                                       <CreditCard className="w-3.5 h-3.5" />
                                     )}
                                     <span>
-                                      {!hasQuestions
-                                        ? `Add a Question to Publish · ₹${validatedCoupon ? validatedCoupon.final_price : plan.price}`
-                                        : `Pay ₹${validatedCoupon ? validatedCoupon.final_price : plan.price} & Publish →`}
+                                      {surveyPaymentsComingSoon
+                                        ? 'Coming Soon'
+                                        : !hasQuestions
+                                          ? `Add a Question to Publish · ₹${validatedCoupon ? validatedCoupon.final_price : plan.price}`
+                                          : `Pay ₹${validatedCoupon ? validatedCoupon.final_price : plan.price} & Publish →`}
                                     </span>
                                   </button>
                                 )}
@@ -664,24 +674,26 @@ export function SurveyPublishSection({
                           <button
                             type="button"
                             onClick={() => initiatePaymentOrder(undefined)}
-                            disabled={!hasQuestions || createOrderMutation.isPending}
+                            disabled={surveyPaymentsComingSoon || !hasQuestions || createOrderMutation.isPending}
                             className={`relative w-full py-3 px-4 rounded-xl text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 ${
-                              hasQuestions
+                              hasQuestions && !surveyPaymentsComingSoon
                                 ? 'survey-cta-gold cursor-pointer shadow-md'
                                 : 'bg-white/12 text-white/65 border border-white/20 cursor-not-allowed'
                             }`}
                           >
                             {createOrderMutation.isPending && processingPlanCode === 'paid' ? (
                               <Spinner size="sm" />
-                            ) : !hasQuestions ? (
+                            ) : !hasQuestions || surveyPaymentsComingSoon ? (
                               <Lock className="w-3.5 h-3.5" />
                             ) : (
                               <CreditCard className="w-3.5 h-3.5" />
                             )}
                             <span>
-                              {!hasQuestions
-                                ? 'Add a Question to Publish · ₹499'
-                                : `Pay ₹${validatedCoupon ? validatedCoupon.final_price : '499'} & Publish →`}
+                              {surveyPaymentsComingSoon
+                                ? 'Coming Soon'
+                                : !hasQuestions
+                                  ? 'Add a Question to Publish · ₹499'
+                                  : `Pay ₹${validatedCoupon ? validatedCoupon.final_price : '499'} & Publish →`}
                             </span>
                           </button>
                         </div>

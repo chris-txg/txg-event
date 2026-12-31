@@ -41,6 +41,25 @@ class SubscriptionConflict(APIException):
     default_detail = "Finish or cancel your existing paid subscription before choosing another plan."
 
 
+def published_partner_plans(audience):
+    return PartnerPlan.objects.filter(audience=audience, is_published=True)
+
+
+@transaction.atomic
+def ensure_partner_free_plan(user):
+    audience = AUDIENCES.get(user.user_type)
+    if not settings.VENDOR_BASIC_ONLY or not audience:
+        return
+
+    User.objects.select_for_update().get(pk=user.pk)
+    if has_used_free_plan(user) or open_subscriptions(user).exclude(status=PartnerSubscription.Status.PENDING).exists():
+        return
+
+    plan = published_partner_plans(audience).select_for_update().filter(price=0).order_by("name", "pk").first()
+    if plan:
+        choose_plan(user, plan.pk)
+
+
 def checkout_available():
     key_id = settings.RAZORPAY_KEY_ID
     webhook_secret = settings.RAZORPAY_WEBHOOK_SECRET
@@ -232,7 +251,7 @@ def choose_plan(user, plan_id, *, test_activation=False, replaces_subscription_i
 
     User.objects.select_for_update().get(pk=user.pk)
     plan = get_object_or_404(
-        PartnerPlan.objects.select_for_update(), audience=audience, is_published=True, **portal_id_lookup(plan_id),
+        published_partner_plans(audience).select_for_update(), **portal_id_lookup(plan_id),
     )
     if renewal_mode and not plan.price:
         raise SubscriptionConflict("Only paid plans can be renewed.")
@@ -255,6 +274,8 @@ def choose_plan(user, plan_id, *, test_activation=False, replaces_subscription_i
             raise SubscriptionConflict("You’ve already used your free plan. Choose a paid plan to continue.")
 
     paid_subscriptions = subscriptions.filter(GATEWAY_CHECKOUT)
+    if settings.VENDOR_BASIC_ONLY and not plan.price:
+        paid_subscriptions = paid_subscriptions.exclude(status=PartnerSubscription.Status.PENDING)
     pending = paid_subscriptions.filter(status=PartnerSubscription.Status.PENDING).first()
     if pending:
         pending_mode = pending.renewal_mode or ""

@@ -50,6 +50,8 @@ import { scrollToFirstFormError, preventNonNumericInput, getTodayDateString } fr
 import { getFieldClass } from '@/lib/utils/formStyles';
 import { EVENT_CATEGORIES, GLOBAL_COUNTRIES, getStatesForCountry, getCategoriesForFormat } from '@/lib/data/locations';
 
+const eventPaymentsComingSoon = process.env.NEXT_PUBLIC_EVENT_PAYMENTS_COMING_SOON !== 'false';
+
 export interface ProjectFormProps {
   mode: 'create' | 'edit';
   initialData?: EventProjectDetail;
@@ -78,11 +80,18 @@ export function ProjectForm({
   const showHostPricing = !isCreatedMode && user?.user_type === 'CUSTOMER';
   const pricingQuery = useDashboardPricing(showHostPricing);
   const pricing = pricingQuery.data?.kind === 'host' ? pricingQuery.data : undefined;
+  const locationError = pricing?.event_creation_location_error;
+  const locationNoticeId = useId();
   const requiredEventPrice = pricing?.remaining_credits === 0 && Number(pricing.pricing.event_price) > 0
     ? pricing.pricing.event_price
     : null;
-  const canSubmitCreated = isCreatedMode || (user?.user_type !== 'VENDOR' && (!showHostPricing || Boolean(pricing)));
-  const submitLabel = isCreatedMode ? 'Save Changes' : 'Create Event';
+  const paymentUnavailable = showHostPricing && eventPaymentsComingSoon && Boolean(requiredEventPrice);
+  const creditNoticeId = useId();
+  const submitNoticeId = locationError ? locationNoticeId : paymentUnavailable ? creditNoticeId : undefined;
+  const canSubmitCreated = isCreatedMode || (
+    user?.user_type !== 'VENDOR' && (!showHostPricing || Boolean(pricing && !locationError && !paymentUnavailable))
+  );
+  const submitLabel = isCreatedMode ? 'Save Changes' : paymentUnavailable && !locationError ? 'Coming Soon' : 'Create Event';
 
   const [minDate, setMinDate] = useState<string | undefined>(undefined);
 
@@ -364,7 +373,7 @@ export function ProjectForm({
   };
 
   const submitCreated = async (formData: FormData) => {
-    if (submissionInProgress.current) return;
+    if (submissionInProgress.current || paymentUnavailable) return;
     submissionInProgress.current = true;
     try {
       await onSubmit(formData, 'created');
@@ -517,6 +526,7 @@ export function ProjectForm({
             <button
               type="button"
               disabled={isSubmitting || !canSubmitCreated}
+              aria-describedby={submitNoticeId}
               onClick={handleSubmit(onSubmitCreated, handleInvalidSubmit)}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white text-[#421827] hover:bg-amber-50 text-xs font-bold shadow-sm transition-colors cursor-pointer disabled:opacity-50"
             >
@@ -531,8 +541,23 @@ export function ProjectForm({
         </div>
       </section>
 
-      {showHostPricing && pricing && (
-        <div role="note" className="workspace-card rounded-2xl overflow-hidden">
+      {locationError && (
+        <div
+          id={locationNoticeId}
+          role="alert"
+          className="flex items-start gap-3 rounded-2xl border border-amber-300 border-l-4 border-l-amber-600 bg-amber-50 px-4 py-4 text-amber-950 shadow-sm sm:gap-4 sm:px-6 sm:py-5"
+        >
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-amber-100">
+            <MapPin className="size-5 text-amber-800" aria-hidden="true" />
+          </span>
+          <div>
+            <p className="text-lg font-bold leading-snug sm:text-xl">{locationError}</p>
+            <p className="mt-1 text-sm leading-relaxed text-amber-900">You can still save your event as a draft.</p>
+          </div>
+        </div>
+      )}
+      {showHostPricing && pricing && !locationError && (
+        <div id={creditNoticeId} role="note" className="workspace-card rounded-2xl overflow-hidden">
           <div className="flex items-start gap-3 px-5 py-3.5 bg-[#FDF5F7]/85 border-l-4 border-l-[#762D46]">
             <div className="w-7 h-7 rounded-lg bg-[#F4E5EA] text-[#762D46] flex items-center justify-center shrink-0 mt-0.5">
               <Info className="w-4 h-4" />
@@ -541,8 +566,13 @@ export function ProjectForm({
               <p className="font-bold text-[#2E101B]">Event credits</p>
               <p className="text-[#6B5A62] mt-0.5 tabular-nums">
                 {pricing.remaining_credits} free {pricing.remaining_credits === 1 ? 'credit' : 'credits'} remaining.
-                {requiredEventPrice && ' Add event credits via Razorpay to create your next event.'}
+                {requiredEventPrice && !paymentUnavailable && ' Add event credits via Razorpay to create your next event.'}
               </p>
+              {paymentUnavailable && (
+                <p className="mt-1 text-sm font-bold text-[#421827]">
+                  Payment options are coming soon. You can still save a draft.
+                </p>
+              )}
             </div>
           </div>
         </div>
@@ -1442,6 +1472,7 @@ export function ProjectForm({
             <button
               type="button"
               disabled={isSubmitting || !canSubmitCreated}
+              aria-describedby={submitNoticeId}
               onClick={handleSubmit(onSubmitCreated, handleInvalidSubmit)}
               className="workspace-cta-primary inline-flex items-center gap-2 px-5 py-2 rounded-xl text-white text-xs font-bold shadow-sm cursor-pointer disabled:opacity-50"
             >
@@ -1609,7 +1640,7 @@ export function ProjectForm({
       />
 
       <HostEventCreditsModal
-        open={Boolean(checkout)}
+        open={!eventPaymentsComingSoon && Boolean(checkout)}
         unitPrice={checkout?.price ?? '0'}
         onClose={() => setCheckout(null)}
         onSuccess={async () => {

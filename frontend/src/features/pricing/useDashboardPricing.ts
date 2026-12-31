@@ -55,10 +55,16 @@ export type PartnerPricing = {
   recent_subscriptions: PartnerSubscription[];
   has_valid_subscription: boolean;
   has_used_free_plan: boolean;
+  paid_plans_coming_soon?: boolean;
   checkout_available: boolean;
 };
 
-type DashboardPricing = { kind: 'host'; pricing: HostPricing; remaining_credits: number } | PartnerPricing;
+type DashboardPricing = {
+  kind: 'host';
+  pricing: HostPricing;
+  remaining_credits: number;
+  event_creation_location_error?: string | null;
+} | PartnerPricing;
 
 export const dashboardPricingKey = (user?: { id: string; user_type: string } | null) => ['dashboard-pricing', user?.id, user?.user_type] as const;
 
