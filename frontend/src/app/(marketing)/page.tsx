@@ -1,7 +1,7 @@
 import ScrollProgress from "@/features/landing/components/ScrollProgress";
 import Header from "@/features/landing/components/Header";
 import Hero from "@/features/landing/components/Hero";
-import MetricsStrip from "@/features/landing/components/MetricsStrip";
+// import MetricsStrip from "@/features/landing/components/MetricsStrip";
 import Services from "@/features/landing/components/Services";
 import HowItWorks from "@/features/landing/components/HowItWorks";
 import WhyUs from "@/features/landing/components/WhyUs";
@@ -33,7 +33,7 @@ export default function HomePage() {
 
       {/* Full-Width Fluid Main Content */}
       <main className="relative z-10 flex-1 w-full px-5 sm:px-10 lg:px-14 xl:px-20 py-14 sm:py-16 space-y-24">
-        <MetricsStrip />
+        {/* <MetricsStrip /> */}
         <Services />
         <HowItWorks />
         <WhyUs />

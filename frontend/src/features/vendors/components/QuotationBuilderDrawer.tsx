@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import {
   X,
   Plus,
@@ -14,13 +15,18 @@ import {
   Clock,
   FileText,
   Loader2,
+  Lock,
 } from 'lucide-react';
+import { APP_ROUTES } from '@/config/endpoints';
 import {
   BudgetFitContext,
+  HostGstPreference,
+  QuotationGstType,
   StructuredQuotationDetails,
   StructuredQuotationPayload,
 } from '@/features/vendors/types/vendor.types';
 import { QuotationBudgetFitMeter } from '@/features/vendors/components/QuotationBudgetFitRating';
+import { isValidGSTIN } from '@/lib/utils/formValidation';
 
 interface DraftLineItem {
   id: string;
@@ -41,6 +47,47 @@ const UNIT_OPTIONS = [
   'Set',
   'Trip',
 ];
+
+const GST_PRESETS = [0, 5, 12, 18, 28];
+
+const GST_STATE_CODES: Record<string, string> = {
+  '01': 'jammu and kashmir',
+  '02': 'himachal pradesh',
+  '03': 'punjab',
+  '04': 'chandigarh',
+  '05': 'uttarakhand',
+  '06': 'haryana',
+  '07': 'delhi',
+  '08': 'rajasthan',
+  '09': 'uttar pradesh',
+  '10': 'bihar',
+  '11': 'sikkim',
+  '12': 'arunachal pradesh',
+  '13': 'nagaland',
+  '14': 'manipur',
+  '15': 'mizoram',
+  '16': 'tripura',
+  '17': 'meghalaya',
+  '18': 'assam',
+  '19': 'west bengal',
+  '20': 'jharkhand',
+  '21': 'odisha',
+  '22': 'chhattisgarh',
+  '23': 'madhya pradesh',
+  '24': 'gujarat',
+  '26': 'dadra and nagar haveli and daman and diu',
+  '27': 'maharashtra',
+  '29': 'karnataka',
+  '30': 'goa',
+  '31': 'lakshadweep',
+  '32': 'kerala',
+  '33': 'tamil nadu',
+  '34': 'puducherry',
+  '35': 'andaman and nicobar islands',
+  '36': 'telangana',
+  '37': 'andhra pradesh',
+  '38': 'ladakh',
+};
 
 const PAYMENT_SCHEDULES: Array<{
   key: string;
@@ -71,6 +118,16 @@ function getDefaultValidUntil(): string {
   return `${year}-${month}-${day}`;
 }
 
+function inferDefaultGstType(gstin: string, eventState?: string | null): QuotationGstType {
+  if (!gstin || gstin.length < 2 || !eventState) return 'cgst_sgst';
+  const vendorState = GST_STATE_CODES[gstin.slice(0, 2)];
+  const cleanedEventState = eventState.trim().toLowerCase();
+  if (!vendorState || !cleanedEventState) return 'cgst_sgst';
+  return vendorState === cleanedEventState || cleanedEventState.includes(vendorState)
+    ? 'cgst_sgst'
+    : 'igst';
+}
+
 function round2(n: number): number {
   return Math.round((n + Number.EPSILON) * 100) / 100;
 }
@@ -80,6 +137,10 @@ function formatINR(amount: number): string {
     minimumFractionDigits: amount % 1 === 0 ? 0 : 2,
     maximumFractionDigits: 2,
   })}`;
+}
+
+function formatRateLabel(rate: number): string {
+  return Number.isInteger(rate) ? String(rate) : String(round2(rate));
 }
 
 function makeItemId(): string {
@@ -92,6 +153,9 @@ export interface QuotationBuilderDrawerProps {
   eventName?: string | null;
   counterpartyName?: string | null;
   isVendor: boolean;
+  counterGstMode?: boolean;
+  vendorGstNumber?: string | null;
+  eventState?: string | null;
   budgetFitContext?: BudgetFitContext | null;
   initialQuotation?: StructuredQuotationDetails | null;
   isSubmitting?: boolean;
@@ -108,11 +172,17 @@ export function QuotationBuilderDrawer({
   eventName,
   counterpartyName,
   isVendor,
+  counterGstMode = false,
+  vendorGstNumber,
+  eventState,
   budgetFitContext,
   initialQuotation,
   isSubmitting = false,
   onSubmit,
 }: QuotationBuilderDrawerProps) {
+  const normalizedGstin = (vendorGstNumber ?? '').trim().toUpperCase();
+  const hasValidGstin = Boolean(isVendor && normalizedGstin && isValidGSTIN(normalizedGstin));
+
   const [title, setTitle] = useState('');
   const [validUntil, setValidUntil] = useState(getDefaultValidUntil);
   const [items, setItems] = useState<DraftLineItem[]>([
@@ -120,6 +190,12 @@ export function QuotationBuilderDrawer({
   ]);
   const [discountType, setDiscountType] = useState<'flat' | 'percent'>('flat');
   const [discountValue, setDiscountValue] = useState('');
+  const [creditValue, setCreditValue] = useState('');
+  const [gstRateInput, setGstRateInput] = useState<string>('0');
+  const [cgstRateInput, setCgstRateInput] = useState<string>('0');
+  const [sgstRateInput, setSgstRateInput] = useState<string>('0');
+  const [gstType, setGstType] = useState<QuotationGstType>('cgst_sgst');
+  const [hostGstPreference, setHostGstPreference] = useState<HostGstPreference>('exclusive');
   const [paymentKey, setPaymentKey] = useState<string>('50-50');
   const [cancellationPolicy, setCancellationPolicy] = useState<string>(CANCELLATION_POLICIES[1]);
   const [deliveryTimeline, setDeliveryTimeline] = useState('');
@@ -132,6 +208,7 @@ export function QuotationBuilderDrawer({
   const [isRendered, setIsRendered] = useState(open);
   const [isVisible, setIsVisible] = useState(false);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const gstBoxRef = useRef<HTMLDivElement | null>(null);
 
   // Smooth mount + slide/pop-in & slide-out animation lifecycle
   useEffect(() => {
@@ -167,6 +244,8 @@ export function QuotationBuilderDrawer({
     setInclusionDraft('');
     setExclusionDraft('');
 
+    const defaultGstType = inferDefaultGstType(normalizedGstin, eventState);
+
     if (initialQuotation) {
       setTitle(initialQuotation.title || '');
       setValidUntil(initialQuotation.valid_until || getDefaultValidUntil());
@@ -187,6 +266,41 @@ export function QuotationBuilderDrawer({
           ? String(initialQuotation.discount_value)
           : ''
       );
+      setCreditValue(
+        initialQuotation.credit_amount && initialQuotation.credit_amount > 0
+          ? String(initialQuotation.credit_amount)
+          : ''
+      );
+      const hydratedGstRate = hasValidGstin
+        ? counterGstMode && Number(initialQuotation.gst_rate ?? 0) === 0
+          ? 18
+          : Number(initialQuotation.gst_rate ?? 0)
+        : 0;
+      const hydratedGstType: QuotationGstType =
+        initialQuotation.gst_type === 'igst' || initialQuotation.gst_type === 'cgst_sgst'
+          ? initialQuotation.gst_type
+          : defaultGstType;
+      const hydratedHalf = round2(hydratedGstRate / 2);
+      const hydratedCgst =
+        hydratedGstType === 'cgst_sgst'
+          ? initialQuotation.cgst_rate != null && !(counterGstMode && Number(initialQuotation.gst_rate ?? 0) === 0)
+            ? Number(initialQuotation.cgst_rate)
+            : hydratedHalf
+          : hydratedHalf;
+      const hydratedSgst =
+        hydratedGstType === 'cgst_sgst'
+          ? initialQuotation.sgst_rate != null && !(counterGstMode && Number(initialQuotation.gst_rate ?? 0) === 0)
+            ? Number(initialQuotation.sgst_rate)
+            : hydratedHalf
+          : hydratedHalf;
+
+      setGstRateInput(formatRateLabel(hydratedGstRate));
+      setCgstRateInput(formatRateLabel(hydratedCgst));
+      setSgstRateInput(formatRateLabel(hydratedSgst));
+      setGstType(hydratedGstType);
+      setHostGstPreference(
+        initialQuotation.gst_included_preference === 'inclusive' ? 'inclusive' : 'exclusive'
+      );
       const matchedSchedule = PAYMENT_SCHEDULES.find(
         (s) =>
           s.label === initialQuotation.payment_terms ||
@@ -206,6 +320,12 @@ export function QuotationBuilderDrawer({
       setItems([{ id: makeItemId(), name: '', qty: '1', unit: 'Package', rate: '' }]);
       setDiscountType('flat');
       setDiscountValue('');
+      setCreditValue('');
+      setGstRateInput('0');
+      setCgstRateInput('0');
+      setSgstRateInput('0');
+      setGstType(defaultGstType);
+      setHostGstPreference('exclusive');
       setPaymentKey('50-50');
       setCancellationPolicy(CANCELLATION_POLICIES[1]);
       setDeliveryTimeline('');
@@ -213,7 +333,16 @@ export function QuotationBuilderDrawer({
       setExclusions([]);
       setNotes('');
     }
-  }, [open, initialQuotation]);
+  }, [open, initialQuotation, hasValidGstin, normalizedGstin, eventState, counterGstMode]);
+
+  // Smoothly scroll to the GST selector when Partner opens "+ Add GST & Counter"
+  useEffect(() => {
+    if (!open || !isVendor || !counterGstMode) return;
+    const timer = window.setTimeout(() => {
+      gstBoxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 360);
+    return () => window.clearTimeout(timer);
+  }, [open, isVendor, counterGstMode]);
 
   // Escape key & body scroll lock
   useEffect(() => {
@@ -238,6 +367,57 @@ export function QuotationBuilderDrawer({
     [paymentKey]
   );
 
+  const parsedGstInput = Number(gstRateInput);
+  const parsedCgstInput = Number(cgstRateInput);
+  const parsedSgstInput = Number(sgstRateInput);
+
+  const effectiveCgstRate =
+    hasValidGstin && gstType === 'cgst_sgst' && Number.isFinite(parsedCgstInput) && parsedCgstInput > 0
+      ? round2(Math.min(100, parsedCgstInput))
+      : 0;
+  const effectiveSgstRate =
+    hasValidGstin && gstType === 'cgst_sgst' && Number.isFinite(parsedSgstInput) && parsedSgstInput > 0
+      ? round2(Math.min(100, parsedSgstInput))
+      : 0;
+  const effectiveGstRate = !hasValidGstin
+    ? 0
+    : gstType === 'cgst_sgst'
+      ? round2(effectiveCgstRate + effectiveSgstRate)
+      : Number.isFinite(parsedGstInput) && parsedGstInput > 0
+        ? round2(Math.min(100, parsedGstInput))
+        : 0;
+
+  const applyGstPresetOrTotal = (rawVal: string) => {
+    setGstRateInput(rawVal);
+    const num = Number(rawVal);
+    if (Number.isFinite(num) && num >= 0) {
+      const clamped = Math.min(100, num);
+      const half = round2(clamped / 2);
+      setCgstRateInput(formatRateLabel(half));
+      setSgstRateInput(formatRateLabel(half));
+    } else if (!rawVal.trim()) {
+      setCgstRateInput('0');
+      setSgstRateInput('0');
+    }
+    if (formError) setFormError(null);
+  };
+
+  const handleCgstChange = (rawVal: string) => {
+    setCgstRateInput(rawVal);
+    const c = Number.isFinite(Number(rawVal)) && Number(rawVal) > 0 ? Number(rawVal) : 0;
+    const s = Number.isFinite(Number(sgstRateInput)) && Number(sgstRateInput) > 0 ? Number(sgstRateInput) : 0;
+    setGstRateInput(formatRateLabel(round2(c + s)));
+    if (formError) setFormError(null);
+  };
+
+  const handleSgstChange = (rawVal: string) => {
+    setSgstRateInput(rawVal);
+    const c = Number.isFinite(Number(cgstRateInput)) && Number(cgstRateInput) > 0 ? Number(cgstRateInput) : 0;
+    const s = Number.isFinite(Number(rawVal)) && Number(rawVal) > 0 ? Number(rawVal) : 0;
+    setGstRateInput(formatRateLabel(round2(c + s)));
+    if (formError) setFormError(null);
+  };
+
   const totals = useMemo(() => {
     const subtotal = round2(
       items.reduce((sum, item) => {
@@ -260,18 +440,54 @@ export function QuotationBuilderDrawer({
       }
     }
 
-    const grandTotal = round2(Math.max(0, subtotal - discountAmount));
+    const taxable = round2(Math.max(0, subtotal - discountAmount));
+    let cgstAmount = 0;
+    let sgstAmount = 0;
+    let igstAmount = 0;
+    let gstAmount = 0;
+    if (effectiveGstRate > 0) {
+      if (gstType === 'igst') {
+        igstAmount = round2((taxable * effectiveGstRate) / 100);
+        gstAmount = igstAmount;
+      } else {
+        cgstAmount = round2((taxable * effectiveCgstRate) / 100);
+        sgstAmount = round2((taxable * effectiveSgstRate) / 100);
+        gstAmount = round2(cgstAmount + sgstAmount);
+      }
+    }
+
+    const grossTotal = round2(taxable + gstAmount);
+    const rawCredit = Number(creditValue) || 0;
+    const creditAmount = rawCredit > 0 ? round2(Math.min(grossTotal, rawCredit)) : 0;
+    const grandTotal = round2(Math.max(0, grossTotal - creditAmount));
     const advanceAmount = round2((grandTotal * activePayment.advancePercent) / 100);
     const balanceAmount = round2(grandTotal - advanceAmount);
 
     return {
       subtotal,
       discountAmount,
+      taxable,
+      gstAmount,
+      cgstAmount,
+      sgstAmount,
+      igstAmount,
+      grossTotal,
+      creditAmount,
       grandTotal,
       advanceAmount,
       balanceAmount,
     };
-  }, [items, discountType, discountValue, activePayment.advancePercent]);
+  }, [
+    items,
+    discountType,
+    discountValue,
+    creditValue,
+    effectiveGstRate,
+    effectiveCgstRate,
+    effectiveSgstRate,
+    gstType,
+    activePayment.advancePercent,
+  ]);
 
   const handleItemChange = (id: string, field: keyof Omit<DraftLineItem, 'id'>, value: string) => {
     setItems((prev) => prev.map((it) => (it.id === id ? { ...it, [field]: value } : it)));
@@ -360,8 +576,43 @@ export function QuotationBuilderDrawer({
       return;
     }
 
+    if (hasValidGstin) {
+      if (gstType === 'cgst_sgst') {
+        if (
+          (cgstRateInput.trim() && (Number.isNaN(parsedCgstInput) || parsedCgstInput < 0)) ||
+          (sgstRateInput.trim() && (Number.isNaN(parsedSgstInput) || parsedSgstInput < 0))
+        ) {
+          showValidationError('CGST and SGST percentages cannot be negative.');
+          return;
+        }
+        if (effectiveGstRate > 100) {
+          showValidationError('Combined CGST + SGST percentage cannot exceed 100%.');
+          return;
+        }
+      } else {
+        if (gstRateInput.trim() && (Number.isNaN(parsedGstInput) || parsedGstInput < 0)) {
+          showValidationError('GST percentage cannot be negative.');
+          return;
+        }
+        if (parsedGstInput > 100) {
+          showValidationError('GST percentage cannot exceed 100%.');
+          return;
+        }
+      }
+    }
+
+    const rawCredit = creditValue.trim() ? Number(creditValue) : 0;
+    if (Number.isNaN(rawCredit) || rawCredit < 0) {
+      showValidationError('Credit deduction cannot be negative.');
+      return;
+    }
+    if (rawCredit >= totals.grossTotal && totals.grossTotal > 0) {
+      showValidationError('Credit deduction must be less than the quotation total.');
+      return;
+    }
+
     if (totals.grandTotal <= 0) {
-      showValidationError('Total quotation must be greater than ₹0.');
+      showValidationError('Net payable quotation total must be greater than ₹0.');
       return;
     }
 
@@ -395,7 +646,13 @@ export function QuotationBuilderDrawer({
       items: parsedItems,
       discount_type: discountType,
       discount_value: rawDiscount,
-      gst_rate: 0,
+      gst_rate: effectiveGstRate,
+      gst_type: effectiveGstRate > 0 ? gstType : 'cgst_sgst',
+      cgst_rate: effectiveGstRate > 0 && gstType === 'cgst_sgst' ? effectiveCgstRate : null,
+      sgst_rate: effectiveGstRate > 0 && gstType === 'cgst_sgst' ? effectiveSgstRate : null,
+      gst_included_preference: !isVendor ? hostGstPreference : null,
+      is_gst_counter_quote: Boolean(isVendor && counterGstMode),
+      credit_amount: rawCredit,
       payment_terms: activePayment.label,
       advance_percent: activePayment.advancePercent,
       delivery_timeline: deliveryTimeline.trim(),
@@ -413,6 +670,24 @@ export function QuotationBuilderDrawer({
   };
 
   if (!isRendered) return null;
+
+  const summarySubParts: string[] = [];
+  if (!isVendor) {
+    summarySubParts.push(
+      hostGstPreference === 'inclusive'
+        ? 'Tagged as: Inclusive of GST'
+        : 'Tagged as: Excl. GST (Vendor to add GST)'
+    );
+  } else if (effectiveGstRate > 0) {
+    summarySubParts.push(
+      gstType === 'igst'
+        ? `Incl. ${formatRateLabel(effectiveGstRate)}% IGST`
+        : `Incl. ${formatRateLabel(effectiveCgstRate)}% CGST + ${formatRateLabel(effectiveSgstRate)}% SGST`
+    );
+  }
+  if (totals.creditAmount > 0) {
+    summarySubParts.push('After credit');
+  }
 
   return (
     <div
@@ -435,7 +710,7 @@ export function QuotationBuilderDrawer({
 
       {/* Slide-Over Panel */}
       <div
-        className={`relative z-10 w-full max-w-[610px] h-full shadow-2xl border-l border-[#E2CCD6] flex flex-col services-canvas-bg transform-gpu will-change-transform transition-[transform,opacity] duration-[340ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`relative z-10 w-full max-w-[620px] h-full shadow-2xl border-l border-[#E2CCD6] flex flex-col services-canvas-bg transform-gpu will-change-transform transition-[transform,opacity] duration-[340ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
           isVisible
             ? 'translate-x-0 scale-100 opacity-100'
             : 'translate-x-full scale-[0.985] opacity-0'
@@ -445,7 +720,6 @@ export function QuotationBuilderDrawer({
         <div className="quotation-drawer-hero relative px-6 py-5 text-white shrink-0 overflow-hidden">
           <div className="relative z-10 flex items-center justify-between gap-4">
             <div className="flex items-center gap-3.5 min-w-0">
-              {/* Warm Ivory & Burgundy Rupee Emblem */}
               <div className="p-[1.5px] rounded-xl bg-gradient-to-br from-[#F7D79C]/80 via-[#F2B5C6]/70 to-[#9C4287]/70 shadow-md shrink-0">
                 <div className="w-10 h-10 rounded-[10.5px] bg-gradient-to-br from-[#FFFDFB] to-[#F9ECEF] text-[#762D46] flex items-center justify-center font-extrabold text-base">
                   ₹
@@ -457,7 +731,11 @@ export function QuotationBuilderDrawer({
                   id="quotation-drawer-title"
                   className="font-editorial text-xl font-bold tracking-tight text-white leading-tight truncate"
                 >
-                  {initialQuotation ? 'Propose Revised Quotation' : 'Create Structured Quotation'}
+                  {isVendor && counterGstMode
+                    ? 'Counter Quotation — Add GST'
+                    : initialQuotation
+                      ? 'Propose Revised Quotation'
+                      : 'Create Structured Quotation'}
                 </h2>
                 <div className="flex flex-wrap items-center gap-2 mt-1.5">
                   <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-white/15 border border-white/20 text-rose-50 truncate max-w-[220px]">
@@ -472,7 +750,7 @@ export function QuotationBuilderDrawer({
               </div>
             </div>
 
-            {/* Mathematically Centered Close Button inside Concentric Celestial Rings */}
+            {/* Mathematically Centered Close Button inside Spinning Concentric Celestial Rings */}
             <div className="relative inline-flex items-center justify-center shrink-0 mr-1">
               <svg
                 aria-hidden="true"
@@ -535,6 +813,31 @@ export function QuotationBuilderDrawer({
               </div>
             )}
 
+            {/* Counter-Quote Context Banner (when Vendor/Event Manager adds GST to a Host's quote) */}
+            {isVendor && counterGstMode && initialQuotation && (
+              <div className="rounded-2xl border border-[#DFC0CB] bg-gradient-to-r from-[#FAF0F4] to-[#FEF9F2] p-4 text-xs space-y-1.5 shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-extrabold text-[#762D46] uppercase tracking-wider text-[10px]">
+                    Adding GST to Host&apos;s Quotation
+                  </span>
+                  {initialQuotation.gst_included_preference === 'inclusive' ? (
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200">
+                      Host Tag: Inclusive of GST
+                    </span>
+                  ) : (
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-900 border border-amber-200">
+                      Host Tag: Excl. GST (Plus GST)
+                    </span>
+                  )}
+                </div>
+                <p className="text-[#4D3A43] leading-relaxed">
+                  {initialQuotation.gst_included_preference === 'inclusive'
+                    ? `Pre-filled with the Host's exact items (${formatINR(initialQuotation.grand_total)}). Note: Host tagged this offer as Inclusive of GST — adding GST on top will increase the payable total.`
+                    : `Pre-filled with the Host's exact items (${formatINR(initialQuotation.grand_total)}). Select your applicable GST slab (CGST+SGST or IGST) below to add tax and send back your counter-quote.`}
+                </p>
+              </div>
+            )}
+
             {/* SECTION 1: Package & Cost Breakdown */}
             <section className="quotation-drawer-card rounded-2xl overflow-hidden">
               <div className="h-1 bg-gradient-to-r from-[#5B2360] via-[#9C4287] to-[#E5A93C]" />
@@ -548,7 +851,9 @@ export function QuotationBuilderDrawer({
                       Package &amp; Cost Breakdown
                     </h3>
                     <p className="text-[11px] text-[#6B5A62]">
-                      Itemize services and apply any optional discount.
+                      {isVendor
+                        ? 'Itemize services, configure GST (CGST+SGST / IGST), discount, and credit deduction.'
+                        : 'Itemize services and apply any optional discount or credit deduction.'}
                     </p>
                   </div>
                 </div>
@@ -704,50 +1009,377 @@ export function QuotationBuilderDrawer({
                   </button>
                 </div>
 
-                {/* Full-Width Optional Discount (No GST) */}
-                <div className="pt-3 border-t border-[#F2E6EB]">
-                  <label className="block text-[11px] font-bold text-[#30232A] mb-1.5">
-                    Discount <span className="font-normal text-[#8E7D84]">(Optional)</span>
-                  </label>
-                  <div className="flex items-center gap-2">
-                    <div className="inline-flex rounded-xl border border-[#E2D0D9] bg-[#FCF8FA] p-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => setDiscountType('flat')}
-                        className={`px-3 py-1 rounded-lg text-xs transition-all cursor-pointer ${
-                          discountType === 'flat'
-                            ? 'font-bold bg-gradient-to-r from-[#5B2360] to-[#762D46] text-white'
-                            : 'font-semibold text-[#6B5A62] hover:text-[#762D46]'
-                        }`}
-                      >
-                        ₹
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDiscountType('percent')}
-                        className={`px-3 py-1 rounded-lg text-xs transition-all cursor-pointer ${
-                          discountType === 'percent'
-                            ? 'font-bold bg-gradient-to-r from-[#5B2360] to-[#762D46] text-white'
-                            : 'font-semibold text-[#6B5A62] hover:text-[#762D46]'
-                        }`}
-                      >
-                        %
-                      </button>
+                {/* Discount (Before Tax) & Credit Deduction Row */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-[#F2E6EB]">
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#30232A] mb-1.5">
+                      Discount{' '}
+                      <span className="font-normal text-[#8E7D84]">
+                        {isVendor ? '(Before Tax)' : '(Optional)'}
+                      </span>
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <div className="inline-flex rounded-xl border border-[#E2D0D9] bg-[#FCF8FA] p-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setDiscountType('flat')}
+                          className={`px-2.5 py-1 rounded-lg text-xs transition-all cursor-pointer ${
+                            discountType === 'flat'
+                              ? 'font-bold bg-gradient-to-r from-[#5B2360] to-[#762D46] text-white'
+                              : 'font-semibold text-[#6B5A62] hover:text-[#762D46]'
+                          }`}
+                        >
+                          ₹
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDiscountType('percent')}
+                          className={`px-2.5 py-1 rounded-lg text-xs transition-all cursor-pointer ${
+                            discountType === 'percent'
+                              ? 'font-bold bg-gradient-to-r from-[#5B2360] to-[#762D46] text-white'
+                              : 'font-semibold text-[#6B5A62] hover:text-[#762D46]'
+                          }`}
+                        >
+                          %
+                        </button>
+                      </div>
+                      <input
+                        type="number"
+                        min="0"
+                        max={discountType === 'percent' ? '100' : undefined}
+                        step="0.01"
+                        value={discountValue}
+                        onChange={(e) => {
+                          setDiscountValue(e.target.value);
+                          if (formError) setFormError(null);
+                        }}
+                        placeholder={discountType === 'percent' ? 'e.g. 10' : 'e.g. 5000'}
+                        className={`${INPUT_CLASS} tabular-nums`}
+                      />
                     </div>
-                    <input
-                      type="number"
-                      min="0"
-                      max={discountType === 'percent' ? '100' : undefined}
-                      step="0.01"
-                      value={discountValue}
-                      onChange={(e) => setDiscountValue(e.target.value)}
-                      placeholder={discountType === 'percent' ? 'e.g. 10' : 'e.g. 5000'}
-                      className={`${INPUT_CLASS} tabular-nums`}
-                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#30232A] mb-1.5">
+                      Credit Deduction (₹){' '}
+                      <span className="font-normal text-[#8E7D84]">(Optional)</span>
+                    </label>
+                    <div className="flex items-center rounded-xl border border-[#E3D1DA] bg-[#FCF8FA] focus-within:bg-white focus-within:border-[#762D46] focus-within:ring-[3px] focus-within:ring-[#762D46]/12 transition-all overflow-hidden">
+                      <span className="pl-3 pr-2 text-xs font-extrabold text-indigo-700 select-none shrink-0">
+                        ₹
+                      </span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={creditValue}
+                        onChange={(e) => {
+                          setCreditValue(e.target.value);
+                          if (formError) setFormError(null);
+                        }}
+                        placeholder="e.g. 10000"
+                        className="w-full bg-transparent py-2 pr-3 text-xs sm:text-[13px] text-[#2E101B] placeholder:text-[#9C8991] focus:outline-none tabular-nums"
+                      />
+                    </div>
                   </div>
                 </div>
 
-                {/* Live Cost Breakdown Ledger (Itemized Rows + Subtotal - Discount = Total Quotation) */}
+                {/* HOST-ONLY GST Preference Tag (Shown ONLY for Event Hosts) */}
+                {!isVendor && (
+                  <div className="rounded-2xl border border-[#E8D7DF] bg-gradient-to-br from-[#FCF7F9] to-[#FDF9F3] p-4 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-[#2E101B]">
+                        Does this quotation include GST? <span className="text-rose-600">*</span>
+                      </span>
+                      <span className="text-[10px] font-semibold text-[#8C7580]">
+                        Shown as a tag to the partner
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setHostGstPreference('exclusive')}
+                        className={`text-left p-3 rounded-xl transition-all cursor-pointer ${
+                          hostGstPreference === 'exclusive'
+                            ? 'border-2 border-[#762D46] bg-[#FAF0F4]'
+                            : 'border border-[#E2D0D9] bg-white hover:border-[#C59AAE]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className={`text-xs ${
+                              hostGstPreference === 'exclusive'
+                                ? 'font-extrabold text-[#762D46]'
+                                : 'font-bold text-[#2E101B]'
+                            }`}
+                          >
+                            Excluding GST (Plus GST)
+                          </span>
+                          <span
+                            className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 ${
+                              hostGstPreference === 'exclusive'
+                                ? 'bg-[#762D46] text-white'
+                                : 'border border-[#D4BDC7]'
+                            }`}
+                          >
+                            {hostGstPreference === 'exclusive' && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[#6B5A62] mt-1">
+                          Amount is before tax — partner can counter by adding GST.
+                        </p>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setHostGstPreference('inclusive')}
+                        className={`text-left p-3 rounded-xl transition-all cursor-pointer ${
+                          hostGstPreference === 'inclusive'
+                            ? 'border-2 border-[#17725C] bg-[#F2FBF8]'
+                            : 'border border-[#E2D0D9] bg-white hover:border-[#C59AAE]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className={`text-xs ${
+                              hostGstPreference === 'inclusive'
+                                ? 'font-extrabold text-[#17725C]'
+                                : 'font-bold text-[#2E101B]'
+                            }`}
+                          >
+                            Including GST
+                          </span>
+                          <span
+                            className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 ${
+                              hostGstPreference === 'inclusive'
+                                ? 'bg-[#17725C] text-white'
+                                : 'border border-[#D4BDC7]'
+                            }`}
+                          >
+                            {hostGstPreference === 'inclusive' && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[#6B5A62] mt-1">
+                          Quoted total already covers GST (all-inclusive budget).
+                        </p>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* GSTIN-Gated GST & Tax Split Box (Partners Only — Hidden for Event Hosts) */}
+                {isVendor && (
+                  <div
+                    ref={gstBoxRef}
+                    className={`rounded-2xl border bg-[#FCF8FA] p-4 space-y-3 transition-colors ${
+                      counterGstMode ? 'border-[#762D46]/70 ring-2 ring-[#762D46]/12' : 'border-[#E8D7DF]'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-[#2E101B]">
+                        GST &amp; Tax Split
+                      </span>
+                      {hasValidGstin ? (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 font-mono">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                          <span>GSTIN: {normalizedGstin}</span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                          <Lock className="w-3 h-3" />
+                          <span>GSTIN Required</span>
+                        </span>
+                      )}
+                    </div>
+
+                    {!hasValidGstin ? (
+                      <div className="rounded-xl bg-amber-50/90 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-900 space-y-1">
+                        <p className="font-bold">GST locked — valid GSTIN required on profile</p>
+                        <p className="text-[11px] text-amber-800/90">
+                          Add your 15-character GSTIN in{' '}
+                          <Link
+                            href={APP_ROUTES.PROFILE}
+                            onClick={onClose}
+                            className="underline font-bold text-[#762D46] hover:text-[#4D1B2D]"
+                          >
+                            Business Profile
+                          </Link>{' '}
+                          to charge CGST + SGST or IGST on quotations.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        {/* GST Slab Presets + Custom Total GST % Input */}
+                        <div className="space-y-2">
+                          <span className="block text-[10px] font-bold uppercase tracking-wider text-[#8C7580]">
+                            GST Slab (%) — Select preset or enter custom
+                          </span>
+                          <div className="grid grid-cols-5 gap-1.5">
+                            {GST_PRESETS.map((rate) => {
+                              const active =
+                                effectiveGstRate === rate &&
+                                (gstType === 'igst' ||
+                                  (effectiveCgstRate === round2(rate / 2) &&
+                                    effectiveSgstRate === round2(rate / 2)));
+                              return (
+                                <button
+                                  key={rate}
+                                  type="button"
+                                  onClick={() => applyGstPresetOrTotal(String(rate))}
+                                  className={`py-1.5 rounded-xl text-xs border transition-all cursor-pointer tabular-nums ${
+                                    active
+                                      ? 'font-bold border-[#762D46] bg-gradient-to-r from-[#5B2360] to-[#762D46] text-white'
+                                      : 'font-semibold border-[#E2D0D9] bg-white text-[#5F4F56] hover:border-[#762D46]'
+                                  }`}
+                                >
+                                  {rate}%
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          {/* Custom Total GST % Input */}
+                          <div className="flex items-center gap-2 pt-0.5">
+                            <label
+                              htmlFor="custom-gst-rate"
+                              className="text-[11px] font-semibold text-[#5F4F56] shrink-0"
+                            >
+                              Custom GST %
+                            </label>
+                            <div className="flex items-center rounded-xl border border-[#E3D1DA] bg-white focus-within:border-[#762D46] focus-within:ring-2 focus-within:ring-[#762D46]/15 overflow-hidden w-28">
+                              <input
+                                id="custom-gst-rate"
+                                type="number"
+                                min="0"
+                                max="100"
+                                step="0.01"
+                                value={gstRateInput}
+                                onChange={(e) => applyGstPresetOrTotal(e.target.value)}
+                                placeholder="0"
+                                className="w-full bg-transparent pl-3 pr-1 py-1.5 text-xs font-bold text-[#2E101B] focus:outline-none tabular-nums"
+                              />
+                              <span className="pr-2.5 text-xs font-bold text-[#8C7580] select-none">
+                                %
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* CGST + SGST vs IGST Toggle + Custom CGST/SGST Inputs */}
+                        <div className="space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-1">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-[#8C7580]">
+                              Tax Split Type
+                            </span>
+                            {effectiveGstRate > 0 && (
+                              <span className="text-[10px] font-semibold text-[#762D46] tabular-nums">
+                                {gstType === 'igst'
+                                  ? `Inter-State: ${formatRateLabel(effectiveGstRate)}% IGST`
+                                  : `Intra-State: ${formatRateLabel(effectiveCgstRate)}% CGST + ${formatRateLabel(effectiveSgstRate)}% SGST`}
+                              </span>
+                            )}
+                          </div>
+                          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-white border border-[#E2D0D9]">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setGstType('cgst_sgst');
+                                const total = Number.isFinite(parsedGstInput) && parsedGstInput > 0 ? parsedGstInput : 0;
+                                if (effectiveCgstRate + effectiveSgstRate !== round2(total)) {
+                                  const half = round2(total / 2);
+                                  setCgstRateInput(formatRateLabel(half));
+                                  setSgstRateInput(formatRateLabel(half));
+                                }
+                              }}
+                              className={`py-1.5 px-3 rounded-lg text-xs transition-all cursor-pointer ${
+                                gstType === 'cgst_sgst'
+                                  ? 'font-bold bg-gradient-to-r from-[#5B2360] to-[#762D46] text-white'
+                                  : 'font-semibold text-[#5F4F56] hover:text-[#762D46]'
+                              }`}
+                            >
+                              CGST + SGST{' '}
+                              <span className="font-normal opacity-85 hidden sm:inline">
+                                (Intra-State)
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setGstType('igst')}
+                              className={`py-1.5 px-3 rounded-lg text-xs transition-all cursor-pointer ${
+                                gstType === 'igst'
+                                  ? 'font-bold bg-gradient-to-r from-[#5B2360] to-[#762D46] text-white'
+                                  : 'font-semibold text-[#5F4F56] hover:text-[#762D46]'
+                              }`}
+                            >
+                              IGST{' '}
+                              <span className="font-normal opacity-80 hidden sm:inline">
+                                (Inter-State)
+                              </span>
+                            </button>
+                          </div>
+
+                          {/* Custom CGST % & SGST % Inputs (Editable when Intra-State) */}
+                          {gstType === 'cgst_sgst' && (
+                            <div className="grid grid-cols-2 gap-2.5 pt-0.5">
+                              <div>
+                                <label
+                                  htmlFor="custom-cgst-rate"
+                                  className="block text-[10px] font-bold uppercase tracking-wider text-[#8C7580] mb-1"
+                                >
+                                  Custom CGST (%)
+                                </label>
+                                <div className="flex items-center rounded-xl border border-[#E3D1DA] bg-white focus-within:border-[#762D46] focus-within:ring-2 focus-within:ring-[#762D46]/15 overflow-hidden">
+                                  <input
+                                    id="custom-cgst-rate"
+                                    type="number"
+                                    min="0"
+                                    max="100"
+                                    step="0.01"
+                                    value={cgstRateInput}
+                                    onChange={(e) => handleCgstChange(e.target.value)}
+                                    placeholder="0"
+                                    className="w-full bg-transparent pl-3 pr-1 py-1.5 text-xs font-bold text-[#2E101B] focus:outline-none tabular-nums"
+                                  />
+                                  <span className="pr-2.5 text-xs font-bold text-[#8C7580] select-none">
+                                    %
+                                  </span>
+                                </div>
+                              </div>
+
+                              <div>
+                                <label
+                                  htmlFor="custom-sgst-rate"
+                                  className="block text-[10px] font-bold uppercase tracking-wider text-[#8C7580] mb-1"
+                                >
+                                  Custom SGST (%)
+                                </label>
+                                <div className="flex items-center rounded-xl border border-[#E3D1DA] bg-white focus-within:border-[#762D46] focus-within:ring-2 focus-within:ring-[#762D46]/15 overflow-hidden">
+                                  <input
+                                    id="custom-sgst-rate"
+                                    type="number"
+                                    min="0"
+                                    max="100"
+                                    step="0.01"
+                                    value={sgstRateInput}
+                                    onChange={(e) => handleSgstChange(e.target.value)}
+                                    placeholder="0"
+                                    className="w-full bg-transparent pl-3 pr-1 py-1.5 text-xs font-bold text-[#2E101B] focus:outline-none tabular-nums"
+                                  />
+                                  <span className="pr-2.5 text-xs font-bold text-[#8C7580] select-none">
+                                    %
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Live Itemized Cost Breakdown Ledger */}
                 <div className="rounded-2xl bg-gradient-to-br from-[#FCF7F9] to-[#FDF9F4] border border-[#E8D6DE] p-4 space-y-2.5 text-xs">
                   <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#8C7580] pb-1.5 border-b border-[#EFE1E7]">
                     <span>Cost Breakdown</span>
@@ -762,7 +1394,10 @@ export function QuotationBuilderDrawer({
                       const cleanedName = row.name.trim();
 
                       return (
-                        <div key={`summary-${row.id}`} className="flex items-start justify-between gap-3">
+                        <div
+                          key={`summary-${row.id}`}
+                          className="flex items-start justify-between gap-3"
+                        >
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5">
                               <span className="text-[11px] font-bold text-[#9C858E] tabular-nums shrink-0">
@@ -797,6 +1432,7 @@ export function QuotationBuilderDrawer({
                         {formatINR(totals.subtotal)}
                       </span>
                     </div>
+
                     {totals.discountAmount > 0 && (
                       <div className="flex items-center justify-between text-emerald-700">
                         <span>
@@ -807,11 +1443,70 @@ export function QuotationBuilderDrawer({
                         </span>
                       </div>
                     )}
+
+                    {totals.discountAmount > 0 && effectiveGstRate > 0 && (
+                      <div className="flex items-center justify-between text-[#5F4F56] pt-1 border-t border-[#EFE1E7]">
+                        <span>Taxable Value</span>
+                        <span className="font-semibold text-[#2E101B] tabular-nums">
+                          {formatINR(totals.taxable)}
+                        </span>
+                      </div>
+                    )}
+
+                    {effectiveGstRate > 0 && gstType === 'cgst_sgst' && (
+                      <>
+                        {effectiveCgstRate > 0 && (
+                          <div className="flex items-center justify-between text-[#5F4F56]">
+                            <span>CGST ({formatRateLabel(effectiveCgstRate)}%)</span>
+                            <span className="font-semibold text-[#2E101B] tabular-nums">
+                              {formatINR(totals.cgstAmount)}
+                            </span>
+                          </div>
+                        )}
+                        {effectiveSgstRate > 0 && (
+                          <div className="flex items-center justify-between text-[#5F4F56]">
+                            <span>SGST ({formatRateLabel(effectiveSgstRate)}%)</span>
+                            <span className="font-semibold text-[#2E101B] tabular-nums">
+                              {formatINR(totals.sgstAmount)}
+                            </span>
+                          </div>
+                        )}
+                      </>
+                    )}
+
+                    {effectiveGstRate > 0 && gstType === 'igst' && (
+                      <div className="flex items-center justify-between text-[#5F4F56]">
+                        <span>IGST ({formatRateLabel(effectiveGstRate)}%)</span>
+                        <span className="font-semibold text-[#2E101B] tabular-nums">
+                          {formatINR(totals.igstAmount)}
+                        </span>
+                      </div>
+                    )}
+
+                    {totals.creditAmount > 0 && (
+                      <div className="flex items-center justify-between text-indigo-700 pt-1 border-t border-[#EFE1E7]">
+                        <span>Credit Deduction</span>
+                        <span className="font-bold tabular-nums">
+                          −{formatINR(totals.creditAmount)}
+                        </span>
+                      </div>
+                    )}
                   </div>
 
-                  <div className="flex items-baseline justify-between pt-2.5 border-t border-[#E6D3DC]">
-                    <span className="text-sm font-bold text-[#2E101B]">Total Quotation</span>
-                    <span className="text-xl font-extrabold tracking-tight text-[#762D46] tabular-nums">
+                  <div className="flex items-baseline justify-between pt-2.5 border-t border-[#E6D3DC] gap-2">
+                    <div>
+                      <span className="text-sm font-bold text-[#2E101B]">
+                        {effectiveGstRate > 0 || totals.creditAmount > 0
+                          ? 'Net Payable Total'
+                          : 'Total Quotation'}
+                      </span>
+                      {summarySubParts.length > 0 && (
+                        <span className="block text-[10px] font-medium text-[#7D6B73]">
+                          {summarySubParts.join(' • ')}
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-xl font-extrabold tracking-tight text-[#762D46] tabular-nums shrink-0">
                       {formatINR(totals.grandTotal)}
                     </span>
                   </div>
@@ -1096,7 +1791,17 @@ export function QuotationBuilderDrawer({
         {/* 3. Frosted Sticky Footer */}
         <div className="px-6 py-4 bg-white/95 backdrop-blur-md border-t border-[#E6D4DC] flex items-center justify-between gap-4 shrink-0 shadow-[0_-8px_24px_rgba(46,15,27,0.06)]">
           <div className="min-w-0">
-            <p className="text-[11px] font-semibold text-[#75666D]">Total Quotation</p>
+            <p className="text-[11px] font-semibold text-[#75666D] truncate">
+              {!isVendor
+                ? hostGstPreference === 'inclusive'
+                  ? 'Total Quotation (Inclusive of GST)'
+                  : 'Total Quotation (Excl. GST)'
+                : effectiveGstRate > 0
+                  ? `Net Payable (incl. ${formatRateLabel(effectiveGstRate)}% GST)`
+                  : totals.creditAmount > 0
+                    ? 'Net Payable (after credit)'
+                    : 'Total Quotation'}
+            </p>
             <p className="text-xl font-extrabold tracking-tight text-[#2E101B] tabular-nums leading-tight">
               {formatINR(totals.grandTotal)}
             </p>
@@ -1121,7 +1826,13 @@ export function QuotationBuilderDrawer({
               ) : (
                 <Send className="w-3.5 h-3.5" />
               )}
-              <span>{isSubmitting ? 'Sending...' : 'Send Quotation'}</span>
+              <span>
+                {isSubmitting
+                  ? 'Sending...'
+                  : isVendor && counterGstMode
+                    ? 'Send GST Counter-Quote'
+                    : 'Send Quotation'}
+              </span>
             </button>
           </div>
         </div>

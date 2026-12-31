@@ -48,6 +48,7 @@ export interface StructuredQuotationCardProps {
   isMutating: boolean;
   onAccept: () => void;
   onDecline: () => void;
+  onCounterAddGst?: () => void;
   onProposeRevised: () => void;
   onCancelAgreement: () => void;
 }
@@ -66,6 +67,7 @@ export function StructuredQuotationCard({
   isMutating,
   onAccept,
   onDecline,
+  onCounterAddGst,
   onProposeRevised,
   onCancelAgreement,
 }: StructuredQuotationCardProps) {
@@ -78,6 +80,28 @@ export function StructuredQuotationCard({
       : fallbackAmount;
   const validLabel = formatValidDate(details.valid_until);
   const itemCount = details.items?.length ?? 0;
+  const gstRate = Number(details.gst_rate ?? 0);
+  const gstAmount = Number(details.gst_amount ?? 0);
+  const gstType = details.gst_type === 'igst' ? 'igst' : 'cgst_sgst';
+  const halfRate = gstRate / 2;
+  const cgstRate = details.cgst_rate != null ? Number(details.cgst_rate) : halfRate;
+  const sgstRate = details.sgst_rate != null ? Number(details.sgst_rate) : halfRate;
+  const cgstAmount =
+    details.cgst_amount != null
+      ? Number(details.cgst_amount)
+      : Math.round((gstAmount / 2 + Number.EPSILON) * 100) / 100;
+  const sgstAmount =
+    details.sgst_amount != null
+      ? Number(details.sgst_amount)
+      : Math.round((gstAmount - cgstAmount + Number.EPSILON) * 100) / 100;
+  const igstRate = details.igst_rate != null ? Number(details.igst_rate) : gstRate;
+  const igstAmount = details.igst_amount != null ? Number(details.igst_amount) : gstAmount;
+  const creditAmount = Number(details.credit_amount ?? 0);
+  const taxableValue = Math.max(
+    0,
+    Math.round(((Number(details.subtotal ?? 0) - Number(details.discount_amount ?? 0)) + Number.EPSILON) * 100) / 100
+  );
+  const fmtRate = (r: number) => (Number.isInteger(r) ? String(r) : String(Math.round(r * 100) / 100));
 
   const cardTheme =
     effectiveStatus === 'ACCEPTED'
@@ -116,7 +140,15 @@ export function StructuredQuotationCard({
         <div className="flex items-center gap-2 min-w-0">
           <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#762D46] shrink-0">
             <BadgeIndianRupee className="w-3.5 h-3.5" />
-            <span>{isMine ? 'Your Quotation' : 'Quotation Offer'}</span>
+            <span>
+              {isMine
+                ? details.is_gst_counter_quote
+                  ? 'Your GST Counter-Quote'
+                  : 'Your Quotation'
+                : details.is_gst_counter_quote
+                  ? 'GST Counter-Quote'
+                  : 'Quotation Offer'}
+            </span>
           </span>
           {details.quote_ref && (
             <span className="px-1.5 py-0.5 rounded bg-white/80 border border-black/10 font-mono text-[10px] font-semibold text-[#594951] truncate">
@@ -140,7 +172,17 @@ export function StructuredQuotationCard({
               {formatINR(grandTotal)}
             </span>
             <span className="text-[11px] font-medium text-[#75666D]">
-              {details.gst_rate > 0 ? `Incl. ${details.gst_rate}% GST • ` : ''}
+              {gstRate > 0
+                ? gstType === 'igst'
+                  ? `Incl. ${fmtRate(igstRate)}% IGST • `
+                  : `Incl. ${[
+                      cgstRate > 0 ? `${fmtRate(cgstRate)}% CGST` : '',
+                      sgstRate > 0 ? `${fmtRate(sgstRate)}% SGST` : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' + ')} • `
+                : ''}
+              {creditAmount > 0 ? 'After credit • ' : ''}
               {itemCount} {itemCount === 1 ? 'item' : 'items'}
             </span>
           </div>
@@ -148,6 +190,17 @@ export function StructuredQuotationCard({
 
         {/* Key Metadata Chips */}
         <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+          {details.gst_included_preference === 'inclusive' && (
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-teal-50 border border-teal-200 text-teal-800 text-[10px] font-bold">
+              <Check className="w-3 h-3 shrink-0" />
+              <span>Host Tag: Inclusive of GST</span>
+            </span>
+          )}
+          {details.gst_included_preference === 'exclusive' && (
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900 text-[10px] font-bold">
+              <span>+ Host Tag: Excl. GST (Partner to add GST)</span>
+            </span>
+          )}
           {validLabel && (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/85 border border-black/10 text-[#594951]">
               <Calendar className="w-3 h-3 text-[#A84A63]" />
@@ -160,6 +213,11 @@ export function StructuredQuotationCard({
               {details.advance_percent}% Advance ({formatINR(details.advance_amount)})
             </span>
           </span>
+          {gstRate > 0 && details.vendor_gst_number && (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50/90 border border-emerald-200 text-emerald-800 font-mono text-[10px] font-semibold">
+              GSTIN: {details.vendor_gst_number}
+            </span>
+          )}
         </div>
 
         {/* Host-only Budget Fit Meter */}
@@ -238,14 +296,42 @@ export function StructuredQuotationCard({
                     </span>
                   </div>
                 )}
-                {details.gst_rate > 0 && (
+                {details.discount_amount > 0 && gstRate > 0 && (
+                  <div className="flex justify-between text-[#594951] pt-1 border-t border-[#ECE0E5]">
+                    <span>Taxable Value</span>
+                    <span className="font-semibold tabular-nums">{formatINR(taxableValue)}</span>
+                  </div>
+                )}
+                {gstRate > 0 && gstType === 'cgst_sgst' && (
+                  <>
+                    {cgstRate > 0 && (
+                      <div className="flex justify-between text-[#594951]">
+                        <span>CGST ({fmtRate(cgstRate)}%)</span>
+                        <span className="font-semibold tabular-nums">{formatINR(cgstAmount)}</span>
+                      </div>
+                    )}
+                    {sgstRate > 0 && (
+                      <div className="flex justify-between text-[#594951]">
+                        <span>SGST ({fmtRate(sgstRate)}%)</span>
+                        <span className="font-semibold tabular-nums">{formatINR(sgstAmount)}</span>
+                      </div>
+                    )}
+                  </>
+                )}
+                {gstRate > 0 && gstType === 'igst' && (
                   <div className="flex justify-between text-[#594951]">
-                    <span>GST ({details.gst_rate}%)</span>
-                    <span className="font-semibold tabular-nums">{formatINR(details.gst_amount)}</span>
+                    <span>IGST ({fmtRate(igstRate)}%)</span>
+                    <span className="font-semibold tabular-nums">{formatINR(igstAmount)}</span>
+                  </div>
+                )}
+                {creditAmount > 0 && (
+                  <div className="flex justify-between text-indigo-700 pt-1 border-t border-[#ECE0E5]">
+                    <span>Credit Deduction</span>
+                    <span className="font-semibold tabular-nums">−{formatINR(creditAmount)}</span>
                   </div>
                 )}
                 <div className="flex justify-between pt-1 border-t border-[#E4D4DA] font-bold text-[#30232A]">
-                  <span>Total Quotation</span>
+                  <span>{gstRate > 0 || creditAmount > 0 ? 'Net Payable Total' : 'Total Quotation'}</span>
                   <span className="text-[#762D46] tabular-nums">{formatINR(grandTotal)}</span>
                 </div>
               </div>
@@ -345,29 +431,42 @@ export function StructuredQuotationCard({
 
         {/* Respond Actions (Pending Offer from Counterparty) */}
         {canRespond && (
-          <div className="flex items-center gap-2 pt-0.5">
-            <Button
-              type="button"
-              size="sm"
-              variant="primary"
-              disabled={isMutating}
-              onClick={onAccept}
-              className="flex-1"
-            >
-              <Check className="w-3.5 h-3.5 mr-1" />
-              <span>Accept</span>
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={isMutating}
-              onClick={onDecline}
-              className="flex-1"
-            >
-              <X className="w-3.5 h-3.5 mr-1" />
-              <span>Decline</span>
-            </Button>
+          <div className="space-y-2 pt-0.5">
+            {isVendor && !isMine && gstRate === 0 && onCounterAddGst && (
+              <button
+                type="button"
+                disabled={isMutating}
+                onClick={onCounterAddGst}
+                className="quotation-cta-glossy w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-white text-xs font-bold shadow-sm cursor-pointer disabled:opacity-50"
+              >
+                <BadgeIndianRupee className="w-3.5 h-3.5 shrink-0" />
+                <span>+ Add GST &amp; Send Counter-Quote</span>
+              </button>
+            )}
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="primary"
+                disabled={isMutating}
+                onClick={onAccept}
+                className="flex-1"
+              >
+                <Check className="w-3.5 h-3.5 mr-1" />
+                <span>Accept</span>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={isMutating}
+                onClick={onDecline}
+                className="flex-1"
+              >
+                <X className="w-3.5 h-3.5 mr-1" />
+                <span>Decline</span>
+              </Button>
+            </div>
           </div>
         )}
 

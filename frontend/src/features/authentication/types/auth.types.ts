@@ -21,6 +21,7 @@ export interface VendorProfile {
   categories: PartnerCategory[];
   city: string;
   description?: string | null;
+  gst_number?: string | null;
   verification_status: VerificationStatus;
   is_verified_vendor?: boolean;
   years_in_business?: number;

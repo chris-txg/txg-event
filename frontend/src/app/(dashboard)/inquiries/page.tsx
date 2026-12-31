@@ -263,6 +263,7 @@ function InquiriesContent() {
   const [replyText, setReplyText] = useState('');
   const [isQuoteDrawerOpen, setIsQuoteDrawerOpen] = useState(false);
   const [revisionQuotation, setRevisionQuotation] = useState<StructuredQuotationDetails | null>(null);
+  const [isCounterGstMode, setIsCounterGstMode] = useState(false);
   const [pendingQuotationAction, setPendingQuotationAction] = useState<{
     inquiryId: string;
     replyId: string;
@@ -416,6 +417,7 @@ function InquiriesContent() {
       setReplyText('');
       setIsQuoteDrawerOpen(false);
       setRevisionQuotation(null);
+      setIsCounterGstMode(false);
       queryClient.invalidateQueries({ queryKey: ['vendor-inquiries'] });
       queryClient.invalidateQueries({ queryKey: ['vendor-inquiries-new-count'] });
       if (vars.increaseBudget && selectedInquiry?.project_id) {
@@ -601,6 +603,7 @@ function InquiriesContent() {
     setSelectedInquiryId(inq.id);
     setIsQuoteDrawerOpen(false);
     setRevisionQuotation(null);
+    setIsCounterGstMode(false);
     if (isRowUnread(inq)) {
       markReadMutation.mutate(inq.id);
     }
@@ -956,8 +959,18 @@ function InquiriesContent() {
                                     amount: amountNum,
                                   })
                                 }
+                                onCounterAddGst={
+                                  isVendor && !msg.isMine
+                                    ? () => {
+                                        setRevisionQuotation(msg.quotationDetails ?? null);
+                                        setIsCounterGstMode(true);
+                                        setIsQuoteDrawerOpen(true);
+                                      }
+                                    : undefined
+                                }
                                 onProposeRevised={() => {
                                   setRevisionQuotation(msg.quotationDetails ?? null);
+                                  setIsCounterGstMode(false);
                                   setIsQuoteDrawerOpen(true);
                                 }}
                                 onCancelAgreement={() =>
@@ -1100,6 +1113,7 @@ function InquiriesContent() {
                                           disabled={quotationActionMutation.isPending}
                                           onClick={() => {
                                             setRevisionQuotation(null);
+                                            setIsCounterGstMode(false);
                                             setIsQuoteDrawerOpen(true);
                                           }}
                                           className="flex-1 text-[11px] py-1.5"
@@ -1219,6 +1233,7 @@ function InquiriesContent() {
                           type="button"
                           onClick={() => {
                             setRevisionQuotation(null);
+                            setIsCounterGstMode(false);
                             setIsQuoteDrawerOpen(true);
                           }}
                           className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-[#762D46] bg-gradient-to-r from-[#FAF0F4] to-[#FDF2EC] border border-[#E6C3CC] hover:border-[#D95D52] hover:from-[#F6E4EB] hover:to-[#FCE6DE] transition-all cursor-pointer shadow-xs"
@@ -1291,6 +1306,7 @@ function InquiriesContent() {
         onClose={() => {
           setIsQuoteDrawerOpen(false);
           setRevisionQuotation(null);
+          setIsCounterGstMode(false);
         }}
         eventName={selectedInquiry?.project_name}
         counterpartyName={
@@ -1301,6 +1317,16 @@ function InquiriesContent() {
             : null
         }
         isVendor={isVendor}
+        counterGstMode={isCounterGstMode}
+        vendorGstNumber={
+          isVendor
+            ? (user?.vendor_profile?.gst_number ??
+                user?.event_manager_profile?.gst_number ??
+                selectedInquiry?.vendor_gst_number ??
+                null)
+            : (selectedInquiry?.vendor_gst_number ?? null)
+        }
+        eventState={selectedInquiry?.project_event_state ?? null}
         budgetFitContext={selectedInquiry?.budget_fit_context}
         initialQuotation={revisionQuotation}
         isSubmitting={replyMutation.isPending}

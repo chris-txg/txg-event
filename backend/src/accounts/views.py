@@ -994,6 +994,62 @@ class VendorInquiryReplyView(APIView):
             if not sender_display:
                 sender_display = inquiry.sender_name
 
+            # Enforce that GST (CGST+SGST / IGST) can only be charged when the vendor
+            # has a valid 15-character Indian GSTIN saved on their profile.
+            if quotation_details is not None:
+                from django.core.exceptions import ValidationError as DjangoValidationError
+                from accounts.validators import validate_gst_number
+
+                vendor_gstin = (inquiry.vendor.gst_number or "").strip().upper()
+                if is_vendor:
+                    quotation_details = {
+                        **quotation_details,
+                        "gst_included_preference": None,
+                    }
+                else:
+                    quotation_details = {
+                        **quotation_details,
+                        "gst_included_preference": (
+                            quotation_details.get("gst_included_preference") or "exclusive"
+                        ),
+                        "is_gst_counter_quote": False,
+                    }
+
+                if float(quotation_details.get("gst_rate") or 0) > 0:
+                    if not is_vendor:
+                        return Response(
+                            {
+                                "detail": "Only GST-registered partners can apply GST to quotations."
+                            },
+                            status=status.HTTP_400_BAD_REQUEST,
+                        )
+                    if not vendor_gstin:
+                        return Response(
+                            {
+                                "detail": (
+                                    "A valid GSTIN must be added to the vendor's profile "
+                                    "before applying GST to a quotation."
+                                )
+                            },
+                            status=status.HTTP_400_BAD_REQUEST,
+                        )
+                    try:
+                        vendor_gstin = validate_gst_number(vendor_gstin)
+                    except DjangoValidationError:
+                        return Response(
+                            {
+                                "detail": (
+                                    "The vendor's saved GSTIN is invalid. Please update it in "
+                                    "Business Profile before applying GST."
+                                )
+                            },
+                            status=status.HTTP_400_BAD_REQUEST,
+                        )
+                    quotation_details = {
+                        **quotation_details,
+                        "vendor_gst_number": vendor_gstin,
+                    }
+
             # When the event host sends a quotation offer, enforce their own event budget
             # so they can choose to increase the budget up front instead of sending an
             # un-acceptable over-budget offer.

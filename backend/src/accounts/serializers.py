@@ -805,7 +805,47 @@ class StructuredQuotationInputSerializer(serializers.Serializer):
         required=False,
         default=Decimal("0"),
         min_value=Decimal("0"),
-        max_value=Decimal("28"),
+        max_value=Decimal("100"),
+    )
+    gst_type = serializers.ChoiceField(
+        choices=["cgst_sgst", "igst"],
+        required=False,
+        default="cgst_sgst",
+    )
+    cgst_rate = serializers.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        required=False,
+        allow_null=True,
+        default=None,
+        min_value=Decimal("0"),
+        max_value=Decimal("100"),
+    )
+    sgst_rate = serializers.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        required=False,
+        allow_null=True,
+        default=None,
+        min_value=Decimal("0"),
+        max_value=Decimal("100"),
+    )
+    credit_amount = serializers.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        required=False,
+        default=Decimal("0"),
+        min_value=Decimal("0"),
+    )
+    gst_included_preference = serializers.ChoiceField(
+        choices=["inclusive", "exclusive"],
+        required=False,
+        allow_null=True,
+        default=None,
+    )
+    is_gst_counter_quote = serializers.BooleanField(
+        required=False,
+        default=False,
     )
     payment_terms = serializers.CharField(
         max_length=160,
@@ -895,14 +935,68 @@ class StructuredQuotationInputSerializer(serializers.Serializer):
 
         taxable = max(Decimal("0.00"), subtotal - discount_amount)
         gst_rate = Decimal(attrs.get("gst_rate") or 0)
-        gst_amount = ((taxable * gst_rate) / Decimal("100")).quantize(
-            q2, rounding=ROUND_HALF_UP
-        )
-        grand_total = (taxable + gst_amount).quantize(q2, rounding=ROUND_HALF_UP)
+        gst_type = attrs.get("gst_type", "cgst_sgst")
+        custom_cgst = attrs.get("cgst_rate")
+        custom_sgst = attrs.get("sgst_rate")
+
+        if gst_type == "igst":
+            gst_amount = ((taxable * gst_rate) / Decimal("100")).quantize(
+                q2, rounding=ROUND_HALF_UP
+            )
+            cgst_rate = Decimal("0.00")
+            sgst_rate = Decimal("0.00")
+            cgst_amount = Decimal("0.00")
+            sgst_amount = Decimal("0.00")
+            igst_rate = gst_rate.quantize(q2, rounding=ROUND_HALF_UP) if gst_rate > 0 else Decimal("0.00")
+            igst_amount = gst_amount if gst_rate > 0 else Decimal("0.00")
+        else:
+            gst_type = "cgst_sgst"
+            if custom_cgst is not None or custom_sgst is not None:
+                cgst_rate = Decimal(custom_cgst or 0).quantize(q2, rounding=ROUND_HALF_UP)
+                sgst_rate = Decimal(custom_sgst or 0).quantize(q2, rounding=ROUND_HALF_UP)
+                combined = (cgst_rate + sgst_rate).quantize(q2, rounding=ROUND_HALF_UP)
+                if combined > Decimal("100.00"):
+                    raise serializers.ValidationError(
+                        {"cgst_rate": "Combined CGST + SGST percentage cannot exceed 100%."}
+                    )
+                gst_rate = combined
+                cgst_amount = ((taxable * cgst_rate) / Decimal("100")).quantize(
+                    q2, rounding=ROUND_HALF_UP
+                )
+                sgst_amount = ((taxable * sgst_rate) / Decimal("100")).quantize(
+                    q2, rounding=ROUND_HALF_UP
+                )
+                gst_amount = (cgst_amount + sgst_amount).quantize(q2, rounding=ROUND_HALF_UP)
+            elif gst_rate > Decimal("0"):
+                gst_amount = ((taxable * gst_rate) / Decimal("100")).quantize(
+                    q2, rounding=ROUND_HALF_UP
+                )
+                half_rate = (gst_rate / Decimal("2")).quantize(q2, rounding=ROUND_HALF_UP)
+                cgst_rate = half_rate
+                sgst_rate = half_rate
+                cgst_amount = (gst_amount / Decimal("2")).quantize(q2, rounding=ROUND_HALF_UP)
+                sgst_amount = (gst_amount - cgst_amount).quantize(q2, rounding=ROUND_HALF_UP)
+            else:
+                gst_amount = Decimal("0.00")
+                cgst_rate = Decimal("0.00")
+                sgst_rate = Decimal("0.00")
+                cgst_amount = Decimal("0.00")
+                sgst_amount = Decimal("0.00")
+            igst_rate = Decimal("0.00")
+            igst_amount = Decimal("0.00")
+
+        gross_total = (taxable + gst_amount).quantize(q2, rounding=ROUND_HALF_UP)
+        raw_credit = Decimal(attrs.get("credit_amount") or 0).quantize(q2, rounding=ROUND_HALF_UP)
+        if raw_credit >= gross_total and gross_total > Decimal("0.00"):
+            raise serializers.ValidationError(
+                {"credit_amount": "Credit deduction must be less than the quotation total."}
+            )
+        credit_amount = min(gross_total, max(Decimal("0.00"), raw_credit))
+        grand_total = (gross_total - credit_amount).quantize(q2, rounding=ROUND_HALF_UP)
 
         if grand_total <= Decimal("0.00"):
             raise serializers.ValidationError(
-                {"items": "Quotation grand total must be greater than ₹0."}
+                {"items": "Quotation net payable total must be greater than ₹0."}
             )
 
         advance_percent = int(attrs.get("advance_percent", 50))
@@ -935,9 +1029,20 @@ class StructuredQuotationInputSerializer(serializers.Serializer):
             "discount_type": discount_type,
             "discount_value": float(discount_value.quantize(q2, rounding=ROUND_HALF_UP)),
             "discount_amount": float(discount_amount),
+            "gst_type": gst_type,
             "gst_rate": float(gst_rate.quantize(q2, rounding=ROUND_HALF_UP)),
             "gst_amount": float(gst_amount),
+            "cgst_rate": float(cgst_rate),
+            "cgst_amount": float(cgst_amount),
+            "sgst_rate": float(sgst_rate),
+            "sgst_amount": float(sgst_amount),
+            "igst_rate": float(igst_rate),
+            "igst_amount": float(igst_amount),
+            "gross_total": float(gross_total),
+            "credit_amount": float(credit_amount),
             "grand_total": float(grand_total),
+            "gst_included_preference": attrs.get("gst_included_preference"),
+            "is_gst_counter_quote": bool(attrs.get("is_gst_counter_quote", False)),
             "payment_terms": (attrs.get("payment_terms") or "").strip() or "50% Advance • 50% Event Day",
             "advance_percent": advance_percent,
             "advance_amount": float(advance_amount),
@@ -1041,7 +1146,9 @@ class VendorInquiryQuotationActionSerializer(serializers.Serializer):
 class VendorInquirySerializer(serializers.ModelSerializer):
     vendor_business_name = serializers.CharField(source="vendor.business_name", read_only=True)
     vendor_category = serializers.CharField(source="vendor.service_category_names", read_only=True)
+    vendor_gst_number = serializers.CharField(source="vendor.gst_number", read_only=True, default=None)
     project_name = serializers.CharField(source="project.project_name", read_only=True, default=None)
+    project_event_state = serializers.CharField(source="project.event_state", read_only=True, default=None)
     status_display = serializers.CharField(source="get_status_display", read_only=True)
     replies = VendorInquiryReplySerializer(many=True, read_only=True)
     budget_fit_context = serializers.SerializerMethodField()
@@ -1055,8 +1162,10 @@ class VendorInquirySerializer(serializers.ModelSerializer):
             "vendor_id",
             "vendor_business_name",
             "vendor_category",
+            "vendor_gst_number",
             "project_id",
             "project_name",
+            "project_event_state",
             "is_read_only",
             "read_only_reason",
             "sender_name",
@@ -1082,8 +1191,10 @@ class VendorInquirySerializer(serializers.ModelSerializer):
             "vendor_id",
             "vendor_business_name",
             "vendor_category",
+            "vendor_gst_number",
             "project_id",
             "project_name",
+            "project_event_state",
             "is_read_only",
             "read_only_reason",
             "budget_fit_context",
