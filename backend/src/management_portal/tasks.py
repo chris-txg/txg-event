@@ -8,10 +8,25 @@ from django.utils import timezone
 
 from accounts.models import Notification, NotificationCategory, User
 from management_portal.models import PartnerSubscription
-from management_portal.subscriptions import AUDIENCES, GATEWAY_CHECKOUT
+from management_portal.subscriptions import (
+    AUDIENCES,
+    GATEWAY_CHECKOUT,
+    expire_paid_subscriptions,
+    expiring_paid_subscriptions,
+)
 
 
 EXPIRY_REMINDER_DAYS = 7
+EXPIRY_EMAIL_DAYS = 3
+
+
+@shared_task(ignore_result=True, time_limit=300, soft_time_limit=240)
+def expire_paid_partner_subscriptions():
+    user_ids = expiring_paid_subscriptions().order_by().values_list("user_id", flat=True).distinct()
+    for user_id in user_ids.iterator():
+        with transaction.atomic():
+            user = User.objects.select_for_update().get(pk=user_id)
+            expire_paid_subscriptions(user)
 
 
 @shared_task(ignore_result=True)
@@ -50,7 +65,7 @@ def send_plan_expiry_reminders():
             User.objects.select_for_update().get(pk=user_id)
             checked_at = timezone.now()
             plan = eligible.filter(pk=subscription_id, current_period_end__gt=checked_at).values(
-                "plan_name", "current_period_end"
+                "plan_name", "price", "current_period_end"
             ).first()
             if plan is None:
                 continue
@@ -70,6 +85,7 @@ def send_plan_expiry_reminders():
             # The primary key keeps repeated runs from creating duplicates.
             reminder_id = uuid5(NAMESPACE_URL, f"urn:txg-event:plan-expiry:{subscription_id}:{reminder_date.isoformat()}")
             expiry = period_end.strftime("%d %b %Y, %I:%M %p %Z")
+            send_email = days_remaining == EXPIRY_EMAIL_DAYS and plan["price"] > 0
             Notification.objects.get_or_create(
                 pk=reminder_id,
                 defaults={
@@ -78,5 +94,6 @@ def send_plan_expiry_reminders():
                     "title": f"{plan['plan_name']} {expiry_notice}",
                     "message": f"Your plan expires on {expiry}. Visit Pricing to review your plan options.",
                     "link": "/pricing",
+                    "email_next_attempt_at": checked_at if send_email else None,
                 },
             )

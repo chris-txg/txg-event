@@ -534,26 +534,30 @@ class RazorpayService:
                 )
                 locked_survey.applied_coupon = payment.coupon
             locked_survey.save(update_fields=["is_paid", "pricing_option", "applied_coupon", "updated_at"])
-            from chatbot.credits import grant_plan_credits_for_survey
-
-            grant_plan_credits_for_survey(
-                survey=locked_survey,
-                actor=payment.user,
-                note=f"Granted on Razorpay payment ({payment.pricing_option.code if payment.pricing_option else 'paid'})",
-            )
-            from accounts.models import NotificationCategory
-            from accounts.notifications import create_notification
-
-            create_notification(
-                recipient=payment.user,
-                category=NotificationCategory.BILLING,
-                title=f"Payment confirmed for {locked_survey.title}",
-                message=f"Payment of INR {payment.amount:,.2f} was verified. Your survey is ready to publish.",
-                link=f"/surveys/{locked_survey.id}",
-                metadata={"survey_id": str(locked_survey.id), "payment_id": str(payment.id)},
-            )
+            cls.notify_payment_confirmed(payment, locked_survey)
 
         return payment
+
+    @staticmethod
+    def notify_payment_confirmed(payment, survey):
+        from accounts.models import NotificationCategory
+        from accounts.notifications import create_notification
+        from chatbot.credits import grant_plan_credits_for_survey
+
+        grant_plan_credits_for_survey(
+            survey=survey,
+            actor=payment.user,
+            note=f"Granted on Razorpay payment ({payment.pricing_option.code if payment.pricing_option else 'paid'})",
+        )
+        create_notification(
+            recipient_id=payment.user_id,
+            category=NotificationCategory.BILLING,
+            title=f"Payment confirmed for {survey.title}",
+            message=f"Payment of INR {payment.amount:,.2f} was verified. Your survey is ready to publish.",
+            link=f"/surveys/{survey.id}",
+            metadata={"survey_id": str(survey.id), "payment_id": str(payment.id)},
+            email=True,
+        )
 
     @classmethod
     def verify_webhook_signature(cls, raw_body: bytes, received_signature: str) -> bool:
@@ -672,12 +676,17 @@ class RazorpayService:
                             )
                             survey.applied_coupon = payment.coupon
                         survey.save(update_fields=["is_paid", "pricing_option", "applied_coupon", "updated_at"])
+                    cls.notify_payment_confirmed(payment, survey)
 
                 webhook_log.status = RazorpayWebhookLog.Status.PROCESSED
                 webhook_log.save(update_fields=["payment", "status", "processed_at"])
                 return {"status": "success", "order_id": order_id, "is_paid": True}
 
             elif event_name == "payment.failed":
+                if payment.status == SurveyPayment.Status.SUCCESS:
+                    webhook_log.status = RazorpayWebhookLog.Status.IGNORED
+                    webhook_log.save(update_fields=["payment", "status", "processed_at"])
+                    return {"status": "ignored", "order_id": order_id}
                 payment.status = SurveyPayment.Status.FAILED
                 err = payment_entity.get("error_description") or "Payment failed at gateway."
                 payment.error_description = err

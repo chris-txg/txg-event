@@ -5,26 +5,18 @@ import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
 import {
   FileText,
-  Eye,
   ArrowLeft,
-  ArrowRight,
   FolderKanban,
-  Calendar,
-  Globe,
-  Lock,
   Search,
   Filter,
-  Printer,
   BarChart3,
-  CheckCircle2,
 } from 'lucide-react';
 import { useSurveys, useSurvey } from '@/features/surveys/hooks/useSurveys';
-import { SurveyStatus, SurveyVisibility } from '@/features/surveys/types/survey.types';
+import { SurveyStatus } from '@/features/surveys/types/survey.types';
 import { SurveyExecutiveReport } from '@/features/surveys/components/SurveyExecutiveReport';
 import { Pagination } from '@/components/ui/Pagination';
 import { Spinner } from '@/components/ui/Spinner';
 import { Alert } from '@/components/ui/Alert';
-import { APP_ROUTES } from '@/config/endpoints';
 
 function ReportsPageContent() {
   const router = useRouter();
@@ -75,26 +67,36 @@ function ReportsPageContent() {
     error: surveyDetailError,
   } = useSurvey(selectedSurveyId || '');
 
+  const hasActiveFilters = Boolean(searchTerm || statusFilter !== 'all' || fromDate || toDate);
+
+  const resetFilters = () => {
+    setSearchTerm('');
+    setStatusFilter('all');
+    setFromDate('');
+    setToDate('');
+    setCurrentPage(1);
+  };
+
   const renderStatusBadge = (status: SurveyStatus) => {
     switch (status) {
       case 'published':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#E9F7F3] text-[#17725C] border border-[#BFE6DC]">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#1E8E73] animate-pulse" />
             Published
           </span>
         );
       case 'closed':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-stone-100 text-stone-700 border border-stone-200">
-            <span className="w-1.5 h-1.5 rounded-full bg-stone-400" />
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#F5F0F2] text-[#75656D] border border-[#E5DBE0]">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#9D8B94]" />
             Closed
           </span>
         );
       default:
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">
-            <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#FEF5E7] text-[#9E6520] border border-[#F1D5AA]">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#E5A93C]" />
             {status}
           </span>
         );
@@ -118,10 +120,11 @@ function ReportsPageContent() {
     return (
       <div className="space-y-6 animate-fadeIn text-left">
         {/* Top Actions Bar (Hidden in Print) */}
-        <div className="no-print flex items-center justify-between text-xs text-stone-500">
+        <div className="no-print flex items-center justify-between text-xs text-[#68555E]">
           <button
+            type="button"
             onClick={handleBackToList}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-[#E9DDE1] text-xs font-semibold text-[#762D46] hover:bg-[#FAF5F7] transition-colors shadow-xs cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/95 border border-[#EADCE3] text-xs font-bold text-[#762D46] hover:border-[#762D46] hover:bg-[#FAF0F4] transition-colors shadow-xs cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Back to Reports</span>
@@ -129,7 +132,7 @@ function ReportsPageContent() {
 
           <Link
             href={`/analytics?surveyId=${selectedSurveyId}`}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-[#E9DDE1] text-xs font-semibold text-stone-600 hover:text-stone-900 hover:bg-[#FAF5F7] transition-colors shadow-xs"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/95 border border-[#EADCE3] text-xs font-semibold text-[#594951] hover:text-[#5B2360] hover:border-[#9C4287] hover:bg-[#FAF0F9] transition-colors shadow-xs"
           >
             <BarChart3 className="w-3.5 h-3.5 text-[#762D46]" />
             <span>Open in Analytics</span>
@@ -138,18 +141,25 @@ function ReportsPageContent() {
 
         {/* Executive Report Content */}
         {isLoadingSurveyDetail ? (
-          <div className="py-24 flex flex-col items-center justify-center space-y-3">
+          <div className="py-24 flex flex-col items-center justify-center space-y-3 bg-white/90 rounded-3xl border border-[#EADCE3]">
             <Spinner size="lg" />
-            <p className="text-xs font-medium text-stone-500">Generating survey executive report...</p>
+            <p className="text-xs font-medium text-[#68555E]">
+              Generating survey executive report...
+            </p>
           </div>
         ) : isSurveyDetailError || !selectedSurveyDetail ? (
           <div className="space-y-4 max-w-xl mx-auto py-12">
             <Alert variant="error" title="Failed to Load Survey Report">
-              <p>{surveyDetailError instanceof Error ? surveyDetailError.message : 'Unable to retrieve survey report.'}</p>
+              <p>
+                {surveyDetailError instanceof Error
+                  ? surveyDetailError.message
+                  : 'Unable to retrieve survey report.'}
+              </p>
             </Alert>
             <button
+              type="button"
               onClick={handleBackToList}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#762D46] text-white text-xs font-semibold hover:bg-[#5C2337] transition-colors"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#762D46] text-white text-xs font-semibold hover:bg-[#5C2337] transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>Return to Reports</span>
@@ -166,50 +176,103 @@ function ReportsPageContent() {
   // VIEW 2: Primary Reports Hub List
   // -----------------------------------------------------------------
   return (
-    <div className="space-y-8 animate-fadeIn text-left">
-      {/* 1. Header Banner */}
-      <div className="bg-gradient-to-r from-[#421827] via-[#5C2337] to-[#762D46] text-white rounded-2xl p-6 sm:p-8 shadow-lg relative overflow-hidden">
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
+    <div className="space-y-6 text-left">
+      {/* 1. Vibrant Analogous Reports Hero Banner */}
+      <section className="services-reveal-1 reports-hero-banner relative overflow-hidden rounded-3xl px-6 sm:px-8 py-6 sm:py-7 text-white shadow-xl">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-16 right-20 w-72 h-72 rounded-full bg-[#E5A93C]/28 blur-3xl"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-24 left-1/3 w-72 h-72 rounded-full bg-[#9C4287]/32 blur-3xl"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 -right-12 w-56 h-56 rounded-full bg-[#D95D52]/30 blur-3xl"
+        />
+
+        {/* Subtle Spinning Geometric Ring Motif */}
+        <svg
+          aria-hidden="true"
+          className="pointer-events-none hidden lg:block absolute right-52 top-1/2 -translate-y-1/2 w-36 h-36"
+          viewBox="0 0 200 200"
+          fill="none"
+        >
+          <g className="partner-orbit-cw">
+            <circle
+              cx="100"
+              cy="100"
+              r="82"
+              stroke="#E5A93C"
+              strokeOpacity="0.28"
+              strokeWidth="1.3"
+              strokeDasharray="5 7"
+            />
+            <circle cx="155" cy="48" r="4.5" fill="#E5A93C" fillOpacity="0.65" />
+          </g>
+          <g className="partner-orbit-ccw">
+            <circle
+              cx="100"
+              cy="100"
+              r="52"
+              stroke="#F8D2DB"
+              strokeOpacity="0.24"
+              strokeWidth="1.1"
+              strokeDasharray="24 10 8 10"
+            />
+            <circle cx="100" cy="48" r="3" fill="#F8D2DB" fillOpacity="0.65" />
+          </g>
+        </svg>
+
+        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
           <div className="space-y-2 max-w-2xl">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-white/10 text-[#F4E5EA] border border-white/15">
-              <FileText className="w-3.5 h-3.5 text-[#F4E5EA]" />
-              Survey Intelligence Hub
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-[11px] font-bold tracking-wide bg-white/15 text-[#FFF0CE] border border-[#E5A93C]/45 backdrop-blur-sm">
+              <FileText className="w-3.5 h-3.5 text-[#E5A93C]" />
+              <span>Survey Intelligence Hub</span>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
               Executive Survey Reports
             </h1>
-            <p className="text-sm text-stone-200 leading-relaxed">
-              Generate presentation-ready visual reports for stakeholders. Each executive report includes all KPIs, visual charts, distribution percentages, daily trends, and qualitative audience feedback without exposing raw submission records.
+            <p className="text-xs sm:text-sm text-[#FBE6EC] leading-relaxed">
+              Generate presentation-ready visual reports for stakeholders. Each executive report
+              includes all KPIs, visual charts, distribution percentages, daily trends, and
+              qualitative audience feedback without exposing raw submission records.
             </p>
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
             <Link
               href="/analytics"
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white text-[#762D46] hover:bg-[#FBF7F8] font-semibold text-sm shadow-md transition-all cursor-pointer"
+              className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-white text-[#421827] hover:bg-[#FFF5EE] font-bold text-xs sm:text-sm shadow-lg hover:shadow-xl transition-all duration-200 hover:-translate-y-0.5 cursor-pointer border border-white/60"
             >
               <BarChart3 className="w-4 h-4 text-[#762D46]" />
               <span>Live Analytics</span>
             </Link>
           </div>
         </div>
+      </section>
 
-        {/* Decorative corner glow */}
-        <div className="absolute -right-10 -bottom-10 w-44 h-44 bg-[#A84A63]/30 rounded-full blur-2xl pointer-events-none" />
-      </div>
+      {/* 2. Elevated Reports Table Card */}
+      <section className="services-reveal-2 bg-white/95 backdrop-blur-sm rounded-3xl border border-[#EADCE3] shadow-md overflow-hidden">
+        <div className="h-1.5 w-full bg-gradient-to-r from-[#762D46] via-[#D95D52] to-[#E5A93C]" />
 
-      {/* 2. Reports Table Card */}
-      <div className="bg-white rounded-2xl border border-[#E9DDE1] shadow-xs overflow-hidden">
         {/* Table Controls Bar */}
-        <div className="p-5 border-b border-[#F8EFF2] space-y-3.5">
-          <h2 className="text-base font-bold text-[#30232A]">
-            Available Survey Reports ({totalCount})
-          </h2>
+        <div className="px-6 py-4 bg-[#FCF8FA] border-b border-[#EFE3EA] space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm sm:text-base font-extrabold text-[#24131A] tracking-tight">
+              Available Survey Reports <span className="text-[#9C4287]">({totalCount})</span>
+            </h2>
+            <span className="px-3 py-1 rounded-full text-[11px] font-semibold bg-[#FEF5E7] text-[#9E6520] border border-[#F1D5AA]">
+              Showing <strong className="font-extrabold">{surveysList.length}</strong> of{' '}
+              <strong className="font-extrabold">{totalCount}</strong>
+            </span>
+          </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             {/* Search Input */}
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <div className="relative flex-1 min-w-[200px] max-w-xs">
+              <Search className="w-3.5 h-3.5 text-[#9A7E8B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 placeholder="Search survey title or project..."
@@ -218,20 +281,20 @@ function ReportsPageContent() {
                   setSearchTerm(e.target.value);
                   setCurrentPage(1);
                 }}
-                className="pl-8 pr-3 py-1.5 text-xs rounded-xl border border-stone-200 focus:outline-none focus:ring-2 focus:ring-[#762D46]/20 focus:border-[#762D46] bg-stone-50/50 w-52 sm:w-64 transition-all"
+                className="w-full pl-9 pr-3 py-1.5 rounded-xl text-xs bg-white border border-[#E5D5DF] text-[#24131A] placeholder-[#9B8590] focus:border-[#D95D52] focus:outline-none focus:ring-2 focus:ring-[#D95D52]/20 transition-all"
               />
             </div>
 
             {/* Status Filter */}
-            <div className="flex items-center gap-1.5">
-              <Filter className="w-3.5 h-3.5 text-stone-400" />
+            <div className="inline-flex items-center gap-1.5">
+              <Filter className="w-3.5 h-3.5 text-[#D95D52]" />
               <select
                 value={statusFilter}
                 onChange={(e) => {
                   setStatusFilter(e.target.value);
                   setCurrentPage(1);
                 }}
-                className="text-xs rounded-xl border border-stone-200 py-1.5 px-2.5 bg-stone-50/50 text-stone-700 focus:outline-none focus:ring-2 focus:ring-[#762D46]/20 focus:border-[#762D46] cursor-pointer"
+                className="px-3 py-1.5 rounded-xl text-xs font-semibold text-[#30232A] bg-white border border-[#E5D5DF] hover:border-[#D95D52] focus:outline-none focus:ring-2 focus:ring-[#D95D52]/20 cursor-pointer transition-colors"
               >
                 <option value="all">All Statuses ({totalCount})</option>
                 <option value="published">Published Only</option>
@@ -240,16 +303,11 @@ function ReportsPageContent() {
             </div>
 
             {/* Reset Filters */}
-            {(searchTerm || statusFilter !== 'all' || fromDate || toDate) && (
+            {hasActiveFilters && (
               <button
-                onClick={() => {
-                  setSearchTerm('');
-                  setStatusFilter('all');
-                  setFromDate('');
-                  setToDate('');
-                  setCurrentPage(1);
-                }}
-                className="text-xs font-semibold text-[#762D46] hover:underline cursor-pointer px-1"
+                type="button"
+                onClick={resetFilters}
+                className="px-2.5 py-1.5 rounded-xl text-xs font-bold text-[#762D46] hover:bg-[#FAF0F4] transition-colors cursor-pointer"
               >
                 Reset
               </button>
@@ -261,7 +319,7 @@ function ReportsPageContent() {
         {isLoadingSurveys ? (
           <div className="py-20 flex flex-col items-center justify-center space-y-3">
             <Spinner size="lg" />
-            <p className="text-xs font-medium text-stone-500">Loading available survey reports...</p>
+            <p className="text-xs font-medium text-[#68555E]">Loading available survey reports...</p>
           </div>
         ) : isSurveysError ? (
           <div className="p-6">
@@ -271,44 +329,56 @@ function ReportsPageContent() {
           </div>
         ) : totalCount === 0 ? (
           <div className="py-16 text-center space-y-2 p-6">
-            <p className="text-sm font-semibold text-stone-700">No survey reports available.</p>
-            <p className="text-xs text-stone-400">
-              Executive reports are available for surveys in Published or Closed status.
+            <p className="text-sm font-bold text-[#24131A]">No survey reports available.</p>
+            <p className="text-xs text-[#7D6A74]">
+              {hasActiveFilters
+                ? 'Try adjusting or clearing your filters to see more results.'
+                : 'Executive reports are available for surveys in Published or Closed status.'}
             </p>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="mt-2 px-4 py-2 rounded-xl text-xs font-bold bg-[#FAF0F4] text-[#762D46] border border-[#E5CCD6] hover:bg-[#F3E2EA] transition-colors cursor-pointer"
+              >
+                Reset Filters
+              </button>
+            )}
           </div>
         ) : (
           <>
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-[#FBF7F8] border-b border-[#F8EFF2] text-stone-600 font-semibold uppercase tracking-wider text-[10px]">
-                  <tr>
-                    <th className="py-3 px-4">Survey Name</th>
-                    <th className="py-3 px-4">Project</th>
-                    <th className="py-3 px-4">Status</th>
-                    <th className="py-3 px-4 text-center">Submissions</th>
-                    <th className="py-3 px-4 text-right">Executive Report</th>
+              <table className="w-full text-left border-collapse text-sm">
+                <thead>
+                  <tr className="bg-gradient-to-r from-[#FAF2F7] via-[#FCF6F8] to-[#FFF8EE] border-b border-[#ECE0E7] text-[10px] font-bold uppercase tracking-widest text-[#7E6575]">
+                    <th className="py-3.5 pl-6 pr-4">Survey Name</th>
+                    <th className="py-3.5 px-4">Project</th>
+                    <th className="py-3.5 px-4">Status</th>
+                    <th className="py-3.5 px-4 text-center">Submissions</th>
+                    <th className="py-3.5 pl-4 pr-6 text-right">Executive Report</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#F8EFF2]">
+                <tbody className="divide-y divide-[#F3E9EF]">
                   {surveysList.map((survey) => (
                     <tr
                       key={survey.id}
-                      className="hover:bg-[#FAF5F7]/50 transition-colors group cursor-pointer"
+                      className="surveys-table-row surveys-reports-row group cursor-pointer"
                       onClick={() => handleSelectReport(survey.id)}
                     >
-                      <td className="py-4 px-4 max-w-xs">
+                      <td className="py-4 pl-6 pr-4 max-w-xs">
                         <div className="space-y-0.5">
                           <button
+                            type="button"
                             onClick={(e) => {
                               e.stopPropagation();
                               handleSelectReport(survey.id);
                             }}
-                            className="font-bold text-sm text-[#30232A] group-hover:text-[#762D46] transition-colors text-left truncate max-w-xs block cursor-pointer"
+                            className="font-bold text-sm text-[#24131A] group-hover:text-[#762D46] transition-colors text-left truncate max-w-xs block cursor-pointer"
                           >
                             {survey.title}
                           </button>
                           {survey.description && (
-                            <p className="text-stone-400 line-clamp-1 text-[11px]">
+                            <p className="text-[#7D6A74] line-clamp-1 text-xs">
                               {survey.description}
                             </p>
                           )}
@@ -317,12 +387,12 @@ function ReportsPageContent() {
 
                       <td className="py-4 px-4 whitespace-nowrap">
                         {survey.project_name ? (
-                          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-[#F4E5EA] text-[#762D46]">
-                            <FolderKanban className="w-3 h-3 text-[#A84A63]" />
-                            <span className="truncate max-w-[140px]">{survey.project_name}</span>
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#FAF0F4] text-[#762D46] border border-[#E8D2DC] text-xs font-semibold">
+                            <FolderKanban className="w-3.5 h-3.5 text-[#A84A63]" />
+                            <span className="truncate max-w-[160px]">{survey.project_name}</span>
                           </span>
                         ) : (
-                          <span className="text-stone-400 italic text-[11px]">Standalone</span>
+                          <span className="text-[#9C8894] italic text-xs">Standalone</span>
                         )}
                       </td>
 
@@ -331,18 +401,25 @@ function ReportsPageContent() {
                       </td>
 
                       <td className="py-4 px-4 text-center whitespace-nowrap">
-                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full font-bold text-xs bg-[#F4E5EA] text-[#762D46]">
-                          {survey.response_count ?? 0}
-                        </span>
+                        {(survey.response_count ?? 0) > 0 ? (
+                          <span className="inline-flex items-center justify-center min-w-[28px] px-2 py-0.5 rounded-full bg-[#FAF0F4] text-[#762D46] border border-[#E7CFD9] text-xs font-extrabold tabular-nums">
+                            {survey.response_count}
+                          </span>
+                        ) : (
+                          <span className="text-xs font-semibold text-[#A4939C] tabular-nums">
+                            0
+                          </span>
+                        )}
                       </td>
 
-                      <td className="py-4 px-4 text-right whitespace-nowrap">
+                      <td className="py-4 pl-4 pr-6 text-right whitespace-nowrap">
                         <button
+                          type="button"
                           onClick={(e) => {
                             e.stopPropagation();
                             handleSelectReport(survey.id);
                           }}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-[#542037] hover:bg-[#421827] rounded-xl shadow-xs transition-all cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-gradient-to-r from-[#5B2360] via-[#762D46] to-[#C24A50] hover:opacity-95 rounded-xl shadow-sm hover:shadow-md transition-all cursor-pointer"
                         >
                           <FileText className="w-3.5 h-3.5" />
                           <span>View Report</span>
@@ -354,22 +431,24 @@ function ReportsPageContent() {
               </table>
             </div>
 
-            <Pagination
-              currentPage={currentPage}
-              totalPages={totalPages}
-              totalCount={totalCount}
-              pageSize={pageSize}
-              pageSizeOptions={[5, 10, 20, 50]}
-              onPageChange={(p) => setCurrentPage(p)}
-              onPageSizeChange={(s) => {
-                setPageSize(s);
-                setCurrentPage(1);
-              }}
-              isLoading={isLoadingSurveys}
-            />
+            <div className="bg-[#FCF8FA] border-t border-[#EFE3EA]">
+              <Pagination
+                currentPage={currentPage}
+                totalPages={totalPages}
+                totalCount={totalCount}
+                pageSize={pageSize}
+                pageSizeOptions={[5, 10, 20, 50]}
+                onPageChange={(p) => setCurrentPage(p)}
+                onPageSizeChange={(s) => {
+                  setPageSize(s);
+                  setCurrentPage(1);
+                }}
+                isLoading={isLoadingSurveys}
+              />
+            </div>
           </>
         )}
-      </div>
+      </section>
     </div>
   );
 }

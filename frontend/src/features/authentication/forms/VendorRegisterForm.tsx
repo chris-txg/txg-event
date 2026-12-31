@@ -27,6 +27,8 @@ export function PartnerRegisterForm({ userType }: { userType: 'VENDOR' | 'EVENT_
   const options = useSignupOptions();
   const isManager = userType === 'EVENT_MANAGER';
   const partnerOptions = options.data?.partners[isManager ? 'event_managers' : 'service_providers'];
+  const automaticPlan = partnerOptions?.automatic_plan;
+  const otherPlans = partnerOptions?.plans.filter(plan => plan.id !== automaticPlan?.id) ?? [];
   const accountLabel = isManager ? 'Event Manager' : 'Service Provider';
   const categoryLabel = isManager ? 'Specialties' : 'Service categories';
 
@@ -228,12 +230,30 @@ export function PartnerRegisterForm({ userType }: { userType: 'VENDOR' | 'EVENT_
           />
         </div>
 
-        {Boolean(partnerOptions?.plans.length) && <div className="rounded-xl border border-stone-200 p-3 text-sm text-[#421827]">
-          <h2 className="font-semibold">Available plans</h2>
+        {automaticPlan && (
+          <div className="rounded-xl border border-stone-200 p-3 text-sm text-[#421827]">
+            <h2 className="font-semibold">{automaticPlan.name} plan · Free</h2>
+            <p className="mt-1 text-xs text-stone-600">
+              {automaticPlan.quotation_credits === null
+                ? 'Includes unlimited quotation credits.'
+                : `Includes ${automaticPlan.quotation_credits} quotation credits.`}
+              {' Your plan is activated automatically.'}
+            </p>
+          </div>
+        )}
+        {otherPlans.length > 0 && <div className="rounded-xl border border-stone-200 p-3 text-sm text-[#421827]">
+          <h2 className="font-semibold">{automaticPlan ? 'Other plans' : 'Plans'}</h2>
           <ul className="mt-1 space-y-1 text-xs text-stone-600">
-            {partnerOptions?.plans.map(plan => <li key={plan.id}>{plan.name} · {formatSignupPrice(plan.price)} / {plan.billing_period_months === 1 ? 'month' : `${plan.billing_period_months} months`}</li>)}
+            {otherPlans.map(plan => (
+              <li key={plan.id}>
+                {plan.name} · {formatSignupPrice(plan.price)} / {plan.billing_period_months === 1 ? 'month' : `${plan.billing_period_months} months`}
+                {partnerOptions?.paid_plans_coming_soon && Number(plan.price) > 0 && ' · Coming Soon'}
+              </li>
+            ))}
           </ul>
-          <p className="mt-2 text-xs text-stone-500">Choose your plan after signup to open your workspace.</p>
+          {!automaticPlan && !partnerOptions?.paid_plans_coming_soon && (
+            <p className="mt-2 text-xs text-stone-500">Choose your plan after signup to open your workspace.</p>
+          )}
         </div>}
 
         <Button

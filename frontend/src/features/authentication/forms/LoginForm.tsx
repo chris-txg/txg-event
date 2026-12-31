@@ -13,7 +13,6 @@ import { isEmailVerificationRequired } from '@/features/authentication/utils/err
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { Alert } from '@/components/ui/Alert';
-import { Card, CardHeader, CardTitle, CardDescription } from '@/components/ui/Card';
 import { Mail, Lock, ArrowRight } from 'lucide-react';
 import { scrollToFirstFormError } from '@/lib/utils/formValidation';
 import { isAdminPortalUser, postLoginDestination } from '@/admin-portal/login-routing';
@@ -108,83 +107,99 @@ export function LoginForm() {
   };
 
   return (
-    <Card className="w-full">
-      <CardHeader>
-        <CardTitle>Welcome back</CardTitle>
-        <CardDescription>
-          Enter your email or username to access your account
-        </CardDescription>
-      </CardHeader>
+    <div className="auth-form-card rounded-3xl overflow-hidden w-full flex-1 flex flex-col justify-between text-left">
+      {/* Signature Analogous Accent Ribbon */}
+      <div className="h-1.5 w-full bg-gradient-to-r from-[#5B2360] via-[#762D46] to-[#E5A93C] shrink-0" />
 
-      <form
-        onSubmit={handleSubmit(onSubmit, (errs) => scrollToFirstFormError(errs))}
-        className="space-y-5"
-        autoComplete="off"
-        noValidate
-      >
-        {serverError && (
-          <Alert variant="error" title="Sign In Failed">
-            {serverError.message}
-            {serverError.verificationRequired && (
-              <> <Link href={APP_ROUTES.RESEND_VERIFICATION} className="underline">Resend verification link</Link></>
-            )}
-          </Alert>
-        )}
-
-        <Input
-          label="Email or Username"
-          required
-          type="text"
-          placeholder="you@example.com or username"
-          autoComplete="off"
-          startIcon={<Mail className="h-4 w-4" />}
-          error={errors.identifier?.message}
-          {...register('identifier')}
-        />
-
+      <div className="flex-1 flex flex-col justify-center p-7 sm:p-10 lg:px-12 space-y-7">
+        {/* Form Header */}
         <div className="space-y-1.5">
+          <p className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-[#9C4287]">
+            Member Access
+          </p>
+          <h2 className="font-editorial text-3xl sm:text-[36px] font-bold tracking-[-0.02em] vendor-name-gradient leading-tight">
+            Welcome back
+          </h2>
+          <p className="text-xs sm:text-sm text-[#68555E]">
+            Enter your email or username to access your account
+          </p>
+        </div>
+
+        <form
+          onSubmit={handleSubmit(onSubmit, (errs) => scrollToFirstFormError(errs))}
+          className="space-y-5"
+          autoComplete="off"
+          noValidate
+        >
+          {serverError && (
+            <Alert variant="error" title="Sign In Failed">
+              {serverError.message}
+              {serverError.verificationRequired && (
+                <>
+                  {' '}
+                  <Link href={APP_ROUTES.RESEND_VERIFICATION} className="underline font-bold">
+                    Resend verification link
+                  </Link>
+                </>
+              )}
+            </Alert>
+          )}
+
           <Input
-            label="Password"
+            label="Email or Username"
             required
-            type="password"
-            placeholder="••••••••"
-            autoComplete="new-password"
-            showPasswordToggle
-            startIcon={<Lock className="h-4 w-4" />}
-            error={errors.password?.message}
-            {...register('password')}
+            type="text"
+            placeholder="you@example.com or username"
+            autoComplete="off"
+            startIcon={<Mail className="h-4 w-4" />}
+            error={errors.identifier?.message}
+            {...register('identifier')}
           />
-          <div className="flex justify-end pt-1">
+
+          <div className="space-y-1.5">
+            <Input
+              label="Password"
+              required
+              type="password"
+              placeholder="••••••••"
+              autoComplete="new-password"
+              showPasswordToggle
+              startIcon={<Lock className="h-4 w-4" />}
+              error={errors.password?.message}
+              {...register('password')}
+            />
+            <div className="flex justify-end pt-1">
+              <Link
+                href="/forgot-password"
+                className="text-xs font-bold text-[#762D46] hover:text-[#5B2360] transition-colors"
+              >
+                Forgot password?
+              </Link>
+            </div>
+          </div>
+
+          <Button
+            type="submit"
+            variant="primary"
+            size="lg"
+            className="auth-cta-primary w-full rounded-2xl py-3.5 text-sm font-bold shadow-md"
+            isLoading={isSubmitting}
+          >
+            <span>Sign In</span>
+            <ArrowRight className="h-4 w-4 ml-1" />
+          </Button>
+
+          <div className="pt-5 text-center text-xs text-[#75666D] border-t border-[#F2E7EC]">
+            Don&apos;t have an account?{' '}
             <Link
-              href="/forgot-password"
-              className="text-xs font-semibold text-[#762D46] hover:text-[#A84A63] transition-colors"
+              href="/register"
+              className="font-extrabold text-[#762D46] hover:text-[#5B2360] underline underline-offset-4 decoration-[#DFC0CE] hover:decoration-[#762D46] transition-colors"
             >
-              Forgot password?
+              Create an account
             </Link>
           </div>
-        </div>
-
-        <Button
-          type="submit"
-          variant="primary"
-          size="lg"
-          className="w-full"
-          isLoading={isSubmitting}
-        >
-          <span>Sign In</span>
-          <ArrowRight className="h-4 w-4 ml-1" />
-        </Button>
-
-        <div className="pt-4 text-center text-xs text-stone-500 border-t border-stone-100">
-          Don&apos;t have an account?{' '}
-          <Link
-            href="/register"
-            className="font-bold text-[#762D46] hover:text-[#A84A63] underline underline-offset-4 transition-colors"
-          >
-            Create an account
-          </Link>
-        </div>
-      </form>
-    </Card>
+        </form>
+      </div>
+    </div>
   );
 }

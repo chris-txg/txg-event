@@ -100,46 +100,46 @@ function SurveyDetailContent() {
     },
   });
 
-  const renderStatusBadge = (status: SurveyStatus) => {
+  const renderHeroStatusBadge = (status: SurveyStatus) => {
     switch (status) {
       case 'published':
         return (
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            Published & Active
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-[#1E8E73]/30 text-[#CCFBF1] border border-[#6EE7B7]/45">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#34D399] animate-pulse" />
+            <span>Published &amp; Active</span>
           </span>
         );
       case 'closed':
         return (
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-stone-100 text-stone-700 border border-stone-200">
-            <span className="w-2 h-2 rounded-full bg-stone-400" />
-            Closed
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-white/15 text-[#F0E4E9] border border-white/25">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#D8C7D0]" />
+            <span>Closed</span>
           </span>
         );
       case 'draft':
       default:
         return (
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">
-            <span className="w-2 h-2 rounded-full bg-amber-500" />
-            Draft Mode
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-[#FEF3C7]/20 text-[#FFE6A3] border border-[#E5A93C]/45">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#E5A93C]" />
+            <span>Draft Mode</span>
           </span>
         );
     }
   };
 
-  const renderVisibilityBadge = (visibility: SurveyVisibility) => {
+  const renderHeroVisibilityBadge = (visibility: SurveyVisibility) => {
     if (visibility === 'public') {
       return (
-        <span className="inline-flex items-center gap-1 text-xs font-semibold text-sky-800 bg-sky-50 px-2.5 py-1 rounded-full border border-sky-200">
-          <Globe className="w-3.5 h-3.5 text-sky-600" />
-          Public Survey
+        <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-bold bg-white/12 text-[#E8F8F3] border border-white/20">
+          <Globe className="w-3 h-3 text-[#6EE7B7]" />
+          <span>Public Survey</span>
         </span>
       );
     }
     return (
-      <span className="inline-flex items-center gap-1 text-xs font-semibold text-purple-800 bg-purple-50 px-2.5 py-1 rounded-full border border-purple-200">
-        <Lock className="w-3.5 h-3.5 text-purple-600" />
-        Private Survey
+      <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-bold bg-white/12 text-[#F6E4FA] border border-white/20">
+        <Lock className="w-3 h-3 text-[#E2B5F0]" />
+        <span>Private Survey</span>
       </span>
     );
   };
@@ -147,12 +147,12 @@ function SurveyDetailContent() {
   const renderDuplicateRuleText = (rule: DuplicateRule) => {
     switch (rule) {
       case 'one_per_ip':
-        return 'One response per IP address';
+        return 'One per IP address';
       case 'one_per_user':
-        return 'One response per authenticated user';
+        return 'One per user';
       case 'allow_multiple':
       default:
-        return 'Multiple repeat submissions allowed';
+        return 'Multiple allowed';
     }
   };
 
@@ -170,189 +170,371 @@ function SurveyDetailContent() {
 
   if (isLoading) {
     return (
-      <div className="py-24 flex flex-col items-center justify-center">
-        <Spinner size="lg" />
-        <p className="text-sm font-medium text-stone-500 mt-3">Loading survey details...</p>
+      <div className="services-canvas-bg -m-4 sm:-m-6 lg:-m-8 p-4 sm:p-6 lg:p-8 min-h-[calc(100%+2rem)] sm:min-h-[calc(100%+3rem)] lg:min-h-[calc(100%+4rem)] flex items-center justify-center">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 services-pattern-topo"
+        />
+        <div className="relative z-10 py-24 flex flex-col items-center justify-center">
+          <Spinner size="lg" />
+          <p className="text-sm font-medium text-[#75666D] mt-3">Loading survey details...</p>
+        </div>
       </div>
     );
   }
 
   if (isError || !survey) {
     return (
-      <div className="space-y-6 max-w-xl mx-auto py-12 text-left">
-        <Alert variant="error" title="Survey Not Found or Access Denied">
-          <p>{error instanceof Error ? error.message : 'The requested survey could not be retrieved.'}</p>
-        </Alert>
-        <div className="flex items-center gap-3">
-          <button
-            onClick={() => refetch()}
-            className="px-4 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 font-semibold text-xs transition-colors cursor-pointer"
-          >
-            Retry Fetch
-          </button>
-          <BackButton
-            fallbackHref="/surveys"
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#762D46] text-white font-semibold text-xs hover:bg-[#5C2337] transition-colors"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Go Back</span>
-          </BackButton>
+      <div className="services-canvas-bg -m-4 sm:-m-6 lg:-m-8 p-4 sm:p-6 lg:p-8 min-h-[calc(100%+2rem)] sm:min-h-[calc(100%+3rem)] lg:min-h-[calc(100%+4rem)] flex items-center justify-center">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 services-pattern-topo"
+        />
+        <div className="relative z-10 space-y-6 max-w-xl w-full py-12 text-left">
+          <Alert variant="error" title="Survey Not Found or Access Denied">
+            <p>{error instanceof Error ? error.message : 'The requested survey could not be retrieved.'}</p>
+          </Alert>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => refetch()}
+              className="px-4 py-2 rounded-xl bg-white hover:bg-stone-100 border border-[#E3D3DC] text-[#30232A] font-semibold text-xs transition-colors cursor-pointer"
+            >
+              Retry Fetch
+            </button>
+            <BackButton
+              fallbackHref="/surveys"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#762D46] text-white font-semibold text-xs hover:bg-[#5C2337] transition-colors"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Go Back</span>
+            </BackButton>
+          </div>
         </div>
       </div>
     );
   }
 
+  const questionCount = survey.questions?.length ?? 0;
+  const hasQuestions = questionCount > 0;
+  const isPublished = survey.status === 'published';
+  const isClosed = survey.status === 'closed';
+  const hasPendingLinkChange = selectedProjectId !== (survey.project || '');
+
   return (
-    <div className="space-y-8 animate-fadeIn text-left w-full">
-      {/* Main Hero Header Card */}
-      <div className="bg-white rounded-2xl border border-[#E9DDE1] p-6 sm:p-8 shadow-xs space-y-6">
-        <div className="flex flex-col md:flex-row md:items-start justify-between gap-6 pb-6 border-b border-[#F8EFF2]">
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center gap-2.5">
-              {renderStatusBadge(survey.status)}
-              {renderVisibilityBadge(survey.visibility)}
+    <div className="services-canvas-bg -m-4 sm:-m-6 lg:-m-8 p-4 sm:p-6 lg:p-8 min-h-[calc(100%+2rem)] sm:min-h-[calc(100%+3rem)] lg:min-h-[calc(100%+4rem)] text-left">
+      {/* Topographic Waves Minimalistic Background Pattern */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 services-pattern-topo"
+      />
+
+      <div className="relative z-10 w-full space-y-5">
+        {/* 1. SURVEY HERO BANNER + INTEGRATED EVENT LINK & 4 HAIRLINE METRICS */}
+        <section className="services-reveal-1 vendor-elevated-surface rounded-3xl overflow-hidden">
+          {/* Analogous Gradient Hero Top */}
+          <div className="surveys-hero-banner relative overflow-hidden px-6 sm:px-8 py-6 text-white">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -top-16 right-20 w-72 h-72 rounded-full bg-[#E5A93C]/24 blur-3xl"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -bottom-24 left-1/3 w-72 h-72 rounded-full bg-[#9C4287]/35 blur-3xl"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 -right-12 w-56 h-56 rounded-full bg-[#D95D52]/25 blur-3xl"
+            />
+
+            <svg
+              aria-hidden="true"
+              className="pointer-events-none absolute right-8 top-1/2 -translate-y-1/2 w-52 h-52 opacity-25 hidden md:block"
+              viewBox="0 0 220 220"
+              fill="none"
+            >
+              <g className="partner-orbit-cw" style={{ transformOrigin: '110px 110px' }}>
+                <circle
+                  cx="110"
+                  cy="110"
+                  r="88"
+                  stroke="#FFE6B0"
+                  strokeWidth="1.1"
+                  strokeDasharray="6 8"
+                />
+                <circle cx="198" cy="110" r="3.5" fill="#FFE6B0" />
+              </g>
+              <g className="partner-orbit-ccw" style={{ transformOrigin: '110px 110px' }}>
+                <circle
+                  cx="110"
+                  cy="110"
+                  r="56"
+                  stroke="#FFFFFF"
+                  strokeOpacity="0.55"
+                  strokeWidth="1"
+                  strokeDasharray="26 10 8 10"
+                />
+                <circle cx="110" cy="54" r="3" fill="#F8D2DB" />
+              </g>
+            </svg>
+
+            <div className="relative flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+              <div className="space-y-2.5 min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <BackButton
+                    fallbackHref="/surveys"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-white/12 hover:bg-white/22 text-white border border-white/20 transition-colors cursor-pointer"
+                  >
+                    <ArrowLeft className="w-3 h-3" />
+                    <span>Surveys</span>
+                  </BackButton>
+                  {renderHeroStatusBadge(survey.status)}
+                  {renderHeroVisibilityBadge(survey.visibility)}
+                </div>
+
+                <div>
+                  <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white break-words">
+                    {survey.title}
+                  </h1>
+                  {survey.description && (
+                    <p className="text-xs sm:text-sm text-[#FBE6EC] mt-1 max-w-3xl leading-relaxed whitespace-pre-line">
+                      {survey.description}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* Action Buttons */}
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <Link
+                  href={`/surveys/${survey.id}/edit`}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/25 backdrop-blur-md text-xs font-bold transition-all"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  <span>Edit Metadata</span>
+                </Link>
+
+                <button
+                  type="button"
+                  onClick={() => setIsDeleteModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-500/25 hover:bg-rose-500/40 text-rose-100 border border-rose-300/35 backdrop-blur-md text-xs font-bold transition-all cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Delete</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Integrated Event Link Selector Bar */}
+          <div className="px-6 sm:px-8 py-3.5 bg-gradient-to-r from-[#FFFDFB] via-[#FCF8FA] to-[#FFFDFB] border-b border-[#EFE3EA] flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-7 h-7 rounded-lg bg-[#F6ECFA] text-[#5B2360] flex items-center justify-center shrink-0">
+                <FolderKanban className="w-3.5 h-3.5" />
+              </span>
+              <span className="font-bold text-[#24131A] shrink-0">Linked Event:</span>
+              {survey.project && survey.project_name ? (
+                <Link
+                  href={`/projects/${survey.project}`}
+                  className="font-extrabold text-[#762D46] hover:underline truncate"
+                >
+                  {survey.project_name}
+                </Link>
+              ) : (
+                <span className="text-[#75666D] font-medium truncate">
+                  Standalone (No linked event)
+                </span>
+              )}
             </div>
 
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#30232A]">
-              {survey.title}
-            </h1>
+            {survey.status !== 'closed' && (
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={selectedProjectId}
+                  onChange={(e) => setSelectedProjectId(e.target.value)}
+                  aria-label="Link survey to event"
+                  className="px-3 py-1.5 rounded-xl border border-[#E3D3DC] bg-white text-xs font-medium text-[#24131A] focus:outline-none focus:border-[#762D46] cursor-pointer"
+                >
+                  <option value="">-- Standalone (No Linked Event) --</option>
+                  {myProjects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.project_name}
+                    </option>
+                  ))}
+                </select>
+                <Button
+                  type="button"
+                  variant={hasPendingLinkChange ? 'primary' : 'outline'}
+                  size="sm"
+                  onClick={() => setIsLinkConfirmOpen(true)}
+                  disabled={linkProjectMutation.isPending || !hasPendingLinkChange}
+                >
+                  {linkProjectMutation.isPending ? 'Saving...' : 'Update Link'}
+                </Button>
+              </div>
+            )}
+          </div>
 
-            {survey.description && (
-              <p className="text-sm text-[#75666D] leading-relaxed max-w-3xl whitespace-pre-line">
-                {survey.description}
+          {/* 4 Clean Hairline Metrics */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-[#F2E7EC] bg-white text-xs">
+            <div className="px-5 py-3.5 flex items-center gap-3">
+              <span className="w-8 h-8 rounded-xl bg-[#F6ECFA] text-[#5B2360] flex items-center justify-center shrink-0">
+                <UserCheck className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[#8C7582]">
+                  Anonymous
+                </p>
+                <p className="text-xs sm:text-sm font-extrabold text-[#24131A] truncate">
+                  {survey.allow_anonymous ? 'Allowed' : 'Requires Login'}
+                </p>
+              </div>
+            </div>
+
+            <div className="px-5 py-3.5 flex items-center gap-3">
+              <span className="w-8 h-8 rounded-xl bg-[#FDEEE9] text-[#C2453B] flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[#8C7582]">
+                  Duplicate Rule
+                </p>
+                <p className="text-xs sm:text-sm font-extrabold text-[#24131A] truncate">
+                  {renderDuplicateRuleText(survey.duplicate_rule)}
+                </p>
+              </div>
+            </div>
+
+            <div className="px-5 py-3.5 flex items-center gap-3">
+              <span className="w-8 h-8 rounded-xl bg-[#E9F7F3] text-[#17725C] flex items-center justify-center shrink-0">
+                <ClipboardList className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[#8C7582]">
+                  Recorded Responses
+                </p>
+                <p className="text-xs sm:text-sm font-extrabold text-[#762D46] truncate">
+                  {survey.response_count} {survey.response_count === 1 ? 'Response' : 'Responses'}
+                </p>
+              </div>
+            </div>
+
+            <div className="px-5 py-3.5 flex items-center gap-3">
+              <span className="w-8 h-8 rounded-xl bg-[#FEF5E2] text-[#A86A14] flex items-center justify-center shrink-0">
+                <Clock className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[#8C7582]">
+                  Schedule Window
+                </p>
+                <p
+                  className="text-xs sm:text-sm font-extrabold text-[#24131A] truncate"
+                  title={
+                    survey.start_date || survey.end_date
+                      ? `${formatDate(survey.start_date)} to ${formatDate(survey.end_date)}`
+                      : 'Always active when published'
+                  }
+                >
+                  {survey.start_date || survey.end_date
+                    ? `${formatDate(survey.start_date)} – ${formatDate(survey.end_date)}`
+                    : 'Always active when live'}
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 2. FULL-WIDTH SPLIT-SCREEN COMMAND STUDIO (8/12 Questions + Publishing | 4/12 Sticky Share & Launch Checklist) */}
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+          {/* LEFT COLUMN (8/12): QUESTIONS FIRST + PUBLISHING & LIFECYCLE */}
+          <div className="xl:col-span-8 space-y-6">
+            <QuestionBuilder survey={survey} />
+
+            <SurveyPublishSection
+              survey={survey}
+              onSurveyUpdated={() => {
+                refetch();
+              }}
+              onNavigateToAnalytics={() => {
+                router.push(`/surveys?tab=analytics&surveyId=${encodeURIComponent(survey.id)}`);
+              }}
+            />
+          </div>
+
+          {/* RIGHT COLUMN (4/12): STICKY SHARE & DISTRIBUTE + LAUNCH CHECKLIST */}
+          <aside className="xl:col-span-4 xl:sticky xl:top-6 space-y-5 services-reveal-3">
+            <SurveyShareSection survey={survey} />
+
+            {/* Launch Readiness Checklist */}
+            <div className="rounded-2xl p-5 bg-white/90 backdrop-blur-sm border border-[#EADCE3] shadow-xs space-y-3">
+              <p className="text-[10px] font-extrabold uppercase tracking-widest text-[#8C7582]">
+                Launch Checklist
               </p>
-            )}
-          </div>
+              <div className="space-y-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-2 font-semibold text-[#24131A]">
+                    <span className="w-5 h-5 rounded-full bg-[#E9F7F3] text-[#17725C] flex items-center justify-center text-[10px] font-bold shrink-0">
+                      ✓
+                    </span>
+                    <span>Survey metadata &amp; rules</span>
+                  </span>
+                  <span className="text-[10px] font-bold text-[#17725C]">Done</span>
+                </div>
 
-          {/* Action Buttons */}
-          <div className="flex items-center gap-2.5 shrink-0">
-            <Link
-              href={`/surveys/${survey.id}/edit`}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white text-stone-700 hover:text-[#762D46] hover:bg-[#F4E5EA]/40 font-semibold text-xs border border-stone-200 transition-colors shadow-xs"
-            >
-              <Edit3 className="w-3.5 h-3.5 text-stone-500" />
-              <span>Edit Metadata</span>
-            </Link>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-2 font-semibold text-[#24131A]">
+                    <span
+                      className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0 ${
+                        hasQuestions
+                          ? 'bg-[#E9F7F3] text-[#17725C]'
+                          : 'bg-[#FDEEE9] text-[#C2453B]'
+                      }`}
+                    >
+                      {hasQuestions ? '✓' : '2'}
+                    </span>
+                    <span>Author survey questions</span>
+                  </span>
+                  <span
+                    className={`text-[10px] font-bold ${
+                      hasQuestions ? 'text-[#17725C]' : 'text-[#C2453B]'
+                    }`}
+                  >
+                    {hasQuestions ? `${questionCount} added` : 'Required'}
+                  </span>
+                </div>
 
-            <button
-              onClick={() => setIsDeleteModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-50 text-rose-700 hover:bg-rose-100 font-semibold text-xs border border-rose-200 transition-colors shadow-xs cursor-pointer"
-            >
-              <Trash2 className="w-3.5 h-3.5 text-rose-600" />
-              <span>Delete</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Event Link Selector */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-[#FBF7F8] border border-[#E9DDE1] text-xs">
-          <div className="flex items-center gap-2 text-[#30232A]">
-            <FolderKanban className="w-4 h-4 text-[#762D46] shrink-0" />
-            <span className="font-semibold">Linked Event:</span>
-            {survey.project && survey.project_name ? (
-              <Link
-                href={`/projects/${survey.project}`}
-                className="font-bold text-[#762D46] hover:underline"
-              >
-                {survey.project_name}
-              </Link>
-            ) : (
-              <span className="text-[#75666D]">Standalone (No linked event)</span>
-            )}
-          </div>
-
-          {survey.status !== 'closed' && (
-            <div className="flex items-center gap-2">
-              <select
-                value={selectedProjectId}
-                onChange={(e) => setSelectedProjectId(e.target.value)}
-                aria-label="Link survey to event"
-                className="px-3 py-1.5 rounded-lg border border-[#E9DDE1] bg-white text-xs text-[#30232A] focus:outline-none focus:border-[#762D46]"
-              >
-                <option value="">-- Standalone (No Linked Event) --</option>
-                {myProjects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.project_name}
-                  </option>
-                ))}
-              </select>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setIsLinkConfirmOpen(true)}
-                disabled={
-                  linkProjectMutation.isPending ||
-                  selectedProjectId === (survey.project || '')
-                }
-              >
-                {linkProjectMutation.isPending ? 'Saving...' : 'Update Link'}
-              </Button>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-2 font-semibold text-[#24131A]">
+                    <span
+                      className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0 ${
+                        isPublished || isClosed
+                          ? 'bg-[#E9F7F3] text-[#17725C]'
+                          : hasQuestions
+                            ? 'bg-[#FEF6E6] text-[#A86A14]'
+                            : 'bg-[#F3EAEF] text-[#8C7582]'
+                      }`}
+                    >
+                      {isPublished || isClosed ? '✓' : '3'}
+                    </span>
+                    <span>Publish &amp; share link</span>
+                  </span>
+                  <span
+                    className={`text-[10px] font-bold ${
+                      isPublished
+                        ? 'text-[#17725C]'
+                        : isClosed
+                          ? 'text-[#75666D]'
+                          : hasQuestions
+                            ? 'text-[#A86A14]'
+                            : 'text-[#8C7582]'
+                    }`}
+                  >
+                    {isPublished ? 'Live' : isClosed ? 'Closed' : hasQuestions ? 'Ready' : 'Pending'}
+                  </span>
+                </div>
+              </div>
             </div>
-          )}
+          </aside>
         </div>
-
-        {/* Quick Parameters Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
-          <div className="p-3.5 rounded-xl bg-stone-50 border border-stone-100 space-y-1">
-            <p className="text-[#75666D] font-medium flex items-center gap-1">
-              <UserCheck className="w-3.5 h-3.5 text-[#762D46]" />
-              Anonymous Responses
-            </p>
-            <p className="text-sm font-bold text-[#30232A]">
-              {survey.allow_anonymous ? 'Allowed' : 'Requires Login'}
-            </p>
-          </div>
-
-          <div className="p-3.5 rounded-xl bg-stone-50 border border-stone-100 space-y-1">
-            <p className="text-[#75666D] font-medium flex items-center gap-1">
-              <ShieldCheck className="w-3.5 h-3.5 text-[#762D46]" />
-              Duplicate Submission Rule
-            </p>
-            <p className="text-xs font-bold text-[#30232A]">
-              {renderDuplicateRuleText(survey.duplicate_rule)}
-            </p>
-          </div>
-
-          <div className="p-3.5 rounded-xl bg-stone-50 border border-stone-100 space-y-1">
-            <p className="text-[#75666D] font-medium flex items-center gap-1">
-              <ClipboardList className="w-3.5 h-3.5 text-[#762D46]" />
-              Recorded Responses
-            </p>
-            <p className="text-sm font-bold text-[#762D46]">
-              {survey.response_count} {survey.response_count === 1 ? 'Response' : 'Responses'}
-            </p>
-          </div>
-
-          <div className="p-3.5 rounded-xl bg-stone-50 border border-stone-100 space-y-1">
-            <p className="text-[#75666D] font-medium flex items-center gap-1">
-              <Clock className="w-3.5 h-3.5 text-[#762D46]" />
-              Schedule Window
-            </p>
-            <p className="text-xs font-semibold text-[#30232A]">
-              {survey.start_date || survey.end_date
-                ? `${formatDate(survey.start_date)} to ${formatDate(survey.end_date)}`
-                : 'Always active when published'}
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* Builder & Lifecycle Sections */}
-      <div className="space-y-8">
-        {/* Survey Publishing & Lifecycle Section */}
-        <SurveyPublishSection
-          survey={survey}
-          onSurveyUpdated={() => {
-            refetch();
-          }}
-        />
-
-        {/* Direct Respondent Sharing & Distribution Section */}
-        <SurveyShareSection survey={survey} />
-
-        {/* Survey Question Builder */}
-        <QuestionBuilder survey={survey} />
       </div>
 
       {/* Delete Survey Confirmation Modal */}

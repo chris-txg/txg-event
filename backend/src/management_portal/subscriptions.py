@@ -12,7 +12,8 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.exceptions import APIException, PermissionDenied, ValidationError
 
-from accounts.models import AuditAction, AuditLog, User, UserType
+from accounts.models import AuditAction, AuditLog, NotificationCategory, User, UserType
+from accounts.notifications import create_notification
 from .api.identifiers import portal_id_lookup
 from .models import PartnerPlan, PartnerSubscription
 
@@ -38,6 +39,25 @@ class GatewayError(APIException):
 class SubscriptionConflict(APIException):
     status_code = 409
     default_detail = "Finish or cancel your existing paid subscription before choosing another plan."
+
+
+def published_partner_plans(audience):
+    return PartnerPlan.objects.filter(audience=audience, is_published=True)
+
+
+@transaction.atomic
+def ensure_partner_free_plan(user):
+    audience = AUDIENCES.get(user.user_type)
+    if not settings.VENDOR_BASIC_ONLY or not audience:
+        return
+
+    User.objects.select_for_update().get(pk=user.pk)
+    if has_used_free_plan(user) or open_subscriptions(user).exclude(status=PartnerSubscription.Status.PENDING).exists():
+        return
+
+    plan = published_partner_plans(audience).select_for_update().filter(price=0).order_by("name", "pk").first()
+    if plan:
+        choose_plan(user, plan.pk)
 
 
 def checkout_available():
@@ -99,6 +119,41 @@ def expired_subscriptions():
     )
 
 
+def notify_subscription_ended(subscription, *, email):
+    create_notification(
+        recipient_id=subscription.user_id,
+        category=NotificationCategory.BILLING,
+        title=f"Subscription ended: {subscription.plan_name}",
+        message="Your partner subscription has ended. Choose a plan to keep sending enquiries.",
+        link="/pricing",
+        email=email,
+    )
+
+
+def expiring_paid_subscriptions():
+    return PartnerSubscription.objects.filter(
+        expired_subscriptions(),
+        status__in=(PartnerSubscription.Status.ACTIVE, PartnerSubscription.Status.PAST_DUE, PartnerSubscription.Status.SCHEDULED),
+        is_test=False,
+        price__gt=0,
+        paid_cycles__gt=0,
+    )
+
+
+def expire_paid_subscriptions(user):
+    """Reconcile local expiry while the user's billing lock is held."""
+    now = timezone.now()
+    renewal = PartnerSubscription.objects.filter(
+        user=user, status=PartnerSubscription.Status.SCHEDULED, current_period_start__lte=now,
+    ).first()
+    if renewal:
+        promote_scheduled_renewal(renewal, now)
+    for subscription in expiring_paid_subscriptions().filter(user=user):
+        subscription.status = PartnerSubscription.Status.ENDED
+        subscription.save(update_fields=["status"])
+        notify_subscription_ended(subscription, email=True)
+
+
 def promote_scheduled_renewal(renewal, now):
     previous = PartnerSubscription.objects.filter(
         user=renewal.user, pk=renewal.replaces_subscription_id, status=PartnerSubscription.Status.ACTIVE,
@@ -110,6 +165,8 @@ def promote_scheduled_renewal(renewal, now):
         PartnerSubscription.Status.ACTIVE if renewal.current_period_end > now else PartnerSubscription.Status.ENDED
     )
     renewal.save(update_fields=["status", "current_period_start"])
+    if renewal.status == PartnerSubscription.Status.ENDED and renewal.paid_cycles and renewal.price and not renewal.is_test:
+        notify_subscription_ended(renewal, email=True)
 
 
 @transaction.atomic
@@ -194,10 +251,11 @@ def choose_plan(user, plan_id, *, test_activation=False, replaces_subscription_i
 
     User.objects.select_for_update().get(pk=user.pk)
     plan = get_object_or_404(
-        PartnerPlan.objects.select_for_update(), audience=audience, is_published=True, **portal_id_lookup(plan_id),
+        published_partner_plans(audience).select_for_update(), **portal_id_lookup(plan_id),
     )
     if renewal_mode and not plan.price:
         raise SubscriptionConflict("Only paid plans can be renewed.")
+    expire_paid_subscriptions(user)
     PartnerSubscription.objects.filter(
         expired_subscriptions(), user=user, status__in=OPEN_STATUSES,
     ).update(status=PartnerSubscription.Status.ENDED, cancel_at_period_end=False)
@@ -216,6 +274,8 @@ def choose_plan(user, plan_id, *, test_activation=False, replaces_subscription_i
             raise SubscriptionConflict("You’ve already used your free plan. Choose a paid plan to continue.")
 
     paid_subscriptions = subscriptions.filter(GATEWAY_CHECKOUT)
+    if settings.VENDOR_BASIC_ONLY and not plan.price:
+        paid_subscriptions = paid_subscriptions.exclude(status=PartnerSubscription.Status.PENDING)
     pending = paid_subscriptions.filter(status=PartnerSubscription.Status.PENDING).first()
     if pending:
         pending_mode = pending.renewal_mode or ""
@@ -271,9 +331,6 @@ def choose_plan(user, plan_id, *, test_activation=False, replaces_subscription_i
             current_period_start=period_start,
             current_period_end=period_start + relativedelta(months=plan.billing_period_months),
         )
-        from accounts.models import NotificationCategory
-        from accounts.notifications import create_notification
-
         create_notification(
             recipient=user,
             category=NotificationCategory.BILLING,
@@ -312,6 +369,7 @@ def reconcile(subscription, remote):
     count = remote.get("paid_count")
     if not isinstance(count, int) or count < 0:
         raise GatewayError()
+    payment_confirmed = count > subscription.paid_cycles
     subscription.paid_cycles = count
     period_start = remote.get("current_start")
     period_end = remote.get("current_end")
@@ -341,34 +399,31 @@ def reconcile(subscription, remote):
     if subscription.status == PartnerSubscription.Status.ENDED:
         subscription.cancel_at_period_end = False
     subscription.save(update_fields=["status", "paid_cycles", "current_period_start", "current_period_end", "cancel_at_period_end"])
+    activated = subscription.status == PartnerSubscription.Status.ACTIVE and subscription.status != previous_status
+    if payment_confirmed or activated:
+        create_notification(
+            recipient_id=subscription.user_id,
+            category=NotificationCategory.BILLING,
+            title=f"{'Partner plan activated' if activated else 'Payment confirmed'}: {subscription.plan_name}",
+            message=(
+                f"Payment for your {subscription.plan_name} subscription was confirmed."
+                if payment_confirmed else f"Your {subscription.plan_name} subscription is now active."
+            ),
+            link="/pricing",
+            email=payment_confirmed and not subscription.is_test,
+        )
     if subscription.status != previous_status:
-        from accounts.models import NotificationCategory
-        from accounts.notifications import create_notification
-
-        if subscription.status == PartnerSubscription.Status.ACTIVE:
+        if subscription.status == PartnerSubscription.Status.PAST_DUE:
             create_notification(
-                recipient=subscription.user,
-                category=NotificationCategory.BILLING,
-                title=f"Partner plan activated: {subscription.plan_name}",
-                message=f"Your {subscription.plan_name} subscription is now active.",
-                link="/pricing",
-            )
-        elif subscription.status == PartnerSubscription.Status.PAST_DUE:
-            create_notification(
-                recipient=subscription.user,
+                recipient_id=subscription.user_id,
                 category=NotificationCategory.BILLING,
                 title=f"Subscription payment issue: {subscription.plan_name}",
                 message="Your partner subscription is past due. Please review your plan to avoid interruption.",
                 link="/pricing",
+                email=not subscription.is_test,
             )
         elif subscription.status == PartnerSubscription.Status.ENDED:
-            create_notification(
-                recipient=subscription.user,
-                category=NotificationCategory.BILLING,
-                title=f"Subscription ended: {subscription.plan_name}",
-                message="Your partner subscription has ended. Choose a plan to keep sending enquiries.",
-                link="/pricing",
-            )
+            notify_subscription_ended(subscription, email=bool(count) and not subscription.is_test)
     return subscription
 
 
@@ -428,6 +483,14 @@ def activate_one_time_subscription(subscription):
             subscription.current_period_start = period_end_base
             subscription.current_period_end = period_end_base + relativedelta(months=subscription.billing_period_months)
             subscription.save(update_fields=["status", "paid_cycles", "current_period_start", "current_period_end"])
+            create_notification(
+                recipient_id=subscription.user_id,
+                category=NotificationCategory.BILLING,
+                title=f"Renewal payment confirmed: {subscription.plan_name}",
+                message=f"Your paid renewal is scheduled to start on {period_end_base:%d %B %Y}.",
+                link="/pricing",
+                email=True,
+            )
             return
     subscription.replaces_subscription = None
     if replaced and replaced.status == PartnerSubscription.Status.ACTIVE:
@@ -445,15 +508,13 @@ def activate_one_time_subscription(subscription):
     subscription.current_period_start = period_start
     subscription.current_period_end = period_end_base + relativedelta(months=subscription.billing_period_months)
     subscription.save(update_fields=["status", "paid_cycles", "current_period_start", "current_period_end", "replaces_subscription"])
-    from accounts.models import NotificationCategory
-    from accounts.notifications import create_notification
-
     create_notification(
-        recipient=subscription.user,
+        recipient_id=subscription.user_id,
         category=NotificationCategory.BILLING,
         title=f"Partner plan activated: {subscription.plan_name}",
         message=f"Payment confirmed! Your {subscription.plan_name} plan is active.",
         link="/pricing",
+        email=True,
     )
 
 

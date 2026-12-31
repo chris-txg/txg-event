@@ -1,17 +1,20 @@
 import logging
+from datetime import timedelta
 from enum import StrEnum
 from typing import Any
 from celery import shared_task
+from celery.exceptions import SoftTimeLimitExceeded
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.tokens import default_token_generator
 from django.core.mail import EmailMultiAlternatives, get_connection
 from django.db import transaction
 from django.template.loader import render_to_string
+from django.utils import timezone
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
 
-from accounts.models import AuditAction, AuditLog
+from accounts.models import AuditAction, AuditLog, Notification
 from accounts.tokens import email_verification_token
 from core.utils.images import convert_image_to_webp
 
@@ -52,6 +55,51 @@ def _send_templated_email(
     )
     msg.attach_alternative(html_content, "text/html")
     return msg.send()
+
+
+@shared_task(ignore_result=True, time_limit=55, soft_time_limit=45)
+def send_pending_notification_emails() -> None:
+    now = timezone.now()
+    pending = Notification.objects.filter(email_next_attempt_at__lte=now)
+    notifications = list(
+        pending.select_related("recipient")
+        .only("recipient__email", "recipient__is_active", "title", "message", "link")
+        .order_by("email_next_attempt_at", "pk")[:25]
+    )
+    for notification in notifications:
+        # Claim with a conditional update so overlapping workers cannot send the same email.
+        # An interrupted worker leaves the notification eligible for retry after the lease.
+        retry_at = timezone.now() + timedelta(minutes=5)
+        if not pending.filter(pk=notification.pk).update(email_next_attempt_at=retry_at):
+            continue
+        claimed = Notification.objects.filter(pk=notification.pk, email_next_attempt_at=retry_at)
+        recipient = notification.recipient
+        if not recipient.is_active or not recipient.email:
+            claimed.update(email_next_attempt_at=None)
+            continue
+        try:
+            link = notification.link
+            dashboard_link = f"{settings.FRONTEND_URL.rstrip('/')}{link}" if link.startswith("/") else ""
+            sent = _send_templated_email(
+                subject=" ".join(notification.title.splitlines()),
+                recipient_email=recipient.email,
+                text_template="accounts/emails/notification.txt",
+                html_template="accounts/emails/notification.html",
+                context={
+                    "title": notification.title,
+                    "message": notification.message,
+                    "dashboard_link": dashboard_link,
+                },
+                timeout=settings.EMAIL_TIMEOUT or 10,
+            )
+            if sent != 1:
+                raise RuntimeError("Email backend did not accept the notification email.")
+        except SoftTimeLimitExceeded:
+            raise
+        except Exception:
+            logger.exception("Failed to send notification email %s", notification.pk)
+        else:
+            claimed.update(email_next_attempt_at=None)
 
 
 def deliver_verification_email(user_id: str, *, recipient: str | None = None) -> VerificationEmailStatus:

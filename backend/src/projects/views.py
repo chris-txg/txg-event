@@ -325,6 +325,7 @@ class EventProjectLifecycleView(APIView):
                         message=notify_message,
                         link="/vendor-projects",
                         metadata={"project_id": str(project.id), "action": action},
+                        email=action == "cancel",
                     )
 
         return Response(
@@ -465,7 +466,9 @@ class EventVendorDetailView(generics.RetrieveUpdateDestroyAPIView):
         except BudgetCheckFailure as exc:
             return Response(exc.payload, status=exc.status_code)
 
+    @transaction.atomic
     def perform_destroy(self, instance: EventVendor) -> None:
+        instance = get_object_or_404(EventVendor.objects.select_for_update().select_related("project"), pk=instance.pk)
         if instance.project.status in (
             EventProject.Status.COMPLETED,
             EventProject.Status.CANCELLED,
@@ -493,6 +496,7 @@ class EventVendorDetailView(generics.RetrieveUpdateDestroyAPIView):
                 title=f"Removed from {proj_name}",
                 message=f"The event host removed your {service_type} assignment from {proj_name}.",
                 link="/vendor-projects",
+                email=True,
             )
 
 
@@ -651,12 +655,12 @@ class VendorAssignmentActionView(APIView):
                 {"detail": "Status must be CONFIRMED or DECLINED."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        was_confirmed = assignment.status == EventVendor.BookingStatus.CONFIRMED
+        previous_status = assignment.status
         change_assignment_status(assignment, new_status, request.user)
         assignment.save(update_fields=["status", "confirmed_by", "confirmed_at", "updated_at"])
         partner_profile = assignment.partner_profile
         partner_name = partner_profile.business_name if partner_profile else request.user.username
-        if not was_confirmed and assignment.status == EventVendor.BookingStatus.CONFIRMED:
+        if assignment.status != previous_status and assignment.status == EventVendor.BookingStatus.CONFIRMED:
             chat = ensure_inquiry_chat_for_confirmed_assignment(assignment, request.user)
             create_notification(
                 recipient_id=assignment.project.owner_id,
@@ -665,8 +669,9 @@ class VendorAssignmentActionView(APIView):
                 message=f"{partner_name} accepted {assignment.project.project_name} ({assignment.service_type}). Chat is now open.",
                 link=f"/inquiries?inquiry={chat.id}" if chat else f"/projects/{assignment.project_id}?tab=vendors",
                 metadata={"project_id": str(assignment.project_id), "assignment_id": str(assignment.id)},
+                email=True,
             )
-        elif assignment.status == EventVendor.BookingStatus.DECLINED:
+        elif assignment.status != previous_status and assignment.status == EventVendor.BookingStatus.DECLINED:
             create_notification(
                 recipient_id=assignment.project.owner_id,
                 category=NotificationCategory.PROJECT_REQUEST,
@@ -674,6 +679,7 @@ class VendorAssignmentActionView(APIView):
                 message=f"{partner_name} declined {assignment.project.project_name} ({assignment.service_type}).",
                 link=f"/projects/{assignment.project_id}?tab=vendors",
                 metadata={"project_id": str(assignment.project_id), "assignment_id": str(assignment.id)},
+                email=True,
             )
         return Response(VendorAssignmentSerializer(assignment).data, status=status.HTTP_200_OK)
 
@@ -849,6 +855,7 @@ class EventMarketplaceEnquiryView(APIView):
                     message=f"{profile.business_name} enquired for {project.project_name} ({service_type}){quote_note}.",
                     link=f"/projects/{project.id}?tab=vendors",
                     metadata={"project_id": str(project.id), "assignment_id": str(assignment.id)},
+                    email=True,
                 )
                 remaining_quota = quota.get("remaining")
                 if remaining_quota is not None and remaining_quota <= 2:

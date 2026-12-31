@@ -1,4 +1,5 @@
 from dateutil.relativedelta import relativedelta
+from django.conf import settings
 from django.db.models import Q
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
@@ -15,7 +16,9 @@ from management_portal.subscriptions import (
     has_used_free_plan,
     is_valid_subscription,
     open_subscriptions,
+    published_partner_plans,
 )
+from projects.location_coverage import host_location_error
 
 from .serializers import HostPricingSerializer, PartnerPlanSerializer, PartnerSubscriptionSerializer
 
@@ -74,11 +77,13 @@ def dashboard_pricing_data(user):
             "kind": "host",
             "pricing": HostPricingSerializer(pricing).data,
             "remaining_credits": remaining_host_credits(user, pricing.signup_credits),
+            "event_creation_location_error": host_location_error(user),
         }
     if user.user_type not in AUDIENCES:
         raise PermissionDenied("Pricing is available for Host and partner accounts.")
 
-    plans = PartnerPlan.objects.filter(audience=AUDIENCES[user.user_type], is_published=True)
+    audience = AUDIENCES[user.user_type]
+    plans = published_partner_plans(audience)
     subscriptions = list(open_subscriptions(user).select_related("plan", "replaces_subscription"))
     current = next((item for item in subscriptions if is_valid_subscription(item)), None)
     if current is None:
@@ -108,6 +113,7 @@ def dashboard_pricing_data(user):
         "recent_subscriptions": subscription_history(recent, expired_ids),
         "has_valid_subscription": any(is_valid_subscription(item) for item in subscriptions),
         "has_used_free_plan": has_used_free_plan(user),
+        "paid_plans_coming_soon": settings.VENDOR_BASIC_ONLY,
         "checkout_available": checkout_available(),
     }
 
@@ -120,9 +126,18 @@ def signup_options_data():
         (PartnerPlan.Audience.SERVICE_PROVIDERS, "for_service_providers"),
     ):
         categories = PartnerCategory.objects.filter(is_active=True, **{category_flag: True}).values("id", "name")
-        plans = PartnerPlan.objects.filter(audience=audience, is_published=True).values("id", "name", "price", "billing_period_months")
+        plans = list(published_partner_plans(audience).order_by("price", "name", "pk").values(
+            "id", "name", "price", "billing_period_months", "monthly_quote_limit",
+        ))
+        automatic_plan = next((plan for plan in plans if plan["price"] == 0), None) if settings.VENDOR_BASIC_ONLY else None
         partners[audience] = {
             "categories": list(categories),
             "plans": [{**plan, "price": str(plan["price"])} for plan in plans],
+            "paid_plans_coming_soon": settings.VENDOR_BASIC_ONLY,
+            "automatic_plan": {
+                "id": automatic_plan["id"],
+                "name": automatic_plan["name"],
+                "quotation_credits": automatic_plan["monthly_quote_limit"],
+            } if automatic_plan else None,
         }
     return {"host_pricing": HostPricingSerializer(pricing).data, "partners": partners}

@@ -4,7 +4,7 @@ from decimal import Decimal
 from typing import Any
 from django.db import transaction
 from rest_framework import serializers
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from accounts.inquiry_realtime import notify_inquiry_changed
 from accounts.models import NotificationCategory, User, UserType, VendorProfile
@@ -16,6 +16,7 @@ from projects.assignment_workflow import (
     ensure_inquiry_chat_for_confirmed_assignment,
 )
 from projects.models import EventProject, EventProjectDocument, EventVendor, PartnerReview
+from projects.location_coverage import host_location_error
 from projects.reviews import ALLOWED_REVIEW_TAGS, is_assignment_ratable
 
 MAX_DOCUMENT_SIZE_BYTES = 10 * 1024 * 1024  # 10 MB
@@ -332,6 +333,9 @@ class EventProjectCreateUpdateSerializer(serializers.ModelSerializer):
             project.initial_budget_range = project.estimated_budget_range
         with transaction.atomic():
             if project.status == EventProject.Status.CREATED:
+                location_error = host_location_error(project.owner)
+                if location_error:
+                    raise ValidationError({"detail": location_error})
                 apply_event_creation_credit(project.owner, project.pk, confirmed_price)
             project.save(force_insert=True)
             self._save_documents(project, documents)
@@ -356,6 +360,9 @@ class EventProjectCreateUpdateSerializer(serializers.ModelSerializer):
             was_draft = instance.status == EventProject.Status.DRAFT
             old_budget_range = (instance.estimated_budget_range or "").strip()
             if was_draft and validated_data.get("status") == EventProject.Status.CREATED:
+                location_error = host_location_error(instance.owner)
+                if location_error:
+                    raise ValidationError({"detail": location_error})
                 apply_event_creation_credit(instance.owner, instance.pk, confirmed_price)
             project = super().update(instance, validated_data)
             new_budget_range = (project.estimated_budget_range or "").strip()
@@ -395,7 +402,6 @@ class EventVendorListSerializer(EventVendorWorkflowSerializer):
     vendor_category = serializers.SerializerMethodField()
     vendor_city = serializers.CharField(source="partner_profile.city", read_only=True, default="")
     is_verified_vendor = serializers.BooleanField(source="partner_profile.is_verified_vendor", read_only=True, default=False)
-    vendor_phone = serializers.CharField(source="partner.phone_number", read_only=True, default="")
     vendor_email = serializers.EmailField(source="partner.email", read_only=True, default="")
     partner_type = serializers.CharField(source="partner.user_type", read_only=True)
     status_display = serializers.CharField(source="get_status_display", read_only=True)
@@ -416,7 +422,6 @@ class EventVendorListSerializer(EventVendorWorkflowSerializer):
             "vendor_category",
             "vendor_city",
             "is_verified_vendor",
-            "vendor_phone",
             "vendor_email",
             "service_type",
             "status",
@@ -602,6 +607,7 @@ class EventVendorCreateSerializer(EventVendorListSerializer):
             message=f"{host_name} requested your {assignment.service_type} services for {project.project_name}.",
             link=f"/vendor-projects/{assignment.id}",
             metadata={"project_id": str(project.id), "assignment_id": str(assignment.id)},
+            email=True,
         )
         return assignment
 
@@ -757,6 +763,7 @@ class EventVendorUpdateSerializer(EventVendorWorkflowSerializer):
                 message="Open the agreement to view the details.",
                 link=f"/inquiries?inquiry={inquiry.id}" if inquiry else f"/vendor-projects/{assignment.id}",
                 metadata={"project_id": str(assignment.project_id), "assignment_id": str(assignment.id)},
+                email=True,
             )
             return assignment
 

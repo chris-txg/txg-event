@@ -1,0 +1,7 @@
+{{ title|safe }}
+
+{{ message|safe }}
+{% if dashboard_link %}
+Open Event Manager:
+{{ dashboard_link|safe }}
+{% endif %}

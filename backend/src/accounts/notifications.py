@@ -1,7 +1,9 @@
 import logging
 from typing import Any, Iterable
 
+from django.db import transaction
 from django.db.models import Q
+from django.utils import timezone
 
 from accounts.models import Notification, NotificationCategory, User, UserType
 
@@ -18,24 +20,29 @@ def create_notification(
     message: str = "",
     link: str = "",
     metadata: dict[str, Any] | None = None,
+    email: bool = False,
 ) -> Notification | None:
     """
-    Create a single in-app notification safely without breaking caller workflows.
+    Create an in-app notification and optionally queue it for email delivery.
     """
     target_id = recipient.pk if recipient is not None else recipient_id
     if not target_id:
         return None
     try:
-        return Notification.objects.create(
-            recipient_id=target_id,
-            category=category,
-            title=(title or "")[:180],
-            message=(message or "")[:2000],
-            link=(link or "")[:500],
-            metadata=metadata or {},
-        )
+        with transaction.atomic():
+            return Notification.objects.create(
+                recipient_id=target_id,
+                category=category,
+                title=(title or "")[:180],
+                message=(message or "")[:2000],
+                link=(link or "")[:500],
+                metadata=metadata or {},
+                email_next_attempt_at=timezone.now() if email else None,
+            )
     except Exception:
         logger.exception("Failed creating notification '%s' for user %s", title, target_id)
+        if email:
+            raise
         return None
 
 

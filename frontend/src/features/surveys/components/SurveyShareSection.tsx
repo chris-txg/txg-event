@@ -88,266 +88,258 @@ export function SurveyShareSection({ survey }: SurveyShareSectionProps) {
   };
 
   return (
-    <div className="bg-white rounded-2xl border border-[#E9DDE1] p-6 shadow-xs space-y-5 text-left">
-      {/* Section Header */}
-      <div className="flex items-center justify-between pb-4 border-b border-[#F8EFF2]">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-[#F4E5EA] text-[#762D46] flex items-center justify-center shrink-0">
-            <Share2 className="w-5 h-5 text-[#762D46]" />
-          </div>
-          <div>
-            <h2 className="text-base font-bold text-[#30232A]">Share & Distribute</h2>
-            <p className="text-xs text-stone-500">
-              Direct respondent link and distribution settings
-            </p>
-          </div>
-        </div>
+    <section className="vendor-elevated-surface rounded-3xl overflow-hidden text-left">
+      <div className="h-1.5 w-full bg-gradient-to-r from-[#136954] via-[#1E8E73] to-[#E5A93C]" />
 
-        {/* Visibility Pill */}
-        <div>
-          {survey.visibility === 'public' ? (
-            <span className="inline-flex items-center gap-1 text-xs font-semibold text-sky-800 bg-sky-50 px-2.5 py-1 rounded-full border border-sky-200">
-              <Globe className="w-3.5 h-3.5 text-sky-600" />
-              Public Access
+      <div className="p-6 space-y-5">
+        {/* Section Header */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-9 h-9 rounded-xl bg-[#FAF0F4] border border-[#E7CED8] text-[#762D46] flex items-center justify-center shrink-0">
+              <Share2 className="w-4 h-4" />
             </span>
-          ) : isPasscodePrivate ? (
-            <span className="inline-flex items-center gap-1 text-xs font-semibold text-purple-800 bg-purple-50 px-2.5 py-1 rounded-full border border-purple-200">
-              <KeyRound className="w-3.5 h-3.5 text-purple-600" />
-              Private • Passcode
-            </span>
-          ) : isEmailOtpPrivate ? (
-            <span className="inline-flex items-center gap-1 text-xs font-semibold text-purple-800 bg-purple-50 px-2.5 py-1 rounded-full border border-purple-200">
-              <MailCheck className="w-3.5 h-3.5 text-purple-600" />
-              Private • Guest Email OTP
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1 text-xs font-semibold text-purple-800 bg-purple-50 px-2.5 py-1 rounded-full border border-purple-200">
-              <Lock className="w-3.5 h-3.5 text-purple-600" />
-              Private • Auth Required
-            </span>
-          )}
-        </div>
-      </div>
-
-      {/* Draft Warning if applicable */}
-      {isDraft && (
-        <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2.5 leading-relaxed">
-          <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-          <div>
-            <strong>Notice:</strong> This survey is in <strong>Draft mode</strong>. Respondents opening
-            this link will see an inactive message and cannot submit answers until you publish the
-            survey above.
-          </div>
-        </div>
-      )}
-
-      {/* Closed Warning if applicable */}
-      {isClosed && (
-        <div className="p-3.5 rounded-xl bg-stone-100 border border-stone-200 text-xs text-stone-700 flex items-start gap-2.5 leading-relaxed">
-          <AlertTriangle className="w-4 h-4 text-stone-500 shrink-0 mt-0.5" />
-          <div>
-            <strong>Notice:</strong> This survey is <strong>Closed</strong>. The link remains valid for
-            viewing closure notices, but no new responses are accepted.
-          </div>
-        </div>
-      )}
-
-      {/* URL Input & Copy Bar */}
-      <div className="space-y-2">
-        <label className="text-xs font-semibold text-[#30232A]">Respondent Survey URL</label>
-        <div className="flex items-center gap-2">
-          <div className="relative flex-1">
-            <input
-              type="text"
-              readOnly
-              value={shareUrl}
-              onFocus={(e) => e.target.select()}
-              className="w-full px-3.5 py-2.5 text-xs font-mono bg-stone-50 border border-stone-200 rounded-xl text-stone-800 focus:outline-none focus:ring-2 focus:ring-[#762D46]/30 select-all"
-            />
-          </div>
-
-          <Button
-            onClick={handleCopyLink}
-            variant={isCopied ? 'secondary' : 'primary'}
-            className="shrink-0 text-xs"
-          >
-            {isCopied ? (
-              <>
-                <Check className="w-3.5 h-3.5 text-emerald-700 mr-1.5" />
-                <span className="text-emerald-800 font-semibold">Copied!</span>
-              </>
-            ) : (
-              <>
-                <Copy className="w-3.5 h-3.5 mr-1.5" />
-                <span>Copy Link</span>
-              </>
-            )}
-          </Button>
-
-          <Button
-            variant="outline"
-            onClick={handleOpenPreview}
-            className="shrink-0 text-xs"
-            title="Preview Respondent Experience"
-          >
-            <ExternalLink className="w-3.5 h-3.5 mr-1.5 text-stone-600" />
-            <span>Preview</span>
-          </Button>
-        </div>
-
-        {copyError && <p className="text-xs text-rose-600 mt-1">{copyError}</p>}
-      </div>
-
-      {/* Private Passcode Sharing Box */}
-      {isPasscodePrivate && survey.access_passcode && (
-        <div className="p-4 rounded-xl bg-purple-50/60 border border-purple-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="space-y-0.5">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-purple-900">
-              <KeyRound className="w-3.5 h-3.5 text-purple-700" />
-              <span>Survey Passcode</span>
+            <div className="min-w-0">
+              <h2 className="text-sm font-extrabold text-[#24131A] truncate">
+                Share &amp; Distribute
+              </h2>
+              <p className="text-[11px] text-[#75666D] truncate">Direct respondent link</p>
             </div>
-            <p className="text-sm font-mono font-bold tracking-widest text-[#30232A]">
-              {survey.access_passcode}
+          </div>
+
+          {/* Visibility Pill */}
+          <div className="shrink-0">
+            {survey.visibility === 'public' ? (
+              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#17725C] bg-[#E9F7F3] px-2.5 py-0.5 rounded-full border border-[#BFE6DC]">
+                <Globe className="w-3 h-3" />
+                Public Access
+              </span>
+            ) : isPasscodePrivate ? (
+              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#5B2360] bg-[#F6ECFA] px-2.5 py-0.5 rounded-full border border-[#DFC2EB]">
+                <KeyRound className="w-3 h-3" />
+                Passcode
+              </span>
+            ) : isEmailOtpPrivate ? (
+              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#5B2360] bg-[#F6ECFA] px-2.5 py-0.5 rounded-full border border-[#DFC2EB]">
+                <MailCheck className="w-3 h-3" />
+                Email OTP
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#5B2360] bg-[#F6ECFA] px-2.5 py-0.5 rounded-full border border-[#DFC2EB]">
+                <Lock className="w-3 h-3" />
+                Auth Only
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Compact Status Notice */}
+        {isDraft ? (
+          <div className="rounded-2xl p-3.5 bg-gradient-to-r from-[#FFF9ED] to-[#FEF4E0] border border-[#F2D59B] flex items-start gap-2.5 text-xs">
+            <span className="w-2 h-2 rounded-full bg-[#E5A93C] shrink-0 mt-1.5" />
+            <p className="text-[#8E5810] leading-relaxed">
+              <strong>Draft mode:</strong> Link is ready to preview, but respondents cannot submit
+              until published.
             </p>
-            <p className="text-[11px] text-purple-800/80">
+          </div>
+        ) : isClosed ? (
+          <div className="rounded-2xl p-3.5 bg-[#F7F4F6] border border-[#E5DCE1] flex items-start gap-2.5 text-xs">
+            <AlertTriangle className="w-4 h-4 text-[#75666D] shrink-0 mt-0.5" />
+            <p className="text-[#594951] leading-relaxed">
+              <strong>Closed:</strong> Link remains valid for viewing the closure notice, but no
+              new responses are accepted.
+            </p>
+          </div>
+        ) : (
+          <div className="rounded-2xl p-3.5 bg-[#E9F7F3] border border-[#BFE6DC] flex items-start gap-2.5 text-xs">
+            <span className="w-2 h-2 rounded-full bg-[#1E8E73] shrink-0 mt-1.5" />
+            <p className="text-[#17725C] leading-relaxed">
+              <strong>Live &amp; accepting responses:</strong> Share this URL with your audience.
+            </p>
+          </div>
+        )}
+
+        {/* URL Input & Action Buttons */}
+        <div className="space-y-2">
+          <label className="block text-[10px] font-extrabold uppercase tracking-wider text-[#7D6A74]">
+            Respondent Survey URL
+          </label>
+          <input
+            type="text"
+            readOnly
+            value={shareUrl}
+            onFocus={(e) => e.target.select()}
+            className="w-full px-3.5 py-2.5 text-[11px] font-mono bg-[#FCF8FA] border border-[#E3D3DC] rounded-xl text-[#30232A] focus:outline-none focus:ring-2 focus:ring-[#762D46]/25 select-all"
+          />
+
+          <div className="grid grid-cols-2 gap-2 pt-0.5">
+            <button
+              type="button"
+              onClick={handleCopyLink}
+              className={`py-2.5 px-3 rounded-xl font-bold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-sm transition-all ${
+                isCopied
+                  ? 'bg-gradient-to-r from-[#136954] to-[#1E8E73] text-white'
+                  : 'vendor-cta-primary text-white'
+              }`}
+            >
+              {isCopied ? (
+                <>
+                  <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                  <span>Copied!</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Copy Link</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleOpenPreview}
+              title="Preview Respondent Experience"
+              className="py-2.5 px-3 rounded-xl bg-white hover:bg-[#FAF0F4] text-[#594951] hover:text-[#762D46] border border-[#E3D3DC] font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>Preview</span>
+            </button>
+          </div>
+
+          {copyError && <p className="text-xs text-rose-600 mt-1">{copyError}</p>}
+        </div>
+
+        {/* Private Passcode Sharing Box */}
+        {isPasscodePrivate && survey.access_passcode && (
+          <div className="p-4 rounded-2xl bg-[#FBF6FD] border border-[#E2C5EB] space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#5B2360]">
+                <KeyRound className="w-3.5 h-3.5" />
+                <span>Survey Passcode</span>
+              </span>
+              <span className="text-sm font-mono font-extrabold tracking-widest text-[#24131A]">
+                {survey.access_passcode}
+              </span>
+            </div>
+            <p className="text-[11px] text-[#6E2C66]">
               Guests only need the survey link and this passcode — no account required.
             </p>
+            <Button
+              type="button"
+              variant={isInviteCopied ? 'secondary' : 'outline'}
+              size="sm"
+              onClick={handleCopyLinkAndPasscode}
+              className="w-full text-xs bg-white"
+            >
+              {isInviteCopied ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-700 mr-1.5" />
+                  <span className="text-emerald-800 font-semibold">Copied Invite!</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5 mr-1.5" />
+                  <span>Copy Link + Passcode</span>
+                </>
+              )}
+            </Button>
           </div>
-          <Button
-            type="button"
-            variant={isInviteCopied ? 'secondary' : 'outline'}
-            onClick={handleCopyLinkAndPasscode}
-            className="shrink-0 text-xs bg-white"
-          >
-            {isInviteCopied ? (
-              <>
-                <Check className="w-3.5 h-3.5 text-emerald-700 mr-1.5" />
-                <span className="text-emerald-800 font-semibold">Copied Invite!</span>
-              </>
-            ) : (
-              <>
-                <Copy className="w-3.5 h-3.5 mr-1.5" />
-                <span>Copy Link + Passcode</span>
-              </>
-            )}
-          </Button>
-        </div>
-      )}
+        )}
 
-      {/* Private Guest Email / Domain OTP Summary */}
-      {isEmailOtpPrivate && (
-        <div className="p-4 rounded-xl bg-purple-50/60 border border-purple-200 space-y-2">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-purple-900">
-            <MailCheck className="w-3.5 h-3.5 text-purple-700" />
-            <span>Guest Email / Domain Allowlist (6-Digit OTP)</span>
+        {/* Private Guest Email / Domain OTP Summary */}
+        {isEmailOtpPrivate && (
+          <div className="p-4 rounded-2xl bg-[#FBF6FD] border border-[#E2C5EB] space-y-2">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#5B2360]">
+              <MailCheck className="w-3.5 h-3.5" />
+              <span>Guest Email / Domain Allowlist (6-Digit OTP)</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(survey.allowed_email_domains ?? []).map((domain) => (
+                <span
+                  key={domain}
+                  className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-mono font-semibold bg-white border border-[#E2C5EB] text-[#5B2360]"
+                >
+                  @{domain}
+                </span>
+              ))}
+              {(survey.allowed_emails?.length ?? 0) > 0 && (
+                <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-white border border-[#E2C5EB] text-[#30232A]">
+                  {survey.allowed_emails?.length}{' '}
+                  {survey.allowed_emails?.length === 1
+                    ? 'invited guest email'
+                    : 'invited guest emails'}
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-[#6E2C66]">
+              Matching guests verify their email with a 6-digit code sent to their inbox before
+              answering.
+            </p>
           </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(survey.allowed_email_domains ?? []).map((domain) => (
-              <span
-                key={domain}
-                className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-mono font-semibold bg-white border border-purple-200 text-purple-900"
-              >
-                @{domain}
-              </span>
-            ))}
-            {(survey.allowed_emails?.length ?? 0) > 0 && (
-              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-white border border-purple-200 text-stone-700">
-                {survey.allowed_emails?.length}{' '}
-                {survey.allowed_emails?.length === 1 ? 'invited guest email' : 'invited guest emails'}
-              </span>
-            )}
+        )}
+
+        {/* Clean Hairline Access Summary */}
+        <div className="pt-4 border-t border-[#F2E7EC] space-y-2.5 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[#75666D] font-medium inline-flex items-center gap-1.5">
+              {survey.visibility === 'public' ? (
+                <Globe className="w-3.5 h-3.5 text-[#1E8E73]" />
+              ) : isPasscodePrivate ? (
+                <KeyRound className="w-3.5 h-3.5 text-[#9C4287]" />
+              ) : isEmailOtpPrivate ? (
+                <MailCheck className="w-3.5 h-3.5 text-[#9C4287]" />
+              ) : (
+                <Lock className="w-3.5 h-3.5 text-[#9C4287]" />
+              )}
+              <span>Access Audience</span>
+            </span>
+            <span
+              className={`font-bold text-right ${
+                survey.visibility === 'public' ? 'text-[#17725C]' : 'text-[#5B2360]'
+              }`}
+            >
+              {survey.visibility === 'public'
+                ? 'Anyone with link'
+                : isPasscodePrivate
+                  ? 'Passcode guests'
+                  : isEmailOtpPrivate
+                    ? 'Approved emails'
+                    : 'Registered accounts'}
+            </span>
           </div>
-          <p className="text-[11px] text-purple-800/80">
-            Matching guests verify their email with a 6-digit code sent to their inbox before answering.
-          </p>
-        </div>
-      )}
 
-      {/* Participation Rules Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 text-xs">
-        <div className="p-3 rounded-xl bg-stone-50 border border-stone-100 space-y-1">
-          <p className="text-stone-500 font-medium flex items-center gap-1.5">
-            {survey.visibility === 'public' ? (
-              <Globe className="w-3.5 h-3.5 text-sky-600" />
-            ) : isPasscodePrivate ? (
-              <KeyRound className="w-3.5 h-3.5 text-purple-600" />
-            ) : isEmailOtpPrivate ? (
-              <MailCheck className="w-3.5 h-3.5 text-purple-600" />
-            ) : (
-              <Lock className="w-3.5 h-3.5 text-purple-600" />
-            )}
-            Access Audience
-          </p>
-          <p className="font-semibold text-stone-800">
-            {survey.visibility === 'public'
-              ? 'Anyone with the link'
-              : isPasscodePrivate
-              ? 'Anyone with passcode'
-              : isEmailOtpPrivate
-              ? 'Approved emails & domains'
-              : 'Authenticated accounts only'}
-          </p>
-          <p className="text-[11px] text-stone-500">
-            {survey.visibility === 'public'
-              ? 'Open to public internet participants'
-              : isPasscodePrivate
-              ? 'Protected by a shared event passcode'
-              : isEmailOtpPrivate
-              ? 'Verified via 6-digit email OTP code'
-              : 'Respondents must log in to participate'}
-          </p>
-        </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[#75666D] font-medium inline-flex items-center gap-1.5">
+              <UserCheck className="w-3.5 h-3.5 text-[#762D46]" />
+              <span>Anonymous Answers</span>
+            </span>
+            <span className="font-bold text-[#24131A] text-right">
+              {isEmailOtpPrivate
+                ? 'Verified Guest Email'
+                : isPasscodePrivate
+                  ? 'Passcode Guest'
+                  : survey.allow_anonymous
+                    ? 'Permitted'
+                    : 'Strictly Named'}
+            </span>
+          </div>
 
-        <div className="p-3 rounded-xl bg-stone-50 border border-stone-100 space-y-1">
-          <p className="text-stone-500 font-medium flex items-center gap-1.5">
-            <UserCheck className="w-3.5 h-3.5 text-[#762D46]" />
-            Anonymous Answers
-          </p>
-          <p className="font-semibold text-stone-800">
-            {isEmailOtpPrivate
-              ? 'Verified Guest Email'
-              : isPasscodePrivate
-              ? 'Passcode Guest'
-              : survey.allow_anonymous
-              ? 'Permitted'
-              : 'Strictly Named'}
-          </p>
-          <p className="text-[11px] text-stone-500">
-            {isEmailOtpPrivate
-              ? 'Verified email recorded per submission'
-              : isPasscodePrivate
-              ? 'No user account required after passcode'
-              : survey.allow_anonymous
-              ? 'No account required to submit'
-              : 'Submissions are linked to respondent user account'}
-          </p>
-        </div>
-
-        <div className="p-3 rounded-xl bg-stone-50 border border-stone-100 space-y-1">
-          <p className="text-stone-500 font-medium flex items-center gap-1.5">
-            <ShieldCheck className="w-3.5 h-3.5 text-[#762D46]" />
-            Submission Frequency
-          </p>
-          <p className="font-semibold text-stone-800">
-            {survey.duplicate_rule === 'one_per_user'
-              ? isEmailOtpPrivate
-                ? 'One per Verified Email'
-                : 'One per User'
-              : survey.duplicate_rule === 'one_per_ip'
-              ? 'One per IP Address'
-              : 'Multiple Allowed'}
-          </p>
-          <p className="text-[11px] text-stone-500">
-            {survey.duplicate_rule === 'one_per_user'
-              ? isEmailOtpPrivate
-                ? 'Each verified email can submit once'
-                : 'Enforced on authenticated accounts'
-              : survey.duplicate_rule === 'one_per_ip'
-              ? 'Enforced on respondent network IP'
-              : 'Participants can take the survey multiple times'}
-          </p>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[#75666D] font-medium inline-flex items-center gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5 text-[#C2453B]" />
+              <span>Submission Frequency</span>
+            </span>
+            <span className="font-bold text-[#24131A] text-right">
+              {survey.duplicate_rule === 'one_per_user'
+                ? isEmailOtpPrivate
+                  ? 'One per Verified Email'
+                  : 'One per User'
+                : survey.duplicate_rule === 'one_per_ip'
+                  ? 'One per IP Address'
+                  : 'Multiple Allowed'}
+            </span>
+          </div>
         </div>
       </div>
-    </div>
+    </section>
   );
 }

@@ -33,6 +33,8 @@ import {
   Download,
   Globe,
   Lock,
+  Info,
+  Wallet,
 } from 'lucide-react';
 import { Spinner } from '@/components/ui/Spinner';
 import { Alert } from '@/components/ui/Alert';
@@ -47,6 +49,8 @@ import { HostEventCreditsModal } from '@/features/pricing/HostEventCreditsModal'
 import { scrollToFirstFormError, preventNonNumericInput, getTodayDateString } from '@/lib/utils/formValidation';
 import { getFieldClass } from '@/lib/utils/formStyles';
 import { EVENT_CATEGORIES, GLOBAL_COUNTRIES, getStatesForCountry, getCategoriesForFormat } from '@/lib/data/locations';
+
+const eventPaymentsComingSoon = process.env.NEXT_PUBLIC_EVENT_PAYMENTS_COMING_SOON !== 'false';
 
 export interface ProjectFormProps {
   mode: 'create' | 'edit';
@@ -76,11 +80,18 @@ export function ProjectForm({
   const showHostPricing = !isCreatedMode && user?.user_type === 'CUSTOMER';
   const pricingQuery = useDashboardPricing(showHostPricing);
   const pricing = pricingQuery.data?.kind === 'host' ? pricingQuery.data : undefined;
+  const locationError = pricing?.event_creation_location_error;
+  const locationNoticeId = useId();
   const requiredEventPrice = pricing?.remaining_credits === 0 && Number(pricing.pricing.event_price) > 0
     ? pricing.pricing.event_price
     : null;
-  const canSubmitCreated = isCreatedMode || (user?.user_type !== 'VENDOR' && (!showHostPricing || Boolean(pricing)));
-  const submitLabel = isCreatedMode ? 'Save Changes' : 'Create Event';
+  const paymentUnavailable = showHostPricing && eventPaymentsComingSoon && Boolean(requiredEventPrice);
+  const creditNoticeId = useId();
+  const submitNoticeId = locationError ? locationNoticeId : paymentUnavailable ? creditNoticeId : undefined;
+  const canSubmitCreated = isCreatedMode || (
+    user?.user_type !== 'VENDOR' && (!showHostPricing || Boolean(pricing && !locationError && !paymentUnavailable))
+  );
+  const submitLabel = isCreatedMode ? 'Save Changes' : paymentUnavailable && !locationError ? 'Coming Soon' : 'Create Event';
 
   const [minDate, setMinDate] = useState<string | undefined>(undefined);
 
@@ -362,7 +373,7 @@ export function ProjectForm({
   };
 
   const submitCreated = async (formData: FormData) => {
-    if (submissionInProgress.current) return;
+    if (submissionInProgress.current || paymentUnavailable) return;
     submissionInProgress.current = true;
     try {
       await onSubmit(formData, 'created');
@@ -429,100 +440,188 @@ export function ProjectForm({
 
   return (
     <div className="space-y-5 animate-fadeIn w-full pb-8">
-      {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#E9DDE1]">
-        <div className="flex items-center gap-3">
-          <BackButton
-            fallbackHref={mode === 'edit' && initialData?.id ? `/projects/${initialData.id}` : '/projects'}
-            aria-label="Go back"
-            className="w-9 h-9 rounded-xl bg-white border border-[#E9DDE1] text-stone-600 hover:text-[#762D46] hover:border-[#762D46] flex items-center justify-center transition-colors shadow-xs"
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </BackButton>
-          <div>
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#F4E5EA] text-[#762D46] mb-1">
-              {mode === 'create' && (
-                <>
-                  <Sparkles className="w-3 h-3 text-[#A84A63]" />
-                  <span>New Initiative</span>
-                </>
-              )}
-              {isDraftMode && (
-                <>
-                  <Clock className="w-3 h-3 text-amber-600" />
-                  <span className="text-amber-800">Draft Initiative</span>
-                </>
-              )}
-              {isCreatedMode && (
-                <>
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
-                  <span className="text-emerald-800">Active Event</span>
-                </>
-              )}
-            </div>
-            <h1 className="text-2xl font-bold text-[#30232A]">
-              {mode === 'create' && 'Create New Event'}
-              {isDraftMode && `Edit Draft: ${initialData?.project_name || 'Event'}`}
-              {isCreatedMode && `Edit Event: ${initialData?.project_name || 'Event'}`}
-            </h1>
-          </div>
-        </div>
+      {/* Editorial Dark Hero Header */}
+      <section className="project-workspace-hero relative rounded-3xl px-5 py-5 sm:px-6 text-white overflow-hidden">
+        <svg
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-12 -top-12 w-64 h-64 opacity-25"
+          viewBox="0 0 240 240"
+          fill="none"
+        >
+          <g className="partner-orbit-cw" style={{ transformOrigin: '120px 120px' }}>
+            <circle
+              cx="120"
+              cy="120"
+              r="96"
+              stroke="#FCE3B4"
+              strokeWidth="1.1"
+              strokeDasharray="4 6"
+            />
+            <circle cx="216" cy="120" r="3.5" fill="#FCE3B4" />
+          </g>
+          <g className="partner-orbit-ccw" style={{ transformOrigin: '120px 120px' }}>
+            <circle
+              cx="120"
+              cy="120"
+              r="68"
+              stroke="#F8D2DB"
+              strokeWidth="1"
+              strokeDasharray="28 12 8 12"
+            />
+            <circle cx="120" cy="52" r="3" fill="#F8D2DB" />
+          </g>
+          <circle cx="120" cy="120" r="36" fill="#E5A93C" fillOpacity="0.22" />
+        </svg>
 
-        <div className="flex items-center gap-2">
-          {!isCreatedMode && (
+        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <BackButton
+              fallbackHref={mode === 'edit' && initialData?.id ? `/projects/${initialData.id}` : '/projects'}
+              aria-label="Go back"
+              className="w-10 h-10 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white flex items-center justify-center transition-colors shrink-0"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </BackButton>
+            <div className="min-w-0">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-white/12 border border-white/20 text-amber-100 mb-1">
+                {mode === 'create' && (
+                  <>
+                    <Sparkles className="w-3 h-3 text-amber-200" />
+                    <span>New Initiative</span>
+                  </>
+                )}
+                {isDraftMode && (
+                  <>
+                    <Clock className="w-3 h-3 text-amber-200" />
+                    <span>Draft Initiative</span>
+                  </>
+                )}
+                {isCreatedMode && (
+                  <>
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-300" />
+                    <span className="text-emerald-100">Active Event</span>
+                  </>
+                )}
+              </div>
+              <h1 className="font-editorial text-2xl sm:text-3xl font-bold text-white tracking-tight leading-tight truncate">
+                {mode === 'create' && 'Create New Event'}
+                {isDraftMode && `Edit Draft: ${initialData?.project_name || 'Event'}`}
+                {isCreatedMode && `Edit Event: ${initialData?.project_name || 'Event'}`}
+              </h1>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            {!isCreatedMode && (
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={onSaveDraft}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white/12 hover:bg-white/22 border border-white/20 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>Save as Draft</span>
+              </button>
+            )}
             <button
               type="button"
-              disabled={isSubmitting}
-              onClick={onSaveDraft}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-[#E9DDE1] text-stone-700 hover:bg-[#F8EFF2] hover:text-[#762D46] text-xs font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+              disabled={isSubmitting || !canSubmitCreated}
+              aria-describedby={submitNoticeId}
+              onClick={handleSubmit(onSubmitCreated, handleInvalidSubmit)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white text-[#421827] hover:bg-amber-50 text-xs font-bold shadow-sm transition-colors cursor-pointer disabled:opacity-50"
             >
-              <Save className="w-3.5 h-3.5" />
-              <span>Save as Draft</span>
+              {isSubmitting ? (
+                <Spinner size="sm" />
+              ) : (
+                <CheckCircle2 className="w-3.5 h-3.5 text-[#762D46]" />
+              )}
+              <span>{submitLabel}</span>
             </button>
-          )}
+          </div>
+        </div>
+      </section>
+
+      {locationError && (
+        <div
+          id={locationNoticeId}
+          role="alert"
+          className="flex items-start gap-3 rounded-2xl border border-amber-300 border-l-4 border-l-amber-600 bg-amber-50 px-4 py-4 text-amber-950 shadow-sm sm:gap-4 sm:px-6 sm:py-5"
+        >
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-amber-100">
+            <MapPin className="size-5 text-amber-800" aria-hidden="true" />
+          </span>
+          <div>
+            <p className="text-lg font-bold leading-snug sm:text-xl">{locationError}</p>
+            <p className="mt-1 text-sm leading-relaxed text-amber-900">You can still save your event as a draft.</p>
+          </div>
+        </div>
+      )}
+      {showHostPricing && pricing && !locationError && (
+        <div id={creditNoticeId} role="note" className="workspace-card rounded-2xl overflow-hidden">
+          <div className="flex items-start gap-3 px-5 py-3.5 bg-[#FDF5F7]/85 border-l-4 border-l-[#762D46]">
+            <div className="w-7 h-7 rounded-lg bg-[#F4E5EA] text-[#762D46] flex items-center justify-center shrink-0 mt-0.5">
+              <Info className="w-4 h-4" />
+            </div>
+            <div className="text-xs">
+              <p className="font-bold text-[#2E101B]">Event credits</p>
+              <p className="text-[#6B5A62] mt-0.5 tabular-nums">
+                {pricing.remaining_credits} free {pricing.remaining_credits === 1 ? 'credit' : 'credits'} remaining.
+                {requiredEventPrice && !paymentUnavailable && ' Add event credits via Razorpay to create your next event.'}
+              </p>
+              {paymentUnavailable && (
+                <p className="mt-1 text-sm font-bold text-[#421827]">
+                  Payment options are coming soon. You can still save a draft.
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+      {showHostPricing && pricingQuery.isError && (
+        <Alert variant="warning" title="Unable to refresh event pricing">
           <button
             type="button"
-            disabled={isSubmitting || !canSubmitCreated}
-            onClick={handleSubmit(onSubmitCreated, handleInvalidSubmit)}
-            className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-[#762D46] hover:bg-[#542037] text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer disabled:opacity-50"
+            className="underline cursor-pointer"
+            onClick={() => {
+              void pricingQuery.refetch();
+            }}
           >
-            {isSubmitting ? (
-              <Spinner size="sm" />
-            ) : (
-              <CheckCircle2 className="w-3.5 h-3.5" />
-            )}
-            <span>{submitLabel}</span>
+            Try again
           </button>
-        </div>
-      </div>
+        </Alert>
+      )}
 
-      {showHostPricing && pricing && <Alert variant="info" title="Event credits" role="note">
-        {pricing.remaining_credits} free {pricing.remaining_credits === 1 ? 'credit' : 'credits'} remaining.
-        {requiredEventPrice && ' Add event credits via Razorpay to create your next event.'}
-      </Alert>}
-      {showHostPricing && pricingQuery.isError && <Alert variant="warning" title="Unable to refresh event pricing">
-        <button type="button" className="underline" onClick={() => { void pricingQuery.refetch(); }}>Try again</button>
-      </Alert>}
-
-      {/* 4-Tab Bar */}
-      <div className="bg-white rounded-2xl border border-[#E9DDE1] p-1.5 shadow-xs grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-        {formTabs.map((tab) => {
+      {/* 4-Step Frosted Segmented Stepper */}
+      <div className="workspace-card rounded-2xl p-1.5 grid grid-cols-2 lg:grid-cols-4 gap-1.5">
+        {formTabs.map((tab, idx) => {
           const isActive = activeFormTab === tab.id;
           const hasErr = tabHasError(tab.id);
+          const cleanLabel = tab.label.replace(/^\d+\.\s*/, '');
           return (
             <button
               key={tab.id}
               type="button"
               onClick={() => setActiveFormTab(tab.id)}
-              className={`px-3 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+              className={`py-2.5 px-3 sm:px-4 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-2 ${
                 isActive
-                  ? 'bg-[#762D46] text-white shadow-xs'
+                  ? 'workspace-tab-active'
                   : hasErr
                     ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                    : 'text-[#75666D] hover:bg-[#FBF7F8] hover:text-[#30232A]'
+                    : 'text-[#6B5A62] hover:bg-[#F4E5EA]/65 hover:text-[#762D46]'
               }`}
             >
-              <span className="truncate">{tab.label}</span>
+              <span
+                className={`w-5 h-5 rounded-full text-[11px] font-bold tabular-nums inline-flex items-center justify-center shrink-0 ${
+                  isActive
+                    ? 'bg-white/20 text-white'
+                    : hasErr
+                      ? 'bg-rose-100 text-rose-700'
+                      : 'bg-[#F4E5EA] text-[#762D46]'
+                }`}
+              >
+                {idx + 1}
+              </span>
+              <span className="truncate">{cleanLabel}</span>
               {hasErr && (
                 <span
                   className={`w-2 h-2 rounded-full shrink-0 ${
@@ -536,10 +635,10 @@ export function ProjectForm({
       </div>
 
       {activeError && (
-        <div className="bg-red-50 border border-red-200 text-red-800 rounded-xl p-4 flex items-start gap-3">
+        <div className="bg-red-50/95 backdrop-blur-sm border border-red-200 text-red-800 rounded-2xl p-4 flex items-start gap-3 shadow-sm">
           <AlertCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
           <div className="text-xs">
-            <span className="font-semibold block mb-0.5">Validation / Submission Error</span>
+            <span className="font-bold block mb-0.5">Validation / Submission Error</span>
             {activeError}
           </div>
         </div>
@@ -553,17 +652,21 @@ export function ProjectForm({
       >
         <div className={activeFormTab === 'basics' ? 'space-y-5' : 'hidden'}>
         {/* Section 1: Event Identity & Scope */}
-        <div className="bg-white rounded-2xl border border-[#E9DDE1] p-5 sm:p-6 shadow-xs space-y-5">
-          <div className="flex items-center gap-2.5 pb-3 border-b border-[#F8EFF2]">
-            <FolderKanban className="w-5 h-5 text-[#762D46]" />
-            <h2 className="text-base font-bold text-[#30232A]">1. Event Identity &amp; Scope</h2>
-          </div>
+        <div className="workspace-card rounded-2xl overflow-hidden">
+          <div className="h-1 bg-gradient-to-r from-[#5B2360] to-[#9C4287]" />
+          <div className="p-5 sm:p-6 space-y-5">
+            <div className="flex items-center gap-2.5 pb-3.5 border-b border-[#F2E6EB]">
+              <div className="w-8 h-8 rounded-lg bg-fuchsia-50 border border-fuchsia-100 text-[#762D46] flex items-center justify-center shrink-0">
+                <FolderKanban className="w-4 h-4" />
+              </div>
+              <h2 className="text-sm font-bold text-[#2E101B]">1. Event Identity &amp; Scope</h2>
+            </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             <div className="md:col-span-2 space-y-1.5">
               <label className="text-xs font-semibold text-[#30232A] flex items-center justify-between">
                 <span>
-                  Event Name <span className="text-rose-500 font-bold ml-1">*</span>
+                  Event Name <span className="text-rose-600 font-bold ml-0.5">*</span>
                 </span>
               </label>
               <input
@@ -580,7 +683,7 @@ export function ProjectForm({
 
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-[#30232A]">
-                Event Format {!isDraftMode && <span className="text-rose-500 font-bold ml-1">*</span>}
+                Event Format {!isDraftMode && <span className="text-rose-600 font-bold ml-0.5">*</span>}
               </label>
               <select
                 aria-invalid={Boolean(errors.event_format)}
@@ -608,7 +711,7 @@ export function ProjectForm({
 
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-[#30232A]">
-                Event Category {!isDraftMode && <span className="text-rose-500 font-bold ml-1">*</span>}
+                Event Category {!isDraftMode && <span className="text-rose-600 font-bold ml-0.5">*</span>}
               </label>
               <select
                 aria-invalid={Boolean(errors.event_category)}
@@ -629,7 +732,7 @@ export function ProjectForm({
 
             <div className="md:col-span-2 space-y-1.5">
               <label className="text-xs font-semibold text-[#30232A]">
-                Event Description <span className="text-stone-400 font-normal">(Optional)</span>
+                Event Description <span className="text-[#8E7D84] font-normal">(Optional)</span>
               </label>
               <textarea
                 rows={3}
@@ -645,7 +748,7 @@ export function ProjectForm({
 
             <div className="md:col-span-2 space-y-1.5">
               <label className="text-xs font-semibold text-[#30232A]">
-                Event Objective <span className="text-stone-400 font-normal">(Optional)</span>
+                Event Objective <span className="text-[#8E7D84] font-normal">(Optional)</span>
               </label>
               <textarea
                 rows={2}
@@ -660,7 +763,7 @@ export function ProjectForm({
             </div>
 
             {/* Event Marketplace Visibility Toggle (Public / Private) */}
-            <div className="md:col-span-2 rounded-2xl border border-[#E9DDE1] bg-[#FBF7F8] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="md:col-span-2 rounded-2xl border border-[#E8D8DF] bg-[#FCF8FA] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-start gap-3">
                 <span
                   className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
@@ -677,20 +780,20 @@ export function ProjectForm({
                 </span>
                 <div className="space-y-0.5">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <p className="text-xs sm:text-sm font-bold text-[#30232A]">
+                    <p className="text-xs sm:text-sm font-bold text-[#2E101B]">
                       Event Visibility
                     </p>
                     <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase border ${
                         watchedVisibility === 'public'
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-amber-100 text-amber-900'
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : 'bg-amber-50 text-amber-800 border-amber-200'
                       }`}
                     >
                       {watchedVisibility === 'public' ? 'Public' : 'Private'}
                     </span>
                   </div>
-                  <p className="text-xs text-[#75666D] leading-relaxed">
+                  <p className="text-xs text-[#6B5A62] leading-relaxed">
                     {watchedVisibility === 'public'
                       ? 'Visible in the Event Marketplace so Service Providers and Event Managers can discover and send enquiries.'
                       : 'Hidden from the Event Marketplace. Only vendors and partners you directly invite can view this event.'}
@@ -698,7 +801,7 @@ export function ProjectForm({
                 </div>
               </div>
 
-              <div className="inline-flex items-center rounded-xl border border-[#E9DDE1] bg-white p-1 shrink-0 self-start sm:self-center">
+              <div className="inline-flex items-center gap-1 rounded-xl border border-[#E2D0D9] bg-white p-1 shadow-xs shrink-0 self-start sm:self-center">
                 <button
                   type="button"
                   onClick={() => {
@@ -706,10 +809,10 @@ export function ProjectForm({
                       setPendingVisibility('public');
                     }
                   }}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                     watchedVisibility === 'public'
-                      ? 'bg-[#762D46] text-white shadow-xs'
-                      : 'text-[#594951] hover:bg-[#FAF0F4]'
+                      ? 'bg-gradient-to-r from-[#5B2360] to-[#762D46] text-white shadow-xs'
+                      : 'text-[#6B5A62] hover:bg-[#FAF0F4] hover:text-[#762D46]'
                   }`}
                 >
                   <Globe className="w-3.5 h-3.5" />
@@ -722,10 +825,10 @@ export function ProjectForm({
                       setPendingVisibility('private');
                     }
                   }}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                     watchedVisibility === 'private'
-                      ? 'bg-[#762D46] text-white shadow-xs'
-                      : 'text-[#594951] hover:bg-[#FAF0F4]'
+                      ? 'bg-gradient-to-r from-[#5B2360] to-[#762D46] text-white shadow-xs'
+                      : 'text-[#6B5A62] hover:bg-[#FAF0F4] hover:text-[#762D46]'
                   }`}
                 >
                   <Lock className="w-3.5 h-3.5" />
@@ -734,19 +837,24 @@ export function ProjectForm({
               </div>
             </div>
           </div>
+          </div>
         </div>
 
         {/* Section 2: Organiser & Point of Contact */}
-        <div className="bg-white rounded-2xl border border-[#E9DDE1] p-6 sm:p-8 shadow-xs space-y-6">
-          <div className="flex items-center gap-2.5 pb-4 border-b border-[#F8EFF2]">
-            <Building className="w-5 h-5 text-[#762D46]" />
-            <h2 className="text-base font-bold text-[#30232A]">2. Organiser & Point of Contact</h2>
-          </div>
+        <div className="workspace-card rounded-2xl overflow-hidden">
+          <div className="h-1 bg-gradient-to-r from-[#D95D52] to-[#E5A93C]" />
+          <div className="p-5 sm:p-6 space-y-5">
+            <div className="flex items-center gap-2.5 pb-3.5 border-b border-[#F2E6EB]">
+              <div className="w-8 h-8 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 flex items-center justify-center shrink-0">
+                <Building className="w-4 h-4" />
+              </div>
+              <h2 className="text-sm font-bold text-[#2E101B]">2. Organiser &amp; Point of Contact</h2>
+            </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-[#30232A]">
-                Organiser Name / Entity {!isDraftMode && <span className="text-rose-500 font-bold ml-1">*</span>}
+                Organiser Name / Entity {!isDraftMode && <span className="text-rose-600 font-bold ml-0.5">*</span>}
               </label>
               <input
                 type="text"
@@ -762,7 +870,7 @@ export function ProjectForm({
 
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-[#30232A]">
-                Official Email {!isDraftMode && <span className="text-rose-500 font-bold ml-1">*</span>}
+                Official Email {!isDraftMode && <span className="text-rose-600 font-bold ml-0.5">*</span>}
               </label>
               <input
                 type="email"
@@ -792,22 +900,27 @@ export function ProjectForm({
               />
             </div>
           </div>
+          </div>
         </div>
         </div>
 
         <div className={activeFormTab === 'location' ? 'space-y-5' : 'hidden'}>
         {/* Section 3: Event Location */}
-        <div className="bg-white rounded-2xl border border-[#E9DDE1] p-6 sm:p-8 shadow-xs space-y-6">
-          <div className="flex items-center gap-2.5 pb-4 border-b border-[#F8EFF2]">
-            <MapPin className="w-5 h-5 text-[#762D46]" />
-            <h2 className="text-base font-bold text-[#30232A]">3. Event Location</h2>
-          </div>
+        <div className="workspace-card rounded-2xl overflow-hidden">
+          <div className="h-1 bg-gradient-to-r from-[#762D46] to-[#B84752]" />
+          <div className="p-5 sm:p-6 space-y-5">
+            <div className="flex items-center gap-2.5 pb-3.5 border-b border-[#F2E6EB]">
+              <div className="w-8 h-8 rounded-lg bg-rose-50 border border-rose-200 text-[#762D46] flex items-center justify-center shrink-0">
+                <MapPin className="w-4 h-4" />
+              </div>
+              <h2 className="text-sm font-bold text-[#2E101B]">3. Event Location</h2>
+            </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-[#30232A]">
                 Event Country{' '}
-                <span className="text-stone-400 font-normal">
+                <span className="text-[#8E7D84] font-normal">
                   {watchedEventFormat === 'Virtual / Online' ? '(Optional)' : '(Optional at creation)'}
                 </span>
               </label>
@@ -833,7 +946,7 @@ export function ProjectForm({
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-[#30232A]">
                 Event City{' '}
-                <span className="text-stone-400 font-normal">
+                <span className="text-[#8E7D84] font-normal">
                   {watchedEventFormat === 'Virtual / Online' ? '(Optional)' : '(Optional at creation)'}
                 </span>
               </label>
@@ -851,7 +964,7 @@ export function ProjectForm({
 
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-[#30232A]">
-                Event State / Province <span className="text-stone-400 font-normal">(Optional)</span>
+                Event State / Province <span className="text-[#8E7D84] font-normal">(Optional)</span>
               </label>
               {eventStates.length > 0 ? (
                 <select
@@ -877,7 +990,7 @@ export function ProjectForm({
 
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-[#30232A]">
-                Locality / Specific Venue Area <span className="text-stone-400 font-normal">(Optional)</span>
+                Locality / Specific Venue Area <span className="text-[#8E7D84] font-normal">(Optional)</span>
               </label>
               <input
                 type="text"
@@ -887,26 +1000,31 @@ export function ProjectForm({
               />
             </div>
           </div>
+          </div>
         </div>
 
         {/* Section 4: Event Timeline & Scope */}
-        <div className="bg-white rounded-2xl border border-[#E9DDE1] p-6 sm:p-8 shadow-xs space-y-6">
-          <div className="flex items-center gap-2.5 pb-4 border-b border-[#F8EFF2]">
-            <Calendar className="w-5 h-5 text-[#762D46]" />
-            <h2 className="text-base font-bold text-[#30232A]">4. Event Timeline & Scope</h2>
-          </div>
+        <div className="workspace-card rounded-2xl overflow-hidden">
+          <div className="h-1 bg-gradient-to-r from-[#5B2360] to-[#762D46]" />
+          <div className="p-5 sm:p-6 space-y-5">
+            <div className="flex items-center gap-2.5 pb-3.5 border-b border-[#F2E6EB]">
+              <div className="w-8 h-8 rounded-lg bg-[#F4E5EA] border border-[#E7CFD9] text-[#762D46] flex items-center justify-center shrink-0">
+                <Calendar className="w-4 h-4" />
+              </div>
+              <h2 className="text-sm font-bold text-[#2E101B]">4. Event Timeline &amp; Scope</h2>
+            </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-[#30232A]">
-                Proposed Event Date <span className="text-stone-400 font-normal">(Optional)</span>
+                Proposed Event Date <span className="text-[#8E7D84] font-normal">(Optional)</span>
               </label>
               <input
                 type="date"
                 min={mode === 'create' ? minDate : undefined}
                 aria-invalid={Boolean(errors.proposed_date)}
                 {...register('proposed_date')}
-                className={getFieldClass(Boolean(errors.proposed_date), 'text-xs sm:text-sm')}
+                className={getFieldClass(Boolean(errors.proposed_date), 'text-xs sm:text-sm tabular-nums')}
               />
               {errors.proposed_date && (
                 <p className="text-xs text-rose-600 font-medium mt-1 leading-tight">{errors.proposed_date.message}</p>
@@ -915,14 +1033,14 @@ export function ProjectForm({
 
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-[#30232A]">
-                Event End Date <span className="text-stone-400 font-normal">(Optional)</span>
+                Event End Date <span className="text-[#8E7D84] font-normal">(Optional)</span>
               </label>
               <input
                 type="date"
                 min={watch('proposed_date') || (mode === 'create' ? minDate : undefined)}
                 aria-invalid={Boolean(errors.event_end_date)}
                 {...register('event_end_date')}
-                className={getFieldClass(Boolean(errors.event_end_date), 'text-xs sm:text-sm')}
+                className={getFieldClass(Boolean(errors.event_end_date), 'text-xs sm:text-sm tabular-nums')}
               />
               {errors.event_end_date && (
                 <p className="text-xs text-rose-600 font-medium mt-1 leading-tight">{errors.event_end_date.message}</p>
@@ -931,7 +1049,7 @@ export function ProjectForm({
 
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-[#30232A]">
-                Duration <span className="text-stone-400 font-normal">(Optional)</span>
+                Duration <span className="text-[#8E7D84] font-normal">(Optional)</span>
               </label>
               <input
                 type="text"
@@ -943,7 +1061,7 @@ export function ProjectForm({
 
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-[#30232A]">
-                Expected Attendance <span className="text-stone-400 font-normal">(Optional)</span>
+                Expected Attendance <span className="text-[#8E7D84] font-normal">(Optional)</span>
               </label>
               <input
                 type="number"
@@ -953,16 +1071,16 @@ export function ProjectForm({
                 aria-invalid={Boolean(errors.expected_attendance)}
                 onKeyDown={(e) => preventNonNumericInput(e, false)}
                 {...register('expected_attendance')}
-                className={getFieldClass(Boolean(errors.expected_attendance), 'text-xs sm:text-sm')}
+                className={getFieldClass(Boolean(errors.expected_attendance), 'text-xs sm:text-sm tabular-nums')}
               />
               {errors.expected_attendance && (
                 <p className="text-xs text-rose-600 font-medium mt-1 leading-tight">{errors.expected_attendance.message}</p>
               )}
             </div>
 
-            <div className="md:col-span-3 space-y-1.5">
+            <div className="sm:col-span-2 lg:col-span-3 space-y-1.5">
               <label className="text-xs font-semibold text-[#30232A]">
-                Target Audience <span className="text-stone-400 font-normal">(Optional)</span>
+                Target Audience <span className="text-[#8E7D84] font-normal">(Optional)</span>
               </label>
               <textarea
                 rows={2}
@@ -972,23 +1090,28 @@ export function ProjectForm({
               />
             </div>
           </div>
+          </div>
         </div>
         </div>
 
         <div className={activeFormTab === 'budget' ? 'space-y-5' : 'hidden'}>
         {/* Section 5: Budget & Required Services */}
-        <div className="bg-white rounded-2xl border border-[#E9DDE1] p-6 sm:p-8 shadow-xs space-y-6">
-          <div className="flex items-center gap-2.5 pb-4 border-b border-[#F8EFF2]">
-            <FolderKanban className="w-5 h-5 text-[#762D46]" />
-            <h2 className="text-base font-bold text-[#30232A]">5. Budget & Required Services</h2>
-          </div>
+        <div className="workspace-card rounded-2xl overflow-hidden">
+          <div className="h-1 bg-gradient-to-r from-[#1E8E73] via-[#762D46] to-[#E5A93C]" />
+          <div className="p-5 sm:p-6 space-y-6">
+            <div className="flex items-center gap-2.5 pb-3.5 border-b border-[#F2E6EB]">
+              <div className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0">
+                <Wallet className="w-4 h-4" />
+              </div>
+              <h2 className="text-sm font-bold text-[#2E101B]">5. Budget &amp; Required Services</h2>
+            </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-[#30232A]">Currency</label>
               <select
                 {...register('currency')}
-                className={getFieldClass(false, 'text-xs sm:text-sm')}
+                className={getFieldClass(false, 'text-xs sm:text-sm font-semibold cursor-pointer')}
               >
                 <option value="USD">USD ($)</option>
                 <option value="EUR">EUR (€)</option>
@@ -1000,11 +1123,11 @@ export function ProjectForm({
               </select>
             </div>
 
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
                 <label className="text-xs font-semibold text-[#30232A]">
                   {isExactBudget ? 'Exact Budget' : 'Estimated Budget Range'}{' '}
-                  <span className="text-stone-400 font-normal">(Optional)</span>
+                  <span className="text-[#8E7D84] font-normal">(Optional)</span>
                 </label>
                 <label className="inline-flex items-center gap-1.5 cursor-pointer text-xs text-[#762D46] font-medium hover:underline select-none">
                   <input
@@ -1026,12 +1149,12 @@ export function ProjectForm({
                     aria-invalid={Boolean(errors.budget_min)}
                     onKeyDown={(e) => preventNonNumericInput(e, false)}
                     {...register('budget_min')}
-                    className={getFieldClass(Boolean(errors.budget_min), 'text-xs sm:text-sm')}
+                    className={getFieldClass(Boolean(errors.budget_min), 'text-xs sm:text-sm tabular-nums')}
                   />
                   {errors.budget_min && (
                     <p className="text-xs text-rose-600 font-medium mt-1 leading-tight">{errors.budget_min.message}</p>
                   )}
-                  <p className="text-[11px] text-stone-400">Fixed target budget for this project</p>
+                  <p className="text-[11px] text-[#75666D]">Fixed target budget for this project</p>
                 </div>
               ) : (
                 <div className="space-y-1.5">
@@ -1045,7 +1168,7 @@ export function ProjectForm({
                         aria-invalid={Boolean(errors.budget_min)}
                         onKeyDown={(e) => preventNonNumericInput(e, false)}
                         {...register('budget_min')}
-                        className={getFieldClass(Boolean(errors.budget_min), 'text-xs sm:text-sm')}
+                        className={getFieldClass(Boolean(errors.budget_min), 'text-xs sm:text-sm tabular-nums')}
                       />
                     </div>
                     <div>
@@ -1057,7 +1180,7 @@ export function ProjectForm({
                         aria-invalid={Boolean(errors.budget_max)}
                         onKeyDown={(e) => preventNonNumericInput(e, false)}
                         {...register('budget_max')}
-                        className={getFieldClass(Boolean(errors.budget_max), 'text-xs sm:text-sm')}
+                        className={getFieldClass(Boolean(errors.budget_max), 'text-xs sm:text-sm tabular-nums')}
                       />
                     </div>
                   </div>
@@ -1067,7 +1190,7 @@ export function ProjectForm({
                   {errors.budget_max && (
                     <p className="text-xs text-rose-600 font-medium mt-1 leading-tight">{errors.budget_max.message}</p>
                   )}
-                  <p className="text-[11px] text-stone-400">Enter both minimum and maximum boundaries for range</p>
+                  <p className="text-[11px] text-[#75666D]">Enter both minimum and maximum boundaries for range</p>
                 </div>
               )}
             </div>
@@ -1107,10 +1230,10 @@ export function ProjectForm({
                         key={svc}
                         type="button"
                         onClick={() => handleServiceToggle(svc)}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-all cursor-pointer ${
+                        className={`px-3.5 py-2 rounded-full text-xs font-semibold border transition-all cursor-pointer ${
                           isSelected
-                            ? 'bg-[#762D46] text-white border-[#762D46] shadow-xs'
-                            : 'bg-[#FBF7F8] text-stone-600 border-[#E9DDE1] hover:bg-[#F4E5EA]/40'
+                            ? 'workspace-tab-active border-transparent'
+                            : 'bg-[#FCF8FA] text-[#4E3B44] border-[#E2D0D9] hover:border-[#762D46] hover:text-[#762D46]'
                         }`}
                       >
                         {svc}
@@ -1121,21 +1244,26 @@ export function ProjectForm({
               )}
             </div>
           </div>
+          </div>
         </div>
         </div>
 
         <div className={activeFormTab === 'research' ? 'space-y-5' : 'hidden'}>
         {/* Section 6: Research & Audience Intelligence */}
-        <div className="bg-white rounded-2xl border border-[#E9DDE1] p-6 sm:p-8 shadow-xs space-y-6">
-          <div className="flex items-center gap-2.5 pb-4 border-b border-[#F8EFF2]">
-            <FileText className="w-5 h-5 text-[#762D46]" />
-            <h2 className="text-base font-bold text-[#30232A]">6. Research & Audience Intelligence</h2>
-          </div>
+        <div className="workspace-card rounded-2xl overflow-hidden">
+          <div className="h-1 bg-gradient-to-r from-[#5B2360] to-[#9C4287]" />
+          <div className="p-5 sm:p-6 space-y-5">
+            <div className="flex items-center gap-2.5 pb-3.5 border-b border-[#F2E6EB]">
+              <div className="w-8 h-8 rounded-lg bg-fuchsia-50 border border-fuchsia-100 text-[#762D46] flex items-center justify-center shrink-0">
+                <FileText className="w-4 h-4" />
+              </div>
+              <h2 className="text-sm font-bold text-[#2E101B]">6. Research &amp; Audience Intelligence</h2>
+            </div>
 
-          <div className="space-y-6">
+          <div className="space-y-5">
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-[#30232A]">
-                Research Objective <span className="text-stone-400 font-normal">(Optional)</span>
+                Research Objective <span className="text-[#8E7D84] font-normal">(Optional)</span>
               </label>
               <textarea
                 rows={3}
@@ -1149,19 +1277,24 @@ export function ProjectForm({
               )}
             </div>
           </div>
+          </div>
         </div>
 
         {/* Section 7: Supporting Documents */}
-        <div className="bg-white rounded-2xl border border-[#E9DDE1] p-6 sm:p-8 shadow-xs space-y-6">
-          <div className="flex items-center gap-2.5 pb-4 border-b border-[#F8EFF2]">
-            <Upload className="w-5 h-5 text-[#762D46]" />
-            <h2 className="text-base font-bold text-[#30232A]">7. Supporting Documents</h2>
-          </div>
+        <div className="workspace-card rounded-2xl overflow-hidden">
+          <div className="h-1 bg-gradient-to-r from-[#762D46] to-[#E5A93C]" />
+          <div className="p-5 sm:p-6 space-y-5">
+            <div className="flex items-center gap-2.5 pb-3.5 border-b border-[#F2E6EB]">
+              <div className="w-8 h-8 rounded-lg bg-[#F4E5EA] border border-[#E7CFD9] text-[#762D46] flex items-center justify-center shrink-0">
+                <Upload className="w-4 h-4" />
+              </div>
+              <h2 className="text-sm font-bold text-[#2E101B]">7. Supporting Documents</h2>
+            </div>
 
           <div className="space-y-4">
             {/* Existing Documents List (Edit Mode) */}
             {mode === 'edit' && existingDocuments.length > 0 && (
-              <div className="space-y-2 pb-4 border-b border-[#F8EFF2]">
+              <div className="space-y-2 pb-4 border-b border-[#F2E6EB]">
                 <p className="text-xs font-semibold text-[#30232A]">
                   Existing Uploaded Documents ({existingDocuments.length})
                 </p>
@@ -1169,15 +1302,15 @@ export function ProjectForm({
                   {existingDocuments.map((doc) => (
                     <div
                       key={doc.id}
-                      className="p-3 bg-[#FBF7F8] border border-[#E9DDE1] rounded-xl flex items-center justify-between text-xs"
+                      className="p-3 bg-[#FCF8FA] border border-[#E8D8DF] rounded-xl flex items-center justify-between text-xs"
                     >
                       <div className="flex items-center gap-2.5 truncate mr-2">
                         <FileText className="w-4 h-4 text-[#762D46] shrink-0" />
                         <div className="truncate">
-                          <p className="font-semibold text-[#30232A] truncate">
+                          <p className="font-semibold text-[#2E101B] truncate">
                             {doc.original_filename}
                           </p>
-                          <p className="text-[10px] text-[#75666D]">
+                          <p className="text-[10px] text-[#75666D] tabular-nums">
                             {(doc.file_size / 1024).toFixed(0)} KB &bull;{' '}
                             {new Date(doc.uploaded_at).toLocaleDateString()}
                           </p>
@@ -1190,7 +1323,7 @@ export function ProjectForm({
                             href={doc.file}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="p-1.5 text-stone-600 hover:text-[#762D46] hover:bg-[#F4E5EA] rounded-md transition-colors"
+                            className="p-1.5 text-stone-600 hover:text-[#762D46] hover:bg-[#F4E5EA] rounded-lg transition-colors"
                             title="Download / View document"
                           >
                             <Download className="w-3.5 h-3.5" />
@@ -1206,7 +1339,7 @@ export function ProjectForm({
                                 filename: doc.original_filename,
                               })
                             }
-                            className="p-1.5 text-stone-400 hover:text-red-600 hover:bg-red-50 rounded-md transition-colors cursor-pointer disabled:opacity-50"
+                            className="p-1.5 text-stone-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
                             title="Delete this document"
                           >
                             {deletingDocId === doc.id ? (
@@ -1224,17 +1357,17 @@ export function ProjectForm({
             )}
 
             {/* Upload Zone for New Documents */}
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <label className="text-xs font-semibold text-[#30232A]">
                 {mode === 'edit' && existingDocuments.length > 0
                   ? 'Add New Supporting Files'
                   : 'Supporting Document Files'}{' '}
-                <span className="text-stone-400 font-normal">
+                <span className="text-[#8E7D84] font-normal">
                   (Max 10 MB per file, PDF, Word, Excel, Images)
                 </span>
               </label>
 
-              <div className="border-2 border-dashed border-[#E9DDE1] hover:border-[#762D46] rounded-2xl p-6 text-center bg-[#FBF7F8] hover:bg-[#F4E5EA]/20 transition-all cursor-pointer relative">
+              <div className="border-2 border-dashed border-[#DFC7D2] hover:border-[#762D46] rounded-2xl py-9 px-6 text-center bg-[#FCF8FA] hover:bg-[#FAF0F4]/70 transition-all cursor-pointer relative">
                 <input
                   type="file"
                   multiple
@@ -1242,13 +1375,13 @@ export function ProjectForm({
                   className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
                 />
                 <div className="flex flex-col items-center justify-center pointer-events-none">
-                  <div className="w-10 h-10 rounded-full bg-[#F4E5EA] flex items-center justify-center text-[#762D46] mb-2">
+                  <div className="w-11 h-11 rounded-2xl bg-[#F4E5EA] flex items-center justify-center text-[#762D46] mb-3 shadow-xs">
                     <Upload className="w-5 h-5" />
                   </div>
-                  <p className="text-xs font-semibold text-[#30232A]">
-                    Click to browse or drag & drop files here
+                  <p className="text-xs font-bold text-[#2E101B]">
+                    Click to browse or drag &amp; drop files here
                   </p>
-                  <p className="text-[11px] text-[#75666D] mt-0.5">
+                  <p className="text-[11px] text-[#75666D] mt-1">
                     Supporting concept notes, budgets, venue specs, or questionnaire models
                   </p>
                 </div>
@@ -1267,19 +1400,19 @@ export function ProjectForm({
                   {files.map((file, idx) => (
                     <div
                       key={idx}
-                      className="p-2.5 bg-[#FBF7F8] border border-[#E9DDE1] rounded-xl flex items-center justify-between text-xs"
+                      className="p-2.5 bg-[#FCF8FA] border border-[#E8D8DF] rounded-xl flex items-center justify-between text-xs"
                     >
                       <div className="flex items-center gap-2 truncate mr-2">
                         <FileText className="w-4 h-4 text-[#762D46] shrink-0" />
-                        <span className="truncate text-[#30232A] font-medium">{file.name}</span>
-                        <span className="text-[10px] text-stone-400 shrink-0">
+                        <span className="truncate text-[#2E101B] font-medium">{file.name}</span>
+                        <span className="text-[10px] text-[#75666D] tabular-nums shrink-0">
                           ({(file.size / 1024).toFixed(0)} KB)
                         </span>
                       </div>
                       <button
                         type="button"
                         onClick={() => removeFile(idx)}
-                        className="text-stone-400 hover:text-red-600 p-1 rounded transition-colors cursor-pointer"
+                        className="text-stone-400 hover:text-red-600 p-1 rounded-lg transition-colors cursor-pointer"
                         title="Remove file"
                       >
                         <X className="w-3.5 h-3.5" />
@@ -1290,17 +1423,18 @@ export function ProjectForm({
               </div>
             )}
           </div>
+          </div>
         </div>
         </div>
 
-        {/* Bottom Actions & Tab Navigation */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+        {/* Frosted Bottom Actions & Tab Navigation */}
+        <div className="workspace-card rounded-2xl px-5 py-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             {activeTabIdx > 0 && (
               <button
                 type="button"
                 onClick={() => setActiveFormTab(formTabs[activeTabIdx - 1].id)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-[#E9DDE1] text-stone-700 hover:bg-[#F8EFF2] text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-[#E2D0D9] text-[#30232A] hover:bg-[#FAF0F4] text-xs font-semibold transition-colors cursor-pointer"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>Previous</span>
@@ -1310,7 +1444,7 @@ export function ProjectForm({
               <button
                 type="button"
                 onClick={() => setActiveFormTab(formTabs[activeTabIdx + 1].id)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-[#E9DDE1] text-[#762D46] hover:bg-[#F8EFF2] text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#FAF0F4] hover:bg-[#F3E0E8] border border-[#E2C5D2] text-[#762D46] text-xs font-bold transition-colors cursor-pointer"
               >
                 <span>Next: {formTabs[activeTabIdx + 1].label.replace(/^\d+\.\s*/, '')}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -1318,10 +1452,10 @@ export function ProjectForm({
             )}
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <BackButton
               fallbackHref={mode === 'edit' && initialData?.id ? `/projects/${initialData.id}` : '/projects'}
-              className="px-4 py-2.5 rounded-xl bg-white border border-[#E9DDE1] text-stone-700 hover:bg-stone-50 text-xs font-semibold shadow-xs transition-colors"
+              className="px-4 py-2 rounded-xl bg-white border border-[#E2D0D9] text-[#5F4F56] hover:bg-stone-50 text-xs font-semibold transition-colors"
             >
               Cancel
             </BackButton>
@@ -1330,7 +1464,7 @@ export function ProjectForm({
                 type="button"
                 disabled={isSubmitting}
                 onClick={onSaveDraft}
-                className="px-4 py-2.5 rounded-xl bg-white border border-[#E9DDE1] text-stone-700 hover:bg-[#F8EFF2] hover:text-[#762D46] text-xs font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+                className="px-4 py-2 rounded-xl bg-white border border-[#E2D0D9] text-[#30232A] hover:bg-[#FAF0F4] hover:text-[#762D46] text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
               >
                 Save as Draft
               </button>
@@ -1338,13 +1472,14 @@ export function ProjectForm({
             <button
               type="button"
               disabled={isSubmitting || !canSubmitCreated}
+              aria-describedby={submitNoticeId}
               onClick={handleSubmit(onSubmitCreated, handleInvalidSubmit)}
-              className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-[#762D46] hover:bg-[#542037] text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer disabled:opacity-50"
+              className="workspace-cta-primary inline-flex items-center gap-2 px-5 py-2 rounded-xl text-white text-xs font-bold shadow-sm cursor-pointer disabled:opacity-50"
             >
               {isSubmitting ? (
                 <Spinner size="sm" />
               ) : (
-                <CheckCircle2 className="w-4 h-4" />
+                <CheckCircle2 className="w-3.5 h-3.5" />
               )}
               <span>{submitLabel}</span>
             </button>
@@ -1505,7 +1640,7 @@ export function ProjectForm({
       />
 
       <HostEventCreditsModal
-        open={Boolean(checkout)}
+        open={!eventPaymentsComingSoon && Boolean(checkout)}
         unitPrice={checkout?.price ?? '0'}
         onClose={() => setCheckout(null)}
         onSuccess={async () => {

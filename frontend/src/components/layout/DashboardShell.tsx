@@ -61,7 +61,7 @@ function DashboardShellContent({ children }: { children: React.ReactNode }) {
         <div className="flex flex-1 min-h-0 overflow-hidden">
           <Suspense
             fallback={
-              <aside className="hidden lg:flex w-64 bg-[#421827] border-r border-[#5C2337] h-full shrink-0" />
+              <aside className="hidden lg:flex w-64 sidebar-botanical-shell border-r border-[#5C2337] h-full shrink-0" />
             }
           >
             <DashboardSidebar isOpen={mobileMenuOpen} onClose={() => setMobileMenuOpen(false)} />

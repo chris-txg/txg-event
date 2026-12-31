@@ -5,14 +5,9 @@ import {
   Send,
   Lock,
   CheckCircle2,
-  AlertCircle,
-  Clock,
   CreditCard,
-  AlertTriangle,
-  Sparkles,
   Gift,
   Check,
-  Tag,
   Ticket,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -40,6 +35,8 @@ export interface SurveyPublishSectionProps {
   onSurveyUpdated?: () => void;
   onNavigateToAnalytics?: () => void;
 }
+
+const surveyPaymentsComingSoon = process.env.NEXT_PUBLIC_SURVEY_PAYMENTS_COMING_SOON !== 'false';
 
 export function SurveyPublishSection({
   survey,
@@ -154,6 +151,11 @@ export function SurveyPublishSection({
 
   // Handle Paid Tier Razorpay Order Creation
   const initiatePaymentOrder = async (pricingCode?: string) => {
+    if (surveyPaymentsComingSoon) {
+      setErrorMessage('Paid survey publishing is coming soon.');
+      return;
+    }
+
     setErrorMessage(null);
     setSuccessMessage(null);
     setProcessingPlanCode(pricingCode || 'paid');
@@ -219,32 +221,53 @@ export function SurveyPublishSection({
         });
   };
 
+  // Sort dynamic plans so featured Paid Standard Plan appears first (7/12) and Free Tier second (5/12)
+  const sortedPricingOptions = pricingOptions
+    ? [...pricingOptions].sort((a, b) => {
+        const aFree = a.is_free || Number(a.price) === 0;
+        const bFree = b.is_free || Number(b.price) === 0;
+        if (aFree === bFree) return 0;
+        return aFree ? 1 : -1;
+      })
+    : [];
+
+  const scrollToQuestions = () => {
+    const el = document.getElementById('survey-questions');
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
   return (
-    <div className="bg-white rounded-2xl border border-[#E9DDE1] p-6 shadow-xs space-y-6 text-left">
+    <section className="services-reveal-3 vendor-elevated-surface rounded-3xl overflow-hidden text-left">
+      <div className="h-1.5 w-full bg-gradient-to-r from-[#762D46] via-[#D95D52] to-[#E5A93C]" />
+
       {/* Section Header */}
-      <div className="flex items-center justify-between pb-4 border-b border-[#F8EFF2]">
-        <div className="flex items-center gap-3">
+      <div className="px-6 sm:px-7 py-5 border-b border-[#F2E7EC] flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3.5">
           <div
-            className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+            className={`w-11 h-11 rounded-2xl border flex items-center justify-center shrink-0 shadow-xs ${
               isPublished
-                ? 'bg-emerald-100 text-emerald-800'
+                ? 'bg-gradient-to-br from-[#E9F7F3] to-[#D6F1E9] border-[#BFE6DC] text-[#17725C]'
                 : isClosed
-                ? 'bg-stone-100 text-stone-700'
-                : 'bg-amber-100 text-amber-800'
+                  ? 'bg-[#F5F2F4] border-[#E5DCE1] text-[#68555E]'
+                  : 'bg-gradient-to-br from-[#FEF5E2] to-[#FCE9C2] border-[#F2D59B] text-[#A86A14]'
             }`}
           >
             {isPublished ? (
-              <Send className="w-5 h-5 text-emerald-700" />
+              <Send className="w-5 h-5" />
             ) : isClosed ? (
-              <Lock className="w-5 h-5 text-stone-600" />
+              <Lock className="w-5 h-5" />
             ) : (
-              <Clock className="w-5 h-5 text-amber-700" />
+              <Send className="w-5 h-5" />
             )}
           </div>
           <div>
-            <h2 className="text-base font-bold text-[#30232A]">Publishing & Lifecycle</h2>
-            <p className="text-xs text-stone-500">
-              Control survey availability, pricing tiers, and response collection
+            <h2 className="text-base font-extrabold text-[#24131A] tracking-tight">
+              Publishing &amp; Lifecycle
+            </h2>
+            <p className="text-xs text-[#75666D]">
+              Control survey availability, pricing tiers, promo codes, and response collection.
             </p>
           </div>
         </div>
@@ -252,479 +275,650 @@ export function SurveyPublishSection({
         {/* Status Badge */}
         <div>
           {isPublished && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              Published & Active
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-[#E9F7F3] text-[#17725C] border border-[#BFE6DC]">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#1E8E73] animate-pulse" />
+              Published &amp; Active
             </span>
           )}
           {isClosed && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-stone-100 text-stone-700 border border-stone-200">
-              <span className="w-2 h-2 rounded-full bg-stone-400" />
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-[#F4F1F3] text-[#68555E] border border-[#E5DCE1]">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#9A858F]" />
               Closed
             </span>
           )}
           {isDraft && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">
-              <span className="w-2 h-2 rounded-full bg-amber-500" />
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-[#FEF6E6] text-[#9E6514] border border-[#F2D59B]">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#E5A93C]" />
               Draft (Unpublished)
             </span>
           )}
         </div>
       </div>
 
-      {/* Draft State Card & Pricing Options */}
-      {isDraft && (
-        <div className="space-y-5">
-          <div className="p-4 rounded-xl bg-amber-50/70 border border-amber-200/80 text-xs text-amber-900 space-y-2 leading-relaxed">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 font-bold text-sm text-amber-950">
-                <AlertCircle className="w-4 h-4 text-amber-700 shrink-0" />
-                <span>Survey is in Draft Mode</span>
-              </div>
-              {hasQuestions ? (
-                <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-800 bg-emerald-100/80 px-2.5 py-0.5 rounded-full">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                  {survey.questions.length} Question{survey.questions.length === 1 ? '' : 's'} Configured
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 text-xs font-semibold text-rose-800 bg-rose-100/80 px-2.5 py-0.5 rounded-full">
-                  <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
-                  No Questions Added Yet
-                </span>
-              )}
-            </div>
-            <p>
-              Respondents cannot access or submit answers until this survey is published. Once
-              published, the public share link becomes active immediately.
-            </p>
-          </div>
-
-          {!hasQuestions && (
-            <p className="text-xs text-rose-600 font-medium flex items-center gap-1">
-              <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-              <span>You must add at least one question below before this survey can be published.</span>
-            </p>
-          )}
-
-          {/* If already paid */}
-          {survey.is_paid ? (
-            <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex items-center justify-between">
-              <div className="space-y-1">
-                <p className="font-bold flex items-center gap-1.5 text-emerald-950">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                  Publishing Fee Paid
-                </p>
-                <p className="text-emerald-800">
-                  Your publishing activation is confirmed. Click below to make this survey live.
-                </p>
-              </div>
-              <Button
-                onClick={() =>
-                  setPendingPublish({
-                    label: 'Publish this survey now? Once live, respondents with the share link can submit responses.',
-                  })
-                }
-                disabled={!hasQuestions || publishMutation.isPending}
-                isLoading={publishMutation.isPending}
-                className="px-5 shrink-0"
-              >
-                <Send className="w-4 h-4 mr-2" />
-                Publish Survey Now
-              </Button>
-            </div>
-          ) : (
-            /* Pricing Tier Selection Grid */
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold text-[#30232A] flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-[#762D46]" />
-                  <span>Select Publishing Tier</span>
-                </h3>
-                <span className="text-xs text-stone-500">Choose a plan to publish your survey</span>
-              </div>
-
-              {/* Coupon Code Input Box */}
-              <div className="bg-[#FAF5F7] border border-[#E9DDE1] rounded-xl p-3.5 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-[#421827] flex items-center gap-1.5">
-                    <Ticket className="w-3.5 h-3.5 text-[#762D46]" />
-                    Have a promo or coupon code?
+      <div className="p-6 sm:p-7 space-y-5">
+        {/* Draft State Card & Pricing Options */}
+        {isDraft && (
+          <div className="space-y-5">
+            {!hasQuestions && (
+              <div className="rounded-2xl px-4 py-2.5 bg-gradient-to-r from-[#FFF6F4] via-[#FFF9F7] to-white border border-[#F3CBC1] flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div className="flex items-center gap-2.5 text-[#A6352C] font-semibold">
+                  <span className="w-6 h-6 rounded-lg bg-[#FDE7E2] text-[#C2453B] flex items-center justify-center shrink-0">
+                    <Lock className="w-3.5 h-3.5" />
                   </span>
-                  <span className="text-[10px] text-stone-400 font-medium">
-                    Try &apos;LAUNCH50&apos; or &apos;VIPFREE&apos;
-                  </span>
+                  <span>Add at least one question above to unlock publishing.</span>
                 </div>
+                <button
+                  type="button"
+                  onClick={scrollToQuestions}
+                  className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-[#C2453B] hover:bg-[#A6352C] text-white font-bold text-[11px] shrink-0 transition-colors cursor-pointer"
+                >
+                  <span>↑ Add Question</span>
+                </button>
+              </div>
+            )}
 
-                {validatedCoupon ? (
-                  <div className="flex items-center justify-between p-2.5 bg-emerald-50 border border-emerald-200 rounded-lg text-xs">
-                    <div className="flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                      <div>
-                        <span className="font-bold text-emerald-950">
-                          Coupon &apos;{validatedCoupon.coupon_code}&apos; Applied!
-                        </span>
-                        <p className="text-[11px] text-emerald-800">
-                          {validatedCoupon.discount_type === 'PERCENTAGE'
-                            ? `${validatedCoupon.discount_value}% Discount`
-                            : `₹${validatedCoupon.discount_value} Discount`}
-                          {' — '}
-                          Payable: ₹{validatedCoupon.final_price}
-                        </p>
-                      </div>
-                    </div>
-                    <button
-                      onClick={handleRemoveCoupon}
-                      className="text-xs font-bold text-emerald-800 hover:text-emerald-950 underline ml-3 cursor-pointer"
-                    >
-                      Remove
-                    </button>
+            {/* If already paid */}
+            {survey.is_paid ? (
+              <div className="p-5 rounded-2xl bg-gradient-to-r from-[#ECF9F4] via-[#F2FBF8] to-[#FFFDFB] border border-[#BDE5DA] text-xs text-[#17725C] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <p className="font-extrabold flex items-center gap-1.5 text-sm text-[#125645]">
+                    <CheckCircle2 className="w-4 h-4 text-[#1E8E73]" />
+                    Publishing Fee Paid
+                  </p>
+                  <p className="text-[#2B6E5C]">
+                    Your publishing activation is confirmed. Click below to make this survey live.
+                  </p>
+                </div>
+                <Button
+                  onClick={() =>
+                    setPendingPublish({
+                      label:
+                        'Publish this survey now? Once live, respondents with the share link can submit responses.',
+                    })
+                  }
+                  disabled={!hasQuestions || publishMutation.isPending}
+                  isLoading={publishMutation.isPending}
+                  className="vendor-cta-primary rounded-xl px-5 shrink-0"
+                >
+                  <Send className="w-4 h-4 mr-2" />
+                  Publish Survey Now
+                </Button>
+              </div>
+            ) : (
+              /* Pricing Tier Selection Grid + Bottom Promo Bar */
+              <div className="space-y-5">
+                {isLoadingPricing ? (
+                  <div className="p-8 flex items-center justify-center">
+                    <Spinner size="md" />
+                    <span className="text-xs text-[#75666D] ml-2">
+                      Loading available publishing plans...
+                    </span>
                   </div>
                 ) : (
-                  <form onSubmit={handleApplyCoupon} className="space-y-1.5" noValidate>
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        value={couponInput}
-                        maxLength={30}
-                        onChange={(e) => {
-                          setCouponInput(e.target.value.toUpperCase());
-                          if (couponError) setCouponError(null);
-                        }}
-                        placeholder="Enter code (e.g. LAUNCH50)"
-                        aria-invalid={Boolean(couponError)}
-                        className={`flex-1 px-3 py-1.5 text-xs font-mono uppercase rounded-lg transition-all focus:outline-none ${
-                          couponError
-                            ? 'border border-rose-500 ring-2 ring-rose-500/20 bg-rose-50/20 text-rose-900'
-                            : 'bg-white border border-[#E9DDE1] focus:ring-1 focus:ring-[#762D46]'
-                        }`}
-                      />
-                      <button
-                        type="submit"
-                        disabled={validateCouponMutation.isPending || !couponInput.trim()}
-                        className="px-4 py-1.5 text-xs font-bold text-white bg-[#762D46] hover:bg-[#542037] disabled:opacity-50 rounded-lg transition-all cursor-pointer"
-                      >
-                        {validateCouponMutation.isPending ? 'Checking...' : 'Apply'}
-                      </button>
-                    </div>
-                    {couponError && (
-                      <p className="text-xs text-rose-600 font-medium leading-tight">
-                        {couponError}
-                      </p>
-                    )}
-                  </form>
-                )}
-              </div>
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+                    {/* Dynamic Pricing Plans from Backend */}
+                    {sortedPricingOptions.length > 0 ? (
+                      sortedPricingOptions.map((plan: SurveyPricingOption) => {
+                        const isFreePlan = plan.is_free || Number(plan.price) === 0;
+                        const hasFreeCredit =
+                          isFreePlan &&
+                          (plan.user_remaining_count === undefined ||
+                            plan.user_remaining_count === null ||
+                            plan.user_remaining_count > 0);
+                        const isProcessingThis = processingPlanCode === plan.code;
+                        const basePriceNum = Number(plan.price) || 0;
+                        const finalPriceNum = validatedCoupon
+                          ? Number(validatedCoupon.final_price)
+                          : basePriceNum;
+                        const savingsNum = validatedCoupon
+                          ? Math.max(0, basePriceNum - finalPriceNum)
+                          : 0;
+                        const colSpanClass =
+                          sortedPricingOptions.length === 2
+                            ? isFreePlan
+                              ? 'lg:col-span-5'
+                              : 'lg:col-span-7'
+                            : 'lg:col-span-6';
 
-              {isLoadingPricing ? (
-                <div className="p-8 flex items-center justify-center">
-                  <Spinner size="md" />
-                  <span className="text-xs text-stone-500 ml-2">Loading available publishing plans...</span>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {/* Dynamic Pricing Plans from Backend */}
-                  {pricingOptions && pricingOptions.length > 0 ? (
-                    pricingOptions.map((plan: SurveyPricingOption) => {
-                      const isFreePlan = plan.is_free || Number(plan.price) === 0;
-                      const hasFreeCredit =
-                        isFreePlan &&
-                        (plan.user_remaining_count === undefined ||
-                          plan.user_remaining_count === null ||
-                          plan.user_remaining_count > 0);
-                      const isProcessingThis = processingPlanCode === plan.code;
+                        if (!isFreePlan) {
+                          return (
+                            <div
+                              key={plan.id}
+                              className={`${colSpanClass} survey-tier-card survey-plan-standard-dark rounded-2xl p-6 text-white flex flex-col justify-between gap-5 relative overflow-hidden`}
+                            >
+                              <svg
+                                aria-hidden="true"
+                                className="pointer-events-none absolute -right-8 -bottom-10 w-44 h-44 opacity-20"
+                                viewBox="0 0 200 200"
+                                fill="none"
+                              >
+                                <g className="partner-orbit-cw">
+                                  <circle
+                                    cx="100"
+                                    cy="100"
+                                    r="82"
+                                    stroke="#FFE6B0"
+                                    strokeWidth="1.2"
+                                    strokeDasharray="5 7"
+                                  />
+                                  <circle cx="182" cy="100" r="3.5" fill="#FFE6B0" />
+                                </g>
+                                <g className="partner-orbit-ccw">
+                                  <circle
+                                    cx="100"
+                                    cy="100"
+                                    r="52"
+                                    stroke="#FFFFFF"
+                                    strokeWidth="1"
+                                    strokeDasharray="24 10 8 10"
+                                  />
+                                </g>
+                              </svg>
 
-                      return (
-                        <div
-                          key={plan.id}
-                          className={`rounded-xl border p-4.5 flex flex-col justify-between space-y-4 transition-all ${
-                            isFreePlan
-                              ? 'bg-gradient-to-br from-emerald-50/60 to-white border-emerald-200 hover:border-emerald-300'
-                              : 'bg-gradient-to-br from-[#FAF3F5] to-white border-[#E9DDE1] hover:border-[#762D46]/40'
-                          }`}
-                        >
-                          <div className="space-y-2">
-                            <div className="flex items-start justify-between gap-2">
-                              <div>
-                                <span
-                                  className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full ${
-                                    isFreePlan
-                                      ? 'bg-emerald-100 text-emerald-800'
-                                      : 'bg-[#F4E5EA] text-[#762D46]'
-                                  }`}
-                                >
-                                  {isFreePlan ? (
-                                    <Gift className="w-3 h-3 text-emerald-600" />
-                                  ) : (
-                                    <CreditCard className="w-3 h-3 text-[#A84A63]" />
-                                  )}
-                                  {plan.name}
-                                </span>
-                                <h4 className="text-base font-bold text-[#30232A] mt-1.5">
-                                  {isFreePlan ? (
-                                    'Free Tier'
-                                  ) : validatedCoupon ? (
-                                    <span className="flex items-center gap-2">
-                                      <span className="line-through text-stone-400 text-xs">₹{plan.price}</span>
-                                      <span className="text-[#762D46]">₹{validatedCoupon.final_price}</span>
+                              <div className="relative space-y-4">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-white/14 text-[#FFF0CE] border border-[#E5A93C]/45 backdrop-blur-sm">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-[#E5A93C]" />
+                                    <span>{plan.name}</span>
+                                  </span>
+                                  {validatedCoupon && savingsNum > 0 ? (
+                                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#1E8E73] text-white shadow-xs">
+                                      Save ₹{savingsNum.toFixed(0)}
                                     </span>
                                   ) : (
-                                    `₹${plan.price} ${plan.currency || 'INR'}`
+                                    <span className="text-[11px] font-bold text-[#FFE6B0]">
+                                      Unlimited Reach
+                                    </span>
                                   )}
-                                </h4>
+                                </div>
+
+                                <div>
+                                  <div className="flex items-baseline gap-2.5 flex-wrap">
+                                    <span className="font-editorial text-4xl font-bold tracking-tight text-white tabular-nums leading-none">
+                                      ₹
+                                      {validatedCoupon
+                                        ? validatedCoupon.final_price
+                                        : plan.price}
+                                    </span>
+                                    <span className="text-xs font-semibold text-[#F4D3DF] uppercase tracking-wider">
+                                      {plan.currency || 'INR'} · one-time
+                                    </span>
+                                    {validatedCoupon && (
+                                      <span className="text-xs line-through text-white/45 tabular-nums">
+                                        ₹{plan.price}
+                                      </span>
+                                    )}
+                                  </div>
+                                  {plan.description && (
+                                    <p className="text-xs text-[#FBE6EC]/90 mt-1.5 leading-relaxed">
+                                      {plan.description}
+                                    </p>
+                                  )}
+                                </div>
+
+                                {plan.features && plan.features.length > 0 && (
+                                  <div className="pt-3 border-t border-white/15 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-[#FDF2F6]">
+                                    {plan.features.map((feat: string, idx: number) => (
+                                      <div key={idx} className="flex items-center gap-2">
+                                        <span className="w-4 h-4 rounded-full bg-[#E5A93C]/25 text-[#FFE6A3] flex items-center justify-center text-[10px] font-bold shrink-0">
+                                          <Check className="w-2.5 h-2.5 stroke-[3]" />
+                                        </span>
+                                        <span>{feat}</span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
                               </div>
 
-                              {isFreePlan && (
-                                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100/90 text-emerald-800 border border-emerald-200">
+                              <div className="relative pt-1">
+                                {Number(validatedCoupon?.final_price) === 0 ? (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setPendingPublish({
+                                        pricingCode: plan.code,
+                                        couponCode: validatedCoupon?.coupon_code,
+                                        label: `Publish "${survey.title}" for free using coupon "${validatedCoupon?.coupon_code}"?`,
+                                      })
+                                    }
+                                    disabled={!hasQuestions || publishMutation.isPending}
+                                    className={`w-full py-3 px-4 rounded-xl text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 ${
+                                      hasQuestions
+                                        ? 'survey-cta-gold cursor-pointer shadow-md'
+                                        : 'bg-white/12 text-white/65 border border-white/20 cursor-not-allowed'
+                                    }`}
+                                  >
+                                    {isProcessingThis && publishMutation.isPending ? (
+                                      <Spinner size="sm" />
+                                    ) : !hasQuestions ? (
+                                      <Lock className="w-3.5 h-3.5" />
+                                    ) : (
+                                      <Send className="w-3.5 h-3.5" />
+                                    )}
+                                    <span>
+                                      {!hasQuestions
+                                        ? 'Add a Question to Publish Free'
+                                        : 'Publish Free with Coupon →'}
+                                    </span>
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => initiatePaymentOrder(plan.code)}
+                                    disabled={
+                                      surveyPaymentsComingSoon ||
+                                      !hasQuestions ||
+                                      publishMutation.isPending ||
+                                      createOrderMutation.isPending
+                                    }
+                                    className={`w-full py-3 px-4 rounded-xl text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 ${
+                                      hasQuestions && !surveyPaymentsComingSoon
+                                        ? 'survey-cta-gold cursor-pointer shadow-md'
+                                        : 'bg-white/12 text-white/65 border border-white/20 cursor-not-allowed'
+                                    }`}
+                                  >
+                                    {isProcessingThis && createOrderMutation.isPending ? (
+                                      <Spinner size="sm" />
+                                    ) : !hasQuestions || surveyPaymentsComingSoon ? (
+                                      <Lock className="w-3.5 h-3.5" />
+                                    ) : (
+                                      <CreditCard className="w-3.5 h-3.5" />
+                                    )}
+                                    <span>
+                                      {surveyPaymentsComingSoon
+                                        ? 'Coming Soon'
+                                        : !hasQuestions
+                                          ? `Add a Question to Publish · ₹${validatedCoupon ? validatedCoupon.final_price : plan.price}`
+                                          : `Pay ₹${validatedCoupon ? validatedCoupon.final_price : plan.price} & Publish →`}
+                                    </span>
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        }
+
+                        // Quiet Pearl-Emerald Free Tier Card
+                        return (
+                          <div
+                            key={plan.id}
+                            className={`${colSpanClass} survey-tier-card rounded-2xl border border-[#DCEAE5] bg-gradient-to-b from-[#F7FCFA] to-white p-6 flex flex-col justify-between gap-5`}
+                          >
+                            <div className="space-y-4">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#E6F6F0] text-[#17725C]">
+                                  <Gift className="w-3 h-3" />
+                                  <span>{plan.name}</span>
+                                </span>
+                                <span
+                                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
+                                    hasFreeCredit
+                                      ? 'bg-[#E9F7F3] text-[#17725C] border-[#BFE6DC]'
+                                      : 'bg-[#F3EFF1] text-[#7D6A74] border-[#E6DCE1]'
+                                  }`}
+                                >
                                   {hasFreeCredit
-                                    ? `${plan.user_remaining_count ?? 1} Free Credit Available`
+                                    ? `${plan.user_remaining_count ?? 1} Credit Left`
                                     : 'Credits Used'}
                                 </span>
+                              </div>
+
+                              <div>
+                                <div className="flex items-baseline gap-1.5">
+                                  <span className="font-editorial text-3xl font-bold text-[#24131A] leading-none">
+                                    ₹0
+                                  </span>
+                                  <span className="text-[11px] font-medium text-[#75666D]">
+                                    / starter credit
+                                  </span>
+                                </div>
+                                {plan.description && (
+                                  <p className="text-xs text-[#68555E] mt-1.5 leading-relaxed">
+                                    {plan.description}
+                                  </p>
+                                )}
+                              </div>
+
+                              {plan.features && plan.features.length > 0 && (
+                                <ul className="pt-3 border-t border-[#E8F1EE] space-y-2 text-xs text-[#51635D]">
+                                  {plan.features.map((feat: string, idx: number) => (
+                                    <li key={idx} className="flex items-center gap-2">
+                                      <span className="w-4 h-4 rounded-full bg-[#E6F6F0] text-[#17725C] flex items-center justify-center shrink-0">
+                                        <Check className="w-2.5 h-2.5 stroke-[3]" />
+                                      </span>
+                                      <span>{feat}</span>
+                                    </li>
+                                  ))}
+                                </ul>
                               )}
                             </div>
 
-                            {plan.description && (
-                              <p className="text-xs text-stone-600 leading-relaxed">
-                                {plan.description}
-                              </p>
-                            )}
-
-                            {/* Plan Features */}
-                            {plan.features && plan.features.length > 0 && (
-                              <ul className="text-xs text-stone-600 space-y-1 pt-1">
-                                {plan.features.map((feat: string, idx: number) => (
-                                  <li key={idx} className="flex items-center gap-1.5">
-                                    <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                                    <span>{feat}</span>
-                                  </li>
-                                ))}
-                              </ul>
-                            )}
-                          </div>
-
-                          {/* Action Button */}
-                          <div>
-                            {isFreePlan ? (
-                              <Button
-                                onClick={() =>
-                                  setPendingPublish({
-                                    pricingCode: plan.code,
-                                    label: `Publish "${survey.title}" using your free publishing credit? Once live, the survey link becomes active immediately.`,
-                                  })
-                                }
-                                disabled={
-                                  !hasQuestions ||
-                                  !hasFreeCredit ||
-                                  publishMutation.isPending ||
-                                  createOrderMutation.isPending
-                                }
-                                isLoading={isProcessingThis && publishMutation.isPending}
-                                className="w-full text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white"
-                              >
-                                <Send className="w-3.5 h-3.5 mr-1.5" />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPendingPublish({
+                                  pricingCode: plan.code,
+                                  label: `Publish "${survey.title}" using your free publishing credit? Once live, the survey link becomes active immediately.`,
+                                })
+                              }
+                              disabled={
+                                !hasQuestions ||
+                                !hasFreeCredit ||
+                                publishMutation.isPending ||
+                                createOrderMutation.isPending
+                              }
+                              className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all ${
+                                hasFreeCredit && hasQuestions
+                                  ? 'bg-gradient-to-r from-[#136954] to-[#1E8E73] hover:brightness-105 text-white shadow-sm cursor-pointer'
+                                  : 'bg-[#F2EFEF] border border-[#E4DCDF] text-[#8C7B83] cursor-not-allowed'
+                              }`}
+                            >
+                              {isProcessingThis && publishMutation.isPending ? (
+                                <Spinner size="sm" />
+                              ) : (
+                                <Send className="w-3.5 h-3.5" />
+                              )}
+                              <span>
                                 {hasFreeCredit ? 'Publish for Free' : 'Free Credit Exhausted'}
-                              </Button>
-                            ) : Number(validatedCoupon?.final_price) === 0 ? (
-                              <Button
-                                onClick={() =>
-                                  setPendingPublish({
-                                    pricingCode: plan.code,
-                                    couponCode: validatedCoupon?.coupon_code,
-                                    label: `Publish "${survey.title}" for free using coupon "${validatedCoupon?.coupon_code}"?`,
-                                  })
-                                }
-                                disabled={!hasQuestions || publishMutation.isPending}
-                                isLoading={isProcessingThis && publishMutation.isPending}
-                                className="w-full text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white"
-                              >
-                                <Send className="w-3.5 h-3.5 mr-1.5" />
-                                Publish Free with Coupon
-                              </Button>
-                            ) : (
-                              <Button
-                                onClick={() => initiatePaymentOrder(plan.code)}
-                                disabled={
-                                  !hasQuestions ||
-                                  publishMutation.isPending ||
-                                  createOrderMutation.isPending
-                                }
-                                isLoading={isProcessingThis && createOrderMutation.isPending}
-                                className="w-full text-xs font-semibold"
-                              >
-                                <CreditCard className="w-3.5 h-3.5 mr-1.5" />
-                                Pay {validatedCoupon ? `₹${validatedCoupon.final_price}` : `₹${plan.price}`} & Publish
-                              </Button>
-                            )}
+                              </span>
+                            </button>
                           </div>
-                        </div>
-                      );
-                    })
-                  ) : (
-                    /* Fallback standard options if no backend plans configured */
-                    <>
-                      {/* Free Tier Fallback */}
-                      <div className="rounded-xl border border-emerald-200 bg-gradient-to-br from-emerald-50/60 to-white p-4.5 flex flex-col justify-between space-y-4">
-                        <div className="space-y-2">
-                          <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                            <Gift className="w-3 h-3 text-emerald-600" />
-                            Free Plan
-                          </span>
-                          <h4 className="text-base font-bold text-[#30232A]">Free Tier</h4>
-                          <p className="text-xs text-stone-600">
-                            1 complimentary free survey publishing credit for organizers.
-                          </p>
-                          <ul className="text-xs text-stone-600 space-y-1 pt-1">
-                            <li className="flex items-center gap-1.5">
-                              <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                              <span>Instant public publishing</span>
-                            </li>
-                            <li className="flex items-center gap-1.5">
-                              <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                              <span>Aggregated analytics & response exports</span>
-                            </li>
-                          </ul>
-                        </div>
-                        <Button
-                          onClick={() =>
-                            setPendingPublish({
-                              label: `Publish "${survey.title}" for free? Once published, respondents can access and submit answers immediately.`,
-                            })
-                          }
-                          disabled={!hasQuestions || publishMutation.isPending}
-                          isLoading={publishMutation.isPending && processingPlanCode === 'free'}
-                          className="w-full text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white"
-                        >
-                          <Send className="w-3.5 h-3.5 mr-1.5" />
-                          Publish for Free
-                        </Button>
-                      </div>
+                        );
+                      })
+                    ) : (
+                      /* Fallback standard options if no backend plans configured */
+                      <>
+                        {/* Standard Paid Tier Fallback (7/12 Dark Luxury) */}
+                        <div className="lg:col-span-7 survey-tier-card survey-plan-standard-dark rounded-2xl p-6 text-white flex flex-col justify-between gap-5 relative overflow-hidden">
+                          <div className="relative space-y-4">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-white/14 text-[#FFF0CE] border border-[#E5A93C]/45">
+                                <span className="w-1.5 h-1.5 rounded-full bg-[#E5A93C]" />
+                                <span>Standard Plan</span>
+                              </span>
+                              <span className="text-[11px] font-bold text-[#FFE6B0]">
+                                Unlimited Reach
+                              </span>
+                            </div>
 
-                      {/* Standard Paid Tier Fallback */}
-                      <div className="rounded-xl border border-[#E9DDE1] bg-gradient-to-br from-[#FAF3F5] to-white p-4.5 flex flex-col justify-between space-y-4">
-                        <div className="space-y-2">
-                          <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#F4E5EA] text-[#762D46]">
-                            <CreditCard className="w-3 h-3 text-[#A84A63]" />
-                            Standard Plan
-                          </span>
-                          <h4 className="text-base font-bold text-[#30232A]">₹499 INR</h4>
-                          <p className="text-xs text-stone-600">
-                            Standard single survey publishing activation via Razorpay.
-                          </p>
-                          <ul className="text-xs text-stone-600 space-y-1 pt-1">
-                            <li className="flex items-center gap-1.5">
-                              <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                              <span>Unlimited participant responses</span>
-                            </li>
-                            <li className="flex items-center gap-1.5">
-                              <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                              <span>Instant UPI, Cards & Netbanking checkout</span>
-                            </li>
-                          </ul>
+                            <div>
+                              <div className="flex items-baseline gap-2.5 flex-wrap">
+                                <span className="font-editorial text-4xl font-bold text-white tabular-nums leading-none">
+                                  ₹{validatedCoupon ? validatedCoupon.final_price : '499'}
+                                </span>
+                                <span className="text-xs font-semibold text-[#F4D3DF] uppercase tracking-wider">
+                                  INR · one-time
+                                </span>
+                              </div>
+                              <p className="text-xs text-[#FBE6EC]/90 mt-1.5">
+                                Standard single survey publishing activation via Razorpay.
+                              </p>
+                            </div>
+
+                            <div className="pt-3 border-t border-white/15 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-[#FDF2F6]">
+                              <div className="flex items-center gap-2">
+                                <span className="w-4 h-4 rounded-full bg-[#E5A93C]/25 text-[#FFE6A3] flex items-center justify-center shrink-0">
+                                  <Check className="w-2.5 h-2.5 stroke-[3]" />
+                                </span>
+                                <span>Unlimited participant responses</span>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <span className="w-4 h-4 rounded-full bg-[#E5A93C]/25 text-[#FFE6A3] flex items-center justify-center shrink-0">
+                                  <Check className="w-2.5 h-2.5 stroke-[3]" />
+                                </span>
+                                <span>Instant UPI, Cards &amp; Netbanking</span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => initiatePaymentOrder(undefined)}
+                            disabled={surveyPaymentsComingSoon || !hasQuestions || createOrderMutation.isPending}
+                            className={`relative w-full py-3 px-4 rounded-xl text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 ${
+                              hasQuestions && !surveyPaymentsComingSoon
+                                ? 'survey-cta-gold cursor-pointer shadow-md'
+                                : 'bg-white/12 text-white/65 border border-white/20 cursor-not-allowed'
+                            }`}
+                          >
+                            {createOrderMutation.isPending && processingPlanCode === 'paid' ? (
+                              <Spinner size="sm" />
+                            ) : !hasQuestions || surveyPaymentsComingSoon ? (
+                              <Lock className="w-3.5 h-3.5" />
+                            ) : (
+                              <CreditCard className="w-3.5 h-3.5" />
+                            )}
+                            <span>
+                              {surveyPaymentsComingSoon
+                                ? 'Coming Soon'
+                                : !hasQuestions
+                                  ? 'Add a Question to Publish · ₹499'
+                                  : `Pay ₹${validatedCoupon ? validatedCoupon.final_price : '499'} & Publish →`}
+                            </span>
+                          </button>
                         </div>
-                        <Button
-                          onClick={() => initiatePaymentOrder(undefined)}
-                          disabled={!hasQuestions || createOrderMutation.isPending}
-                          isLoading={createOrderMutation.isPending && processingPlanCode === 'paid'}
-                          className="w-full text-xs font-semibold"
-                        >
-                          <CreditCard className="w-3.5 h-3.5 mr-1.5" />
-                          Pay ₹499 & Publish
-                        </Button>
+
+                        {/* Free Tier Fallback (5/12 Quiet Pearl-Emerald) */}
+                        <div className="lg:col-span-5 survey-tier-card rounded-2xl border border-[#DCEAE5] bg-gradient-to-b from-[#F7FCFA] to-white p-6 flex flex-col justify-between gap-5">
+                          <div className="space-y-4">
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#E6F6F0] text-[#17725C]">
+                              <Gift className="w-3 h-3" />
+                              <span>Free Plan</span>
+                            </span>
+                            <div>
+                              <span className="font-editorial text-3xl font-bold text-[#24131A] leading-none">
+                                ₹0
+                              </span>
+                              <p className="text-xs text-[#68555E] mt-1.5">
+                                1 complimentary free survey publishing credit for organizers.
+                              </p>
+                            </div>
+                            <ul className="pt-3 border-t border-[#E8F1EE] space-y-2 text-xs text-[#51635D]">
+                              <li className="flex items-center gap-2">
+                                <span className="w-4 h-4 rounded-full bg-[#E6F6F0] text-[#17725C] flex items-center justify-center shrink-0">
+                                  <Check className="w-2.5 h-2.5 stroke-[3]" />
+                                </span>
+                                <span>Instant public publishing</span>
+                              </li>
+                              <li className="flex items-center gap-2">
+                                <span className="w-4 h-4 rounded-full bg-[#E6F6F0] text-[#17725C] flex items-center justify-center shrink-0">
+                                  <Check className="w-2.5 h-2.5 stroke-[3]" />
+                                </span>
+                                <span>Aggregated analytics &amp; exports</span>
+                              </li>
+                            </ul>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPendingPublish({
+                                label: `Publish "${survey.title}" for free? Once published, respondents can access and submit answers immediately.`,
+                              })
+                            }
+                            disabled={!hasQuestions || publishMutation.isPending}
+                            className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 ${
+                              hasQuestions
+                                ? 'bg-gradient-to-r from-[#136954] to-[#1E8E73] text-white shadow-sm cursor-pointer'
+                                : 'bg-[#F2EFEF] border border-[#E4DCDF] text-[#8C7B83] cursor-not-allowed'
+                            }`}
+                          >
+                            {publishMutation.isPending && processingPlanCode === 'free' ? (
+                              <Spinner size="sm" />
+                            ) : (
+                              <Send className="w-3.5 h-3.5" />
+                            )}
+                            <span>Publish for Free</span>
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
+
+                {/* Stripe-Style Integrated Promo / Coupon Footer Bar */}
+                <div className="pt-4 border-t border-[#F2E7EC] flex flex-col md:flex-row md:items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 text-xs">
+                    <span className="w-7 h-7 rounded-lg bg-[#FAF0F4] text-[#762D46] border border-[#E7CED8] flex items-center justify-center shrink-0">
+                      <Ticket className="w-3.5 h-3.5" />
+                    </span>
+                    <div>
+                      <p className="font-bold text-[#24131A]">Promo or Coupon Code</p>
+                      <p className="text-[11px] text-[#8C7582]">
+                        Try <strong className="text-[#762D46]">LAUNCH50</strong> or{' '}
+                        <strong className="text-[#17725C]">VIPFREE</strong>
+                      </p>
+                    </div>
+                  </div>
+
+                  {validatedCoupon ? (
+                    <div className="inline-flex items-center justify-between gap-3 px-3.5 py-2 rounded-xl bg-[#E9F7F3] border border-[#BFE6DC] text-xs">
+                      <div className="flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 text-[#1E8E73] shrink-0" />
+                        <span className="font-bold text-[#17725C]">
+                          {validatedCoupon.coupon_code} applied (
+                          {validatedCoupon.discount_type === 'PERCENTAGE'
+                            ? `${validatedCoupon.discount_value}% off`
+                            : `₹${validatedCoupon.discount_value} off`}
+                          ) — ₹{validatedCoupon.final_price}
+                        </span>
                       </div>
-                    </>
+                      <button
+                        type="button"
+                        onClick={handleRemoveCoupon}
+                        className="text-[11px] font-bold text-rose-700 hover:underline cursor-pointer shrink-0"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ) : (
+                    <form
+                      onSubmit={handleApplyCoupon}
+                      className="w-full md:w-auto space-y-1"
+                      noValidate
+                    >
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={couponInput}
+                          maxLength={30}
+                          onChange={(e) => {
+                            setCouponInput(e.target.value.toUpperCase());
+                            if (couponError) setCouponError(null);
+                          }}
+                          placeholder="Enter coupon code"
+                          aria-invalid={Boolean(couponError)}
+                          className={`flex-1 md:w-52 px-3.5 py-2 text-xs font-mono uppercase tracking-wider rounded-xl transition-all focus:outline-none ${
+                            couponError
+                              ? 'border border-rose-500 ring-2 ring-rose-500/20 bg-rose-50/20 text-rose-900'
+                              : 'bg-[#FCF9FA] border border-[#E3D3DC] focus:bg-white focus:border-[#762D46]'
+                          }`}
+                        />
+                        <button
+                          type="submit"
+                          disabled={validateCouponMutation.isPending || !couponInput.trim()}
+                          className="px-4 py-2 text-xs font-bold text-white bg-[#5B2360] hover:bg-[#491B4D] disabled:opacity-50 rounded-xl transition-colors cursor-pointer shrink-0"
+                        >
+                          {validateCouponMutation.isPending ? 'Checking...' : 'Apply'}
+                        </button>
+                      </div>
+                      {couponError && (
+                        <p className="text-xs text-rose-600 font-medium leading-tight">
+                          {couponError}
+                        </p>
+                      )}
+                    </form>
                   )}
                 </div>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Published State Card */}
-      {isPublished && (
-        <div className="space-y-4">
-          <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs text-emerald-900 space-y-2 leading-relaxed">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 font-bold text-sm text-emerald-950">
-                <CheckCircle2 className="w-4 h-4 text-emerald-700" />
-                <span>Survey is Live & Accepting Responses</span>
               </div>
-              {survey.start_date && (
-                <span className="text-emerald-800 font-medium">
-                  Active since {formatDate(survey.start_date)}
-                </span>
-              )}
-            </div>
-            <p>
-              Your survey is publicly available to respondents according to its visibility rules.
-              Share the link in the section below to distribute to your participants.
-            </p>
+            )}
           </div>
+        )}
 
-          <div className="flex items-center justify-between pt-1">
-            <p className="text-xs text-stone-500">
-              When data collection is concluded, close the survey to stop new submissions.
-            </p>
-            <div className="flex items-center gap-2">
-              {onNavigateToAnalytics && (
+        {/* Published State Card */}
+        {isPublished && (
+          <div className="space-y-4">
+            <div className="rounded-2xl p-5 bg-gradient-to-r from-[#ECF9F4] via-[#F2FBF8] to-[#FFFDFB] border border-[#BDE5DA] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <span className="w-10 h-10 rounded-2xl bg-[#1E8E73] text-white flex items-center justify-center shrink-0 shadow-xs">
+                  <CheckCircle2 className="w-5 h-5" />
+                </span>
+                <div>
+                  <p className="text-sm font-extrabold text-[#125645]">
+                    Survey is Live &amp; Accepting Responses
+                  </p>
+                  <p className="text-xs text-[#2B6E5C] mt-0.5 leading-relaxed">
+                    Respondents can open your share link on the right and submit answers
+                    immediately.
+                    {survey.start_date ? ` Active since ${formatDate(survey.start_date)}.` : ''}
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {onNavigateToAnalytics && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={onNavigateToAnalytics}
+                    className="text-xs text-[#17725C] border-[#BFE6DC] bg-white hover:bg-[#F2FBF8]"
+                  >
+                    View Analytics
+                  </Button>
+                )}
                 <Button
                   variant="outline"
-                  onClick={onNavigateToAnalytics}
-                  className="text-xs text-stone-700 border-stone-300 hover:bg-stone-50"
+                  size="sm"
+                  onClick={() => setIsCloseModalOpen(true)}
+                  className="text-rose-700 border-rose-300 bg-rose-50 hover:bg-rose-100 hover:text-rose-800 text-xs"
                 >
-                  View Analytics
+                  <Lock className="w-3.5 h-3.5 mr-1.5" />
+                  <span>Close Survey</span>
                 </Button>
-              )}
-              <Button
-                variant="outline"
-                onClick={() => setIsCloseModalOpen(true)}
-                className="text-rose-700 border-rose-300 hover:bg-rose-50 hover:text-rose-800 text-xs"
-              >
-                <Lock className="w-3.5 h-3.5 mr-1.5" />
-                <span>Close Survey</span>
-              </Button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* Closed State Card */}
-      {isClosed && (
-        <div className="space-y-3">
-          <div className="p-4 rounded-xl bg-stone-100 border border-stone-200 text-xs text-stone-700 space-y-2 leading-relaxed">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 font-bold text-sm text-stone-900">
-                <Lock className="w-4 h-4 text-stone-600" />
-                <span>Survey is Closed</span>
+        {/* Closed State Card */}
+        {isClosed && (
+          <div className="space-y-3">
+            <div className="p-5 rounded-2xl bg-[#F7F4F6] border border-[#E5DCE1] text-xs text-[#594951] space-y-2 leading-relaxed">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-extrabold text-sm text-[#24131A]">
+                  <Lock className="w-4 h-4 text-[#75666D]" />
+                  <span>Survey is Closed</span>
+                </div>
+                <span className="font-bold text-[#762D46]">
+                  {survey.response_count}{' '}
+                  {survey.response_count === 1 ? 'Response Recorded' : 'Responses Recorded'}
+                </span>
               </div>
-              <span className="font-semibold text-stone-800">
-                {survey.response_count} {survey.response_count === 1 ? 'Response Recorded' : 'Responses Recorded'}
-              </span>
+              <p>
+                This survey is no longer accepting new participant responses. Existing answers
+                remain intact and can be viewed in the survey analytics dashboard.
+              </p>
             </div>
-            <p>
-              This survey is no longer accepting new participant responses. Existing answers remain
-              intact and can be viewed in the survey analytics dashboard.
+
+            <p className="text-xs text-[#8C7582] italic">
+              Note: Closed surveys cannot be reopened to maintain audit integrity and response
+              compliance.
             </p>
           </div>
+        )}
 
-          <p className="text-xs text-stone-500 italic">
-            Note: Closed surveys cannot be reopened to maintain audit integrity and response compliance.
-          </p>
-        </div>
-      )}
+        {/* Error Feedback */}
+        {errorMessage && (
+          <Alert variant="error" title="Publishing Error">
+            <p>{errorMessage}</p>
+          </Alert>
+        )}
 
-      {/* Error Feedback */}
-      {errorMessage && (
-        <Alert variant="error" title="Publishing Error">
-          <p>{errorMessage}</p>
-        </Alert>
-      )}
-
-      {/* Success Feedback */}
-      {successMessage && (
-        <Alert variant="success" title="Success">
-          <p>{successMessage}</p>
-        </Alert>
-      )}
+        {/* Success Feedback */}
+        {successMessage && (
+          <Alert variant="success" title="Success">
+            <p>{successMessage}</p>
+          </Alert>
+        )}
+      </div>
 
       {/* Payment Checkout Modal */}
       {activePaymentOrder && (
@@ -763,6 +957,6 @@ export function SurveyPublishSection({
           await handlePublishFreeOrPaid(pricingCode, couponCode);
         }}
       />
-    </div>
+    </section>
   );
 }

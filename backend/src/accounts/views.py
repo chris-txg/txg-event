@@ -61,6 +61,7 @@ from accounts.serializers import (
 from accounts.services import AccountSignInError, AuthService, record_audit_log
 from accounts.tasks import VerificationEmailDeliveryError, VerificationEmailStatus, send_vendor_inquiry_notification
 from management_portal.models import PartnerCategory
+from management_portal.subscriptions import ensure_partner_free_plan
 
 logger = logging.getLogger(__name__)
 
@@ -165,6 +166,7 @@ class LoginView(APIView):
             .prefetch_related("partner_categories")
             .get(pk=serializer.validated_data["user"].pk)
         )
+        ensure_partner_free_plan(user)
         return Response(
             {
                 "message": "Login successful.",
@@ -952,6 +954,7 @@ class VendorInquiryReplyView(APIView):
         serializer.is_valid(raise_exception=True)
         body = serializer.validated_data["body"]
         quotation_amount = serializer.validated_data.get("quotation_amount")
+        quotation_details = serializer.validated_data.get("quotation_details")
         increase_budget = serializer.validated_data.get("increase_budget", False)
         new_budget = serializer.validated_data.get("new_budget")
 
@@ -991,6 +994,62 @@ class VendorInquiryReplyView(APIView):
             if not sender_display:
                 sender_display = inquiry.sender_name
 
+            # Enforce that GST (CGST+SGST / IGST) can only be charged when the vendor
+            # has a valid 15-character Indian GSTIN saved on their profile.
+            if quotation_details is not None:
+                from django.core.exceptions import ValidationError as DjangoValidationError
+                from accounts.validators import validate_gst_number
+
+                vendor_gstin = (inquiry.vendor.gst_number or "").strip().upper()
+                if is_vendor:
+                    quotation_details = {
+                        **quotation_details,
+                        "gst_included_preference": None,
+                    }
+                else:
+                    quotation_details = {
+                        **quotation_details,
+                        "gst_included_preference": (
+                            quotation_details.get("gst_included_preference") or "exclusive"
+                        ),
+                        "is_gst_counter_quote": False,
+                    }
+
+                if float(quotation_details.get("gst_rate") or 0) > 0:
+                    if not is_vendor:
+                        return Response(
+                            {
+                                "detail": "Only GST-registered partners can apply GST to quotations."
+                            },
+                            status=status.HTTP_400_BAD_REQUEST,
+                        )
+                    if not vendor_gstin:
+                        return Response(
+                            {
+                                "detail": (
+                                    "A valid GSTIN must be added to the vendor's profile "
+                                    "before applying GST to a quotation."
+                                )
+                            },
+                            status=status.HTTP_400_BAD_REQUEST,
+                        )
+                    try:
+                        vendor_gstin = validate_gst_number(vendor_gstin)
+                    except DjangoValidationError:
+                        return Response(
+                            {
+                                "detail": (
+                                    "The vendor's saved GSTIN is invalid. Please update it in "
+                                    "Business Profile before applying GST."
+                                )
+                            },
+                            status=status.HTTP_400_BAD_REQUEST,
+                        )
+                    quotation_details = {
+                        **quotation_details,
+                        "vendor_gst_number": vendor_gstin,
+                    }
+
             # When the event host sends a quotation offer, enforce their own event budget
             # so they can choose to increase the budget up front instead of sending an
             # un-acceptable over-budget offer.
@@ -1015,6 +1074,7 @@ class VendorInquiryReplyView(APIView):
                 is_vendor_reply=is_vendor,
                 body=body,
                 quotation_amount=quotation_amount,
+                quotation_details=quotation_details,
                 quotation_status=QuotationStatus.PENDING if quotation_amount is not None else "",
             )
             if is_vendor:
@@ -1037,19 +1097,19 @@ class VendorInquiryReplyView(APIView):
                 ]
             )
             notify_inquiry_changed(inquiry)
-            recipient_id = inquiry.sender_id if is_vendor else inquiry.vendor.user_id
             if quotation_amount is not None:
                 create_notification(
-                    recipient_id=recipient_id,
+                    recipient_id=inquiry.sender_account_id if is_vendor else inquiry.vendor.user_id,
                     category=NotificationCategory.QUOTATION,
                     title=f"New quotation offer: ₹{quotation_amount:,.0f} from {sender_display}",
                     message=INQUIRY_NOTIFICATION_MESSAGE,
                     link=f"/inquiries?inquiry={inquiry.id}",
                     metadata={"inquiry_id": str(inquiry.id), "reply_id": str(reply.id)},
+                    email=True,
                 )
             else:
                 create_notification(
-                    recipient_id=recipient_id,
+                    recipient_id=inquiry.sender_id if is_vendor else inquiry.vendor.user_id,
                     category=NotificationCategory.CHAT,
                     title=f"New message from {sender_display}",
                     message=INQUIRY_NOTIFICATION_MESSAGE,
@@ -1160,7 +1220,7 @@ class VendorInquiryQuotationActionView(APIView):
                     body=f"Agreement cancelled (₹{reply.quotation_amount:,.0f}): {reason}",
                 )
 
-                recipient_id = inquiry.sender_id if is_vendor else inquiry.vendor.user_id
+                recipient_id = inquiry.sender_account_id if is_vendor else inquiry.vendor.user_id
                 create_notification(
                     recipient_id=recipient_id,
                     category=NotificationCategory.QUOTATION,
@@ -1168,6 +1228,7 @@ class VendorInquiryQuotationActionView(APIView):
                     message=INQUIRY_NOTIFICATION_MESSAGE,
                     link=f"/inquiries?inquiry={inquiry.id}",
                     metadata={"inquiry_id": str(inquiry.id), "reply_id": str(reply.id)},
+                    email=True,
                 )
             else:
                 if reply.quotation_status != QuotationStatus.PENDING:
@@ -1233,16 +1294,20 @@ class VendorInquiryQuotationActionView(APIView):
                     reply.save(update_fields=["quotation_status", "quotation_responded_at"])
 
                 quote_sender_id = (
-                    inquiry.vendor.user_id if reply.is_vendor_reply else inquiry.sender_id
+                    inquiry.vendor.user_id if reply.is_vendor_reply else inquiry.sender_account_id
                 )
                 if action == "ACCEPT":
+                    message = f"{actor_name} accepted your offer for {proj_name}."
+                    if updated_agreed_budget is not None:
+                        message += " The agreed budget has been updated."
                     create_notification(
                         recipient_id=quote_sender_id,
                         category=NotificationCategory.QUOTATION,
                         title=f"Quotation of ₹{reply.quotation_amount:,.0f} accepted!",
-                        message=f"{actor_name} accepted your offer for {proj_name}. Project budget has been updated.",
+                        message=message,
                         link=f"/inquiries?inquiry={inquiry.id}",
                         metadata={"inquiry_id": str(inquiry.id), "reply_id": str(reply.id)},
+                        email=True,
                     )
                 else:
                     create_notification(
@@ -1252,6 +1317,7 @@ class VendorInquiryQuotationActionView(APIView):
                         message=f"{actor_name} declined your offer for {proj_name}. You can send a counter-offer in chat.",
                         link=f"/inquiries?inquiry={inquiry.id}",
                         metadata={"inquiry_id": str(inquiry.id), "reply_id": str(reply.id)},
+                        email=True,
                     )
 
             if is_vendor:

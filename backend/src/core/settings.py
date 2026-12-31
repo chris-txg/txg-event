@@ -108,7 +108,11 @@ DATABASES = {
         'PASSWORD': os.environ.get('POSTGRES_PASSWORD', 'postgres'),
         'HOST': os.environ.get('POSTGRES_HOST', 'localhost'),
         'PORT': os.environ.get('POSTGRES_PORT', '5432'),
-        'CONN_MAX_AGE': 60,
+        # Under ASGI/Daphne, persistent connections across thread-pool workers quickly
+        # exhaust PostgreSQL max_connections. Default to 0 (close after each request)
+        # while allowing explicit override via POSTGRES_CONN_MAX_AGE.
+        'CONN_MAX_AGE': int(os.environ.get('POSTGRES_CONN_MAX_AGE', 0)),
+        'CONN_HEALTH_CHECKS': True,
     }
 }
 
@@ -267,6 +271,14 @@ CELERY_TASK_TRACK_STARTED = True
 CELERY_TASK_TIME_LIMIT = 30 * 60
 CELERY_TASK_SOFT_TIME_LIMIT = 28 * 60
 CELERY_BEAT_SCHEDULE = {
+    "notification-emails": {
+        "task": "accounts.tasks.send_pending_notification_emails",
+        "schedule": 60.0,
+    },
+    "expire-paid-partner-subscriptions": {
+        "task": "management_portal.tasks.expire_paid_partner_subscriptions",
+        "schedule": crontab(minute=5),
+    },
     "partner-plan-expiry-reminders": {
         "task": "management_portal.tasks.send_plan_expiry_reminders",
         "schedule": crontab(minute=0),
@@ -306,5 +318,7 @@ RAZORPAY_KEY_SECRET = os.environ.get("RAZORPAY_KEY_SECRET", "")
 RAZORPAY_MERCHANT_ID = os.environ.get("RAZORPAY_MERCHANT_ID", "")
 RAZORPAY_ACCOUNT_NUMBER = os.environ.get("RAZORPAY_ACCOUNT_NUMBER", "")
 RAZORPAY_WEBHOOK_SECRET = os.environ.get("RAZORPAY_WEBHOOK_SECRET", "")
+VENDOR_BASIC_ONLY = os.environ.get("VENDOR_BASIC_ONLY", "True").lower() in ("true", "1", "t")
+REQUIRE_HOST_LOCATION_COVERAGE = os.environ.get("REQUIRE_HOST_LOCATION_COVERAGE", "True").lower() in ("true", "1", "t")
 SURVEY_PUBLISH_FEE_INR = int(os.environ.get("SURVEY_PUBLISH_FEE_INR", "499"))
 

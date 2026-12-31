@@ -22,6 +22,7 @@ from accounts.models import (
 from accounts.tasks import VerificationEmailStatus, deliver_verification_email
 from accounts.tokens import email_verification_token
 from management_portal.host_credits import grant_signup_credits
+from management_portal.subscriptions import ensure_partner_free_plan
 
 User = get_user_model()
 logger = logging.getLogger(__name__)
@@ -196,6 +197,7 @@ class AuthService:
                 profile = {key: value for key, value in (profile_data or {}).items() if key not in ("category_ids", "business_category")}
                 partner_type = "EVENT_MANAGER" if user.user_type == UserType.EVENT_MANAGER else "SERVICE_PROVIDER"
                 VendorProfile.objects.create(user=user, partner_type=partner_type, **profile)
+                ensure_partner_free_plan(user)
             elif user.user_type == UserType.PARTICIPANT:
                 if user.role != RoleChoices.ATTENDEE:
                     user.role = RoleChoices.ATTENDEE

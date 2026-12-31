@@ -122,12 +122,72 @@ export interface QuotationBudgetExceededError {
   minimum_required_budget?: number;
 }
 
+export interface QuotationLineItem {
+  name: string;
+  qty: number;
+  unit: string;
+  rate: number;
+  amount?: number;
+}
+
+export type QuotationGstType = 'cgst_sgst' | 'igst';
+export type HostGstPreference = 'inclusive' | 'exclusive';
+
+export interface StructuredQuotationPayload {
+  title: string;
+  valid_until?: string | null;
+  items: QuotationLineItem[];
+  discount_type: 'flat' | 'percent';
+  discount_value: number;
+  gst_rate: number;
+  gst_type?: QuotationGstType;
+  cgst_rate?: number | null;
+  sgst_rate?: number | null;
+  gst_included_preference?: HostGstPreference | null;
+  is_gst_counter_quote?: boolean;
+  credit_amount?: number;
+  payment_terms: string;
+  advance_percent: number;
+  delivery_timeline?: string;
+  cancellation_policy?: string;
+  inclusions: string[];
+  exclusions: string[];
+  notes?: string;
+}
+
+export interface StructuredQuotationDetails extends StructuredQuotationPayload {
+  quote_ref: string;
+  items: Array<Required<QuotationLineItem>>;
+  subtotal: number;
+  discount_amount: number;
+  gst_type?: QuotationGstType;
+  gst_amount: number;
+  cgst_rate?: number;
+  cgst_amount?: number;
+  sgst_rate?: number;
+  sgst_amount?: number;
+  igst_rate?: number;
+  igst_amount?: number;
+  gross_total?: number;
+  credit_amount?: number;
+  vendor_gst_number?: string | null;
+  grand_total: number;
+  advance_amount: number;
+  balance_amount: number;
+  delivery_timeline: string;
+  cancellation_policy: string;
+  inclusions: string[];
+  exclusions: string[];
+  notes: string;
+}
+
 export interface VendorInquiryReply {
   id: string;
   sender_name: string;
   is_vendor_reply: boolean;
   body: string;
   quotation_amount?: string | number | null;
+  quotation_details?: StructuredQuotationDetails | null;
   quotation_status?: QuotationStatus;
   quotation_responded_at?: string | null;
   created_at: string;
@@ -145,9 +205,11 @@ export interface VendorInquiry {
   vendor_id: string;
   vendor_business_name: string;
   vendor_category: string;
+  vendor_gst_number?: string | null;
   vendor_phone?: string;
   project_id?: string | null;
   project_name?: string | null;
+  project_event_state?: string | null;
   is_read_only?: boolean;
   read_only_reason?: string;
   sender_name: string;

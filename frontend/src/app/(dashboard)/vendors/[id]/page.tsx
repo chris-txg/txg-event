@@ -5,16 +5,16 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
-  BadgeCheck,
   Briefcase,
+  Check,
   Compass,
   FolderPlus,
   Globe,
   Mail,
   MapPin,
-  Phone,
-  Copy,
-  Check,
+  Shield,
+  ShieldCheck,
+  Star,
   X,
 } from 'lucide-react';
 import { vendorClientService } from '@/features/vendors/services/vendorClientService';
@@ -28,8 +28,17 @@ import { ConfirmActionModal } from '@/components/ui/ConfirmActionModal';
 import { BackButton } from '@/components/ui/BackButton';
 import { Alert } from '@/components/ui/Alert';
 import { useToast } from '@/components/ui/Toast';
-import { PartnerRatingBadge } from '@/features/vendors/components/PartnerRatingBadge';
 import { VendorReviewsSection } from '@/features/vendors/components/VendorReviewsSection';
+
+function getVendorMonogram(name?: string | null): string {
+  const cleaned = (name || '').trim();
+  if (!cleaned) return 'VP';
+  const words = cleaned.split(/\s+/).filter((w) => /[A-Za-z]/.test(w));
+  if (words.length >= 2) {
+    return `${words[0][0]}${words[1][0]}`.toUpperCase();
+  }
+  return cleaned.slice(0, 2).toUpperCase();
+}
 
 function VendorDetailContent() {
   const params = useParams();
@@ -42,7 +51,6 @@ function VendorDetailContent() {
   const toast = useToast();
 
   const [isShortlistOpen, setIsShortlistOpen] = useState(false);
-  const [copiedPhone, setCopiedPhone] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
   );
@@ -188,23 +196,35 @@ function VendorDetailContent() {
 
   if (isLoading) {
     return (
-      <div className="py-24 flex flex-col items-center justify-center">
-        <Spinner size="lg" />
-        <p className="text-xs text-[#75666D] mt-3">Loading vendor profile...</p>
+      <div className="services-canvas-bg -m-4 sm:-m-6 lg:-m-8 p-4 sm:p-6 lg:p-8 min-h-[calc(100%+2rem)] sm:min-h-[calc(100%+3rem)] lg:min-h-[calc(100%+4rem)] flex items-center justify-center">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 services-pattern-topo"
+        />
+        <div className="relative z-10 py-24 flex flex-col items-center justify-center">
+          <Spinner size="lg" />
+          <p className="text-xs text-[#75666D] mt-3">Loading vendor profile...</p>
+        </div>
       </div>
     );
   }
 
   if (isError || !vendor) {
     return (
-      <div className="bg-rose-50 border border-rose-200 rounded-2xl p-8 text-center max-w-lg mx-auto my-12 space-y-3">
-        <h3 className="text-base font-bold text-rose-900">Vendor Not Found</h3>
-        <BackButton
-          fallbackHref={APP_ROUTES.VENDORS}
-          className="inline-flex items-center justify-center rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-50"
-        >
-          Back to Vendor Marketplace
-        </BackButton>
+      <div className="services-canvas-bg -m-4 sm:-m-6 lg:-m-8 p-4 sm:p-6 lg:p-8 min-h-[calc(100%+2rem)] sm:min-h-[calc(100%+3rem)] lg:min-h-[calc(100%+4rem)] flex items-center justify-center">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 services-pattern-topo"
+        />
+        <div className="relative z-10 bg-rose-50/95 backdrop-blur-sm border border-rose-200 rounded-3xl p-8 text-center max-w-lg w-full shadow-sm space-y-3">
+          <h3 className="text-base font-bold text-rose-900">Vendor Not Found</h3>
+          <BackButton
+            fallbackHref={APP_ROUTES.VENDORS}
+            className="inline-flex items-center justify-center rounded-xl border border-stone-200 bg-white px-3.5 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-50"
+          >
+            Back to Vendor Marketplace
+          </BackButton>
+        </div>
       </div>
     );
   }
@@ -252,163 +272,349 @@ function VendorDetailContent() {
     ? `${APP_ROUTES.VENDORS}?projectId=${encodeURIComponent(contextProjectId)}`
     : APP_ROUTES.VENDORS;
 
+  const locationDisplay =
+    [vendor.city, vendor.state, vendor.country].filter(Boolean).join(', ') || 'Not specified';
+  const categoryLabel = vendor.category_display || 'No service categories listed';
+  const parsedRating =
+    vendor.average_rating !== null &&
+    vendor.average_rating !== undefined &&
+    Number.isFinite(Number(vendor.average_rating))
+      ? Number(vendor.average_rating)
+      : null;
+  const ratingCount = vendor.rating_count ?? 0;
+  const hasRating = parsedRating !== null && ratingCount > 0;
+
   return (
-    <div className="space-y-6 animate-fadeIn text-left w-full">
-      {/* Breadcrumb */}
-      <div className="flex items-center justify-between gap-2 flex-wrap text-xs text-[#75666D]">
-        <div className="flex items-center gap-2">
-          <BackButton
-            fallbackHref={fallbackVendorsHref}
-            className="inline-flex items-center gap-1 hover:text-[#762D46] font-medium"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back</span>
-          </BackButton>
-          <span>/</span>
-          <span className="font-semibold text-[#30232A] truncate">{vendor.business_name}</span>
-        </div>
-        {contextProject && (
-          <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#FAF0F4] text-[#762D46] border border-[#E9DDE1]">
-            Event: {contextProject.project_name}
-          </span>
-        )}
-      </div>
+    <div className="services-canvas-bg -m-4 sm:-m-6 lg:-m-8 p-4 sm:p-6 lg:p-8 min-h-[calc(100%+2rem)] sm:min-h-[calc(100%+3rem)] lg:min-h-[calc(100%+4rem)] text-left">
+      {/* Topographic Waves Minimalistic Background Pattern */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 services-pattern-topo"
+      />
 
-      {feedback && (
-        <Alert variant={feedback.type === 'success' ? 'success' : 'error'}>
-          {feedback.text}
-        </Alert>
-      )}
-
-      {/* Main Profile Card */}
-      <div className="bg-white rounded-2xl border border-[#E9DDE1] p-6 sm:p-8 shadow-xs space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-5 border-b border-[#F8EFF2]">
-          <div className="space-y-2">
-            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#FAF0F4] text-[#762D46] border border-[#E9DDE1]">
-              {vendor.category_display || 'No service categories listed'}
-            </span>
-            <h1 className="text-2xl font-bold text-[#30232A] flex items-center gap-2 flex-wrap">
-              <span>{vendor.business_name}</span>
-              {vendor.is_verified_vendor && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                  <BadgeCheck className="w-3.5 h-3.5" />
-                  Verified
-                </span>
-              )}
-              <PartnerRatingBadge
-                averageRating={vendor.average_rating}
-                ratingCount={vendor.rating_count}
-                size="md"
-              />
-            </h1>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            {vendor.phone_number && (
-              <button
-                type="button"
-                onClick={() => {
-                  navigator.clipboard?.writeText(vendor.phone_number || '');
-                  setCopiedPhone(true);
-                  setTimeout(() => setCopiedPhone(false), 2000);
-                }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 text-xs font-bold transition-colors cursor-pointer"
-                title="Copy phone number"
-              >
-                <Phone className="w-3.5 h-3.5" />
-                <span>{vendor.phone_number}</span>
-                {copiedPhone ? (
-                  <Check className="w-3.5 h-3.5 text-emerald-700" />
-                ) : (
-                  <Copy className="w-3.5 h-3.5 text-emerald-700" />
-                )}
-              </button>
-            )}
-
-            {showProjectRequestButton && (
-              <Button variant="outline" size="sm" onClick={openShortlistModal}>
-                <FolderPlus className="w-4 h-4 mr-1.5" />
-                <span>Send Project Request</span>
-              </Button>
-            )}
-
-            {showPendingBadge && (
-              <span className="inline-flex items-center px-3 py-1.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 text-xs font-semibold">
-                Request Pending Acceptance
-              </span>
-            )}
-
-            {showDeclinedBadge && (
-              <span className="inline-flex items-center px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-semibold">
-                Request Declined for This Event
-              </span>
-            )}
-
-            {showSendInquiryButton && (
-              <Button variant="primary" size="sm" onClick={handleOpenChat}>
-                <Mail className="w-4 h-4 mr-1.5" />
-                <span>Send Inquiry</span>
-              </Button>
-            )}
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
-          <div className="p-3.5 rounded-xl bg-[#FBF7F8] border border-[#E9DDE1] space-y-1">
-            <p className="text-[#75666D] font-medium flex items-center gap-1">
-              <MapPin className="w-3.5 h-3.5 text-[#762D46]" />
-              Location
-            </p>
-            <p className="font-bold text-[#30232A]">
-              {[vendor.city, vendor.state, vendor.country].filter(Boolean).join(', ') || 'Not specified'}
-            </p>
-          </div>
-
-          <div className="p-3.5 rounded-xl bg-[#FBF7F8] border border-[#E9DDE1] space-y-1">
-            <p className="text-[#75666D] font-medium flex items-center gap-1">
-              <Briefcase className="w-3.5 h-3.5 text-[#762D46]" />
-              Experience
-            </p>
-            <p className="font-bold text-[#30232A]">{vendor.years_in_business} Years in Business</p>
-          </div>
-
-          <div className="p-3.5 rounded-xl bg-[#FBF7F8] border border-[#E9DDE1] space-y-1">
-            <p className="text-[#75666D] font-medium flex items-center gap-1">
-              <Compass className="w-3.5 h-3.5 text-[#762D46]" />
-              Service Coverage
-            </p>
-            <p className="font-bold text-[#30232A]">Up to {vendor.service_radius_km} km</p>
-          </div>
-        </div>
-
-        {vendor.description && (
-          <div className="space-y-1.5">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-[#421827]">
-              About This Vendor
-            </h2>
-            <p className="text-sm text-[#30232A] leading-relaxed whitespace-pre-line">
-              {vendor.description}
-            </p>
-          </div>
-        )}
-
-        {vendor.website && (
-          <div className="pt-2">
-            <a
-              href={vendor.website}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#762D46] hover:underline"
+      <div className="relative z-10 w-full space-y-5">
+        {/* Breadcrumb */}
+        <nav className="services-reveal-1 flex items-center justify-between gap-2 flex-wrap text-xs">
+          <div className="flex items-center gap-2 min-w-0">
+            <BackButton
+              fallbackHref={fallbackVendorsHref}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/90 border border-[#E6D6DE] hover:border-[#762D46] text-[#68555E] hover:text-[#762D46] font-semibold transition-colors cursor-pointer shrink-0"
             >
-              <Globe className="w-3.5 h-3.5" />
-              <span>{vendor.website}</span>
-            </a>
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Back to Marketplace</span>
+            </BackButton>
+            <span className="text-[#C2ADB6]">/</span>
+            <span className="font-bold text-[#24131A] truncate">{vendor.business_name}</span>
           </div>
-        )}
-      </div>
+          {contextProject && (
+            <span className="inline-flex items-center px-3 py-1 rounded-full text-[11px] font-bold bg-white/95 text-[#762D46] border border-[#E7CED8] shadow-xs">
+              Event: {contextProject.project_name}
+            </span>
+          )}
+        </nav>
 
-      {/* Verified Host Reviews & Rating Breakdown */}
-      <VendorReviewsSection vendorId={vendor.id} />
+        {feedback && (
+          <Alert variant={feedback.type === 'success' ? 'success' : 'error'}>
+            {feedback.text}
+          </Alert>
+        )}
+
+        {/* ASYMMETRIC EDITORIAL SPLIT-SCREEN LAYOUT (68% Left Editorial + 32% Right Sticky Action Rail) */}
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+          {/* ==================== LEFT COLUMN (8/12): EDITORIAL PROFILE + INTERACTIVE REVIEWS ==================== */}
+          <div className="xl:col-span-8 space-y-6">
+            {/* 1. Editorial Cover + Overlapping Monogram Identity Card */}
+            <section className="services-reveal-1 vendor-elevated-surface rounded-3xl overflow-hidden">
+              {/* Art-Directed Abstract Topographic Cover Strip */}
+              <div className="vendor-editorial-cover relative h-32 sm:h-36 overflow-hidden">
+                <svg
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 w-full h-full opacity-25"
+                  preserveAspectRatio="none"
+                  viewBox="0 0 800 180"
+                  fill="none"
+                >
+                  <path
+                    d="M-20 130 C 160 40, 320 185, 520 85 C 650 20, 740 60, 840 90"
+                    stroke="#FFE6B0"
+                    strokeWidth="1.5"
+                  />
+                  <path
+                    d="M-20 160 C 180 70, 340 210, 540 115 C 670 50, 750 90, 840 120"
+                    stroke="#F8D2DB"
+                    strokeWidth="1.2"
+                    strokeDasharray="6 8"
+                  />
+                  <g className="partner-orbit-cw" style={{ transformOrigin: '710px 60px' }}>
+                    <circle
+                      cx="710"
+                      cy="60"
+                      r="64"
+                      stroke="#E5A93C"
+                      strokeOpacity="0.48"
+                      strokeWidth="1.2"
+                      strokeDasharray="4 6"
+                    />
+                    <circle cx="774" cy="60" r="3" fill="#E5A93C" fillOpacity="0.7" />
+                  </g>
+                  <g className="partner-orbit-ccw" style={{ transformOrigin: '710px 60px' }}>
+                    <circle
+                      cx="710"
+                      cy="60"
+                      r="36"
+                      stroke="#FFFFFF"
+                      strokeOpacity="0.32"
+                      strokeWidth="1"
+                      strokeDasharray="20 8 6 8"
+                    />
+                  </g>
+                </svg>
+
+                {/* Category Pill Floating Top-Right */}
+                <div className="absolute top-4 right-5">
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold tracking-wide bg-white/15 text-[#FFF0CE] border border-[#E5A93C]/45 backdrop-blur-md">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#E5A93C]" />
+                    <span>{categoryLabel}</span>
+                  </span>
+                </div>
+              </div>
+
+              {/* Overlapping Monogram Emblem + Tight Identity Row */}
+              <div className="px-6 sm:px-8 pb-7 pt-4">
+                <div className="flex flex-col sm:flex-row sm:items-start gap-5 relative z-10">
+                  {/* Overlapping Monogram Emblem */}
+                  <div className="-mt-14 sm:-mt-16 w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-gradient-to-br from-[#FFFDFB] to-[#F7E9EE] p-1.5 shadow-lg border border-white shrink-0">
+                    <div className="w-full h-full rounded-xl bg-gradient-to-br from-[#5B2360] via-[#762D46] to-[#C44E4B] text-white font-editorial font-bold text-2xl sm:text-3xl flex items-center justify-center tracking-tight">
+                      {getVendorMonogram(vendor.business_name)}
+                    </div>
+                  </div>
+
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#9C4287]">
+                      {vendor.is_verified_vendor ? 'Verified Service Partner' : 'Service Partner'}
+                    </p>
+
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <h1 className="font-editorial capitalize text-3xl sm:text-[36px] font-bold tracking-[-0.02em] vendor-name-gradient leading-[1.1] break-words">
+                        {vendor.business_name}
+                      </h1>
+                      {vendor.is_verified_vendor && (
+                        <span
+                          title="Verified Partner"
+                          aria-label="Verified Partner"
+                          className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-gradient-to-br from-[#1E8E73] to-[#136954] text-white shadow-sm ring-2 ring-[#E6F7F2] shrink-0"
+                        >
+                          <Check className="w-3.5 h-3.5 stroke-[3]" />
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Single Tight Scannable Credibility Strip */}
+                    <div className="pt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:text-sm text-[#68555E]">
+                      {hasRating ? (
+                        <span className="inline-flex items-center gap-1 font-bold text-[#24131A]">
+                          <Star className="w-4 h-4 fill-[#E5A93C] text-[#E5A93C]" />
+                          <span>{parsedRating.toFixed(1)}</span>
+                          <span className="font-medium text-[#7D6A74]">
+                            ({ratingCount} verified {ratingCount === 1 ? 'review' : 'reviews'})
+                          </span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#FAF0F4] text-[#762D46] border border-[#E7CED8]">
+                          New Partner
+                        </span>
+                      )}
+                      <span className="text-[#D2C1CA]">•</span>
+                      <span className="inline-flex items-center gap-1">
+                        <MapPin className="w-3.5 h-3.5 text-[#C2453B] shrink-0" />
+                        <span>{locationDisplay}</span>
+                      </span>
+                      <span className="text-[#D2C1CA]">•</span>
+                      <span>Up to {vendor.service_radius_km} km radius</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Editorial About & Website (only rendered when populated) */}
+                {(vendor.description || vendor.website) && (
+                  <div className="mt-6 pt-5 border-t border-[#F2E7EC] space-y-3">
+                    {vendor.description && (
+                      <div className="space-y-1.5">
+                        <h2 className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#762D46]">
+                          About This Vendor
+                        </h2>
+                        <p className="text-sm text-[#30232A] leading-relaxed whitespace-pre-line">
+                          {vendor.description}
+                        </p>
+                      </div>
+                    )}
+
+                    {vendor.website && (
+                      <div>
+                        <a
+                          href={vendor.website}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 text-xs font-bold text-[#762D46] hover:text-[#5B2360] hover:underline"
+                        >
+                          <Globe className="w-3.5 h-3.5" />
+                          <span>{vendor.website}</span>
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </section>
+
+            {/* 2. Verified Host Reviews & Interactive Highlight Filter */}
+            <VendorReviewsSection vendorId={vendor.id} />
+          </div>
+
+          {/* ==================== RIGHT COLUMN (4/12): STICKY CONVERSION & CREDIBILITY RAIL ==================== */}
+          <aside className="xl:col-span-4 xl:sticky xl:top-6 space-y-5 services-reveal-3">
+            <div className="vendor-elevated-surface rounded-3xl overflow-hidden">
+              <div className="h-1.5 w-full bg-gradient-to-r from-[#5B2360] via-[#762D46] to-[#E5A93C]" />
+
+              <div className="p-6 space-y-5">
+                {/* Rail Header */}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-[#7D6A74]">
+                    {isPartnerViewer ? 'Partner Snapshot' : 'Book This Partner'}
+                  </span>
+                  {vendor.is_verified_vendor && (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#E9F7F3] text-[#17725C] border border-[#BFE6DC]">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#1E8E73]" />
+                      <span>Verified</span>
+                    </span>
+                  )}
+                </div>
+
+                {/* Status Banners (Host View Only) */}
+                {showPendingBadge && (
+                  <div className="rounded-2xl p-3.5 bg-gradient-to-r from-[#FFF9ED] to-[#FEF4E0] border border-[#F2D59B] flex items-start gap-2.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#E5A93C] animate-pulse shrink-0 mt-1" />
+                    <div className="text-xs leading-relaxed">
+                      <p className="font-bold text-[#8E5810]">Request Pending Acceptance</p>
+                      <p className="text-[#9E6E2B] mt-0.5">
+                        Chat &amp; quotations unlock as soon as this partner accepts your request.
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {showDeclinedBadge && (
+                  <div className="rounded-2xl p-3.5 bg-rose-50/90 border border-rose-200 flex items-start gap-2.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-rose-500 shrink-0 mt-1" />
+                    <div className="text-xs leading-relaxed">
+                      <p className="font-bold text-rose-900">Request Declined for This Event</p>
+                      <p className="text-rose-700 mt-0.5">
+                        This partner is unavailable for the selected event.
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {/* Action CTAs (Host View Only — One Primary High-Emphasis Action) */}
+                {!isPartnerViewer && (showSendInquiryButton || showProjectRequestButton) && (
+                  <div className="space-y-2.5">
+                    {showSendInquiryButton && (
+                      <button
+                        type="button"
+                        onClick={handleOpenChat}
+                        className="vendor-cta-primary w-full py-3.5 px-5 rounded-2xl text-white font-bold text-sm inline-flex items-center justify-center gap-2 cursor-pointer shadow-md"
+                      >
+                        <Mail className="w-4 h-4" />
+                        <span>Send Inquiry</span>
+                      </button>
+                    )}
+
+                    {showProjectRequestButton && (
+                      <button
+                        type="button"
+                        onClick={openShortlistModal}
+                        className={
+                          showSendInquiryButton
+                            ? 'w-full py-3 px-4 rounded-2xl text-[#762D46] bg-[#FAF0F4] hover:bg-[#F4E1E9] border border-[#E2C2CE] font-bold text-xs inline-flex items-center justify-center gap-2 transition-colors cursor-pointer'
+                            : 'vendor-cta-primary w-full py-3.5 px-5 rounded-2xl text-white font-bold text-sm inline-flex items-center justify-center gap-2 cursor-pointer shadow-md'
+                        }
+                      >
+                        <FolderPlus className="w-4 h-4" />
+                        <span>Send Project Request</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* Clean Hairline Specification Matrix */}
+                <div className="pt-4 border-t border-[#F2E7EC] space-y-3.5 text-sm">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="inline-flex items-center gap-2.5 text-xs font-medium text-[#75666D] shrink-0">
+                      <span className="w-7 h-7 rounded-lg bg-[#FDEEE9] text-[#C2453B] flex items-center justify-center shrink-0">
+                        <MapPin className="w-3.5 h-3.5" />
+                      </span>
+                      <span>Location</span>
+                    </span>
+                    <span className="text-xs font-bold text-[#24131A] text-right">
+                      {locationDisplay}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="inline-flex items-center gap-2.5 text-xs font-medium text-[#75666D] shrink-0">
+                      <span className="w-7 h-7 rounded-lg bg-[#FEF5E2] text-[#A86A14] flex items-center justify-center shrink-0">
+                        <Briefcase className="w-3.5 h-3.5" />
+                      </span>
+                      <span>Experience</span>
+                    </span>
+                    <span className="text-xs font-bold text-[#24131A] text-right">
+                      {vendor.years_in_business} Years in Business
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="inline-flex items-center gap-2.5 text-xs font-medium text-[#75666D] shrink-0">
+                      <span className="w-7 h-7 rounded-lg bg-[#E9F7F3] text-[#17725C] flex items-center justify-center shrink-0">
+                        <Compass className="w-3.5 h-3.5" />
+                      </span>
+                      <span>Service Coverage</span>
+                    </span>
+                    <span className="text-xs font-bold text-[#24131A] text-right">
+                      Up to {vendor.service_radius_km} km
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="inline-flex items-center gap-2.5 text-xs font-medium text-[#75666D] shrink-0">
+                      <span className="w-7 h-7 rounded-lg bg-[#F6ECFA] text-[#6E2C66] flex items-center justify-center shrink-0">
+                        <Shield className="w-3.5 h-3.5" />
+                      </span>
+                      <span>Specialty</span>
+                    </span>
+                    <span className="text-xs font-bold text-[#5B2360] text-right">
+                      {categoryLabel}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Subtle Platform Trust Note */}
+            <div className="rounded-2xl px-5 py-4 bg-white/85 backdrop-blur-sm border border-[#EADCE3] flex items-start gap-3">
+              <div className="w-8 h-8 rounded-xl bg-[#E9F7F3] text-[#17725C] flex items-center justify-center shrink-0 mt-0.5">
+                <ShieldCheck className="w-4 h-4" />
+              </div>
+              <div className="text-xs leading-relaxed">
+                <p className="font-bold text-[#24131A]">On-Platform Negotiation</p>
+                <p className="text-[#75666D] mt-0.5">
+                  All structured quotations, GST breakdowns, and budget tracking stay verified
+                  inside your Event Workspace.
+                </p>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </div>
 
       {/* Send Project Join Request Modal */}
       {isShortlistOpen && (

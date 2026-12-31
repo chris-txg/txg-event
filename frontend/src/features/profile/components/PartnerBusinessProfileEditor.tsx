@@ -12,10 +12,10 @@ import { PARTNER_DESCRIPTION_NUMBER_ERROR, PARTNER_DESCRIPTION_NUMBER_PATTERN } 
 import { useSignupOptions, type SignupPartnerType } from '@/features/authentication/services/useSignupOptions';
 import type { PartnerCategory, VendorProfile } from '@/features/authentication/types/auth.types';
 import { bffFetch } from '@/lib/api/bff-client';
-import { FORM_INPUT_BASE, FORM_INPUT_VALID } from '@/lib/utils/formValidation';
+import { FORM_INPUT_BASE, FORM_INPUT_VALID, isValidGSTIN } from '@/lib/utils/formValidation';
 
 type Props = {
-  profile: Pick<VendorProfile, 'business_name' | 'city' | 'categories' | 'description'>;
+  profile: Pick<VendorProfile, 'business_name' | 'city' | 'categories' | 'description' | 'gst_number'>;
   audience: SignupPartnerType;
   onProfileUpdated: () => Promise<void>;
 };
@@ -36,7 +36,7 @@ export function PartnerBusinessProfileEditor({ profile, audience, onProfileUpdat
       const result = await bffFetch(endpoint, { method: 'PATCH', body: JSON.stringify(pendingPayload) });
       if (!result.ok) {
         const errors = result.error as Record<string, unknown> | null;
-        const message = errors?.detail ?? errors?.description ?? errors?.category_ids;
+        const message = errors?.detail ?? errors?.gst_number ?? errors?.description ?? errors?.category_ids;
         const messageText = Array.isArray(message) ? message.join(' ') : message;
         setError(typeof messageText === 'string' ? messageText : 'Unable to save your business profile.');
         setPendingPayload(null);
@@ -61,9 +61,14 @@ export function PartnerBusinessProfileEditor({ profile, audience, onProfileUpdat
         const values = new FormData(event.currentTarget);
         const business_name = String(values.get('business_name') ?? '').trim();
         const city = String(values.get('city') ?? '').trim();
+        const gst_number = String(values.get('gst_number') ?? '').trim().toUpperCase();
         const description = String(values.get('description') ?? '').trim();
         if (!business_name || !city) {
           setError('Enter your business name and city.');
+          return;
+        }
+        if (gst_number && !isValidGSTIN(gst_number)) {
+          setError('Enter a valid 15-character GSTIN (e.g. 27AABCU9603R1ZM), or leave it blank.');
           return;
         }
         if (PARTNER_DESCRIPTION_NUMBER_PATTERN.test(description)) {
@@ -79,16 +84,24 @@ export function PartnerBusinessProfileEditor({ profile, audience, onProfileUpdat
           return;
         }
         setPendingPayload({
-          business_name, city,
+          business_name,
+          city,
+          gst_number: gst_number || null,
           ...(description !== (profile.description ?? '').trim() ? { description } : {}),
           ...(categoriesChanged ? { category_ids: selected } : {}),
         });
       }}
     /> : <div className="space-y-4">
       <dl className="grid gap-3 text-sm sm:grid-cols-3">
-        <div><dt className="text-stone-600">Business name</dt><dd>{profile.business_name}</dd></div>
-        <div><dt className="text-stone-600">City</dt><dd>{profile.city}</dd></div>
-        <div><dt className="text-stone-600">{categoryLabel}</dt><dd>{profile.categories.map(category => category.name).join(', ') || 'None selected'}</dd></div>
+        <div><dt className="text-stone-600">Business name</dt><dd className="font-medium text-[#2E101B]">{profile.business_name}</dd></div>
+        <div><dt className="text-stone-600">City</dt><dd className="font-medium text-[#2E101B]">{profile.city}</dd></div>
+        <div>
+          <dt className="text-stone-600">GSTIN</dt>
+          <dd className={profile.gst_number ? 'font-mono font-semibold text-[#2E101B]' : 'text-stone-500'}>
+            {profile.gst_number || 'Not specified'}
+          </dd>
+        </div>
+        <div className="sm:col-span-3"><dt className="text-stone-600">{categoryLabel}</dt><dd className="font-medium text-[#2E101B]">{profile.categories.map(category => category.name).join(', ') || 'None selected'}</dd></div>
         <div className="sm:col-span-3"><dt className="text-stone-600">Brief description</dt><dd className="whitespace-pre-wrap wrap-break-word">{profile.description || 'Not provided'}</dd></div>
       </dl>
       <Button type="button" variant="outline" size="sm" onClick={() => setEditing(true)}>Edit business details</Button>
@@ -124,6 +137,19 @@ function BusinessProfileForm({ profile, audience, categoryLabel, saving, onCance
   return <form onSubmit={event => { void onSubmit(event, categories, selectedIds); }} className="space-y-4">
     <Input name="business_name" label="Business name" defaultValue={profile.business_name} maxLength={255} required />
     <Input name="city" label="City" defaultValue={profile.city} maxLength={100} required />
+    <div>
+      <Input
+        name="gst_number"
+        label="GSTIN (optional)"
+        defaultValue={profile.gst_number ?? ''}
+        maxLength={15}
+        placeholder="e.g. 27AABCU9603R1ZM"
+        className="uppercase font-mono"
+      />
+      <p className="mt-1 text-xs text-stone-500">
+        Required if you want to charge GST (CGST + SGST / IGST) on structured quotations.
+      </p>
+    </div>
     <div className="space-y-1.5">
       <label htmlFor={descriptionId} className="block text-xs font-semibold uppercase tracking-wider text-[#421827]/80">Brief description (optional)</label>
       <textarea id={descriptionId} name="description" rows={4} defaultValue={profile.description ?? ''}
