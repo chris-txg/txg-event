@@ -127,9 +127,9 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
     finally { setSigningOut(false); }
   }
   const brand = <Link href={portalRoot} className={s.brand}><span className={s.brandMark}><Calendar size={20} /></span><span>Event Manager</span></Link>;
-  if (loginPage) return <div className={`${s.portal} ${s.loginBackground}`}>{children}</div>;
-  if (authLoading || (sharedUser && !isAdminPortalUser(sharedUser)) || session.isPending || (session.error instanceof PortalError && session.error.status === 401)) return <div className={s.portal}><PortalLoading /><div hidden aria-hidden="true">{children}</div></div>;
-  if (session.isError || !session.data) return <div className={`${s.portal} ${s.accessPage}`}>{brand}<h1>Admin portal access</h1><PortalErrorMessage error={signOutError ?? session.error} retry={() => { void session.refetch(); }} /><p><Link href={APP_ROUTES.SERVICES}>Back to your account</Link></p><button className={s.secondaryButton} onClick={() => { void signOut(); }} disabled={signingOut}>Sign out</button><div hidden aria-hidden="true">{children}</div></div>;
+  if (loginPage) return <div className={`${s.portal} ${s.loginBackground} landing-canvas-bg`}><div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 landing-pattern-deco" /><div className={s.canvasContent}>{children}</div></div>;
+  if (authLoading || (sharedUser && !isAdminPortalUser(sharedUser)) || session.isPending || (session.error instanceof PortalError && session.error.status === 401)) return <div className={`${s.portal} ${s.canvasShell} landing-canvas-bg`}><div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 landing-pattern-deco" /><div className={s.canvasContent}><PortalLoading /><div hidden aria-hidden="true">{children}</div></div></div>;
+  if (session.isError || !session.data) return <div className={`${s.portal} ${s.accessPage} landing-canvas-bg`}><div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 landing-pattern-deco" /><div className={`${s.canvasContent} ${s.accessPageInner}`}>{brand}<h1>Admin portal access</h1><PortalErrorMessage error={signOutError ?? session.error} retry={() => { void session.refetch(); }} /><p><Link href={APP_ROUTES.SERVICES}>Back to your account</Link></p><button className={s.secondaryButton} onClick={() => { void signOut(); }} disabled={signingOut}>Sign out</button><div hidden aria-hidden="true">{children}</div></div></div>;
   const user = session.data.user;
   return <div className={`${s.portal} ${s.fixedShell}`}>
     <a href="#portal-content" className={s.skip}>Skip to content</a>
@@ -140,6 +140,9 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
       <div className={s.sidebarHeading}><p className={s.navHeading}>Admin workspace</p><button type="button" className={s.closeNavigation} onClick={() => setMenuOpen(false)} aria-label="Close navigation"><X size={18} /></button></div>
       <PortalNavigation key={user.id} path={path} user={user} onNavigate={() => setMenuOpen(false)} />
     </aside>
-    <main id="portal-content" className={s.main}>{signOutError && <PortalErrorMessage error={signOutError} />}<PortalIdentity.Provider value={user.id}><div key={`${user.id}:${path}`}>{children}</div></PortalIdentity.Provider><footer className={s.footer}><span>Event Manager</span><span>Administration workspace</span></footer></main></div>
+    <div className={`${s.mainCanvas} landing-canvas-bg`}>
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0 landing-pattern-deco" />
+      <main id="portal-content" className={s.main}>{signOutError && <PortalErrorMessage error={signOutError} />}<PortalIdentity.Provider value={user.id}><div key={`${user.id}:${path}`}>{children}</div></PortalIdentity.Provider><footer className={s.footer}><span>Event Manager</span><span>Administration workspace</span></footer></main>
+    </div></div>
   </div>;
 }
